@@ -1517,7 +1517,7 @@ string(REPLACE "snow-shot-$packageVersion-$ocrPlatform.exe" "$packageBaseName.ex
         ProductVersion = $packageVersion
     }
     if ($communityInno) {
-        Assert-CommunityInnoInstallerMetadata -Path $packagePath -Version $packageVersion -Variant $variant
+        Assert-CommunityInnoInstallerIdentity -Path $packagePath -Version $packageVersion -Variant $variant
     } else {
         foreach ($property in $expectedInstallerMetadata.Keys) {
             if ($installerVersionInfo.$property -ne $expectedInstallerMetadata[$property]) {

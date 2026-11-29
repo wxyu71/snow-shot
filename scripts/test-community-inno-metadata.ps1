@@ -48,14 +48,14 @@ try {
         & $env:SNOW_INNO_COMPILER "/DStageDir=$stage" "/DUpdateZip=$zip" "/DLocalManifest=$manifest" "/DManifestSha=$hash" "/DAppVersion=$version" "/DAppVersionNumeric=$numeric" "/DVariant=$variant" "/DOutputDir=$output" "/DAppIcon=$icon" $iss
         if ($LASTEXITCODE -ne 0) { throw "Inno $variant metadata fixture compilation failed." }
         $exe = Join-Path $output "snow-shot-$version-windows-x64-$variant.exe"
-        Assert-CommunityInnoInstallerMetadata -Path $exe -Version $version -Variant $variant
+        Assert-CommunityInnoInstallerIdentity -Path $exe -Version $version -Variant $variant
         $otherVariant = if ($variant -eq 'online') { 'offline' } else { 'online' }
         Assert-MetadataRejected -Property OriginalFilename -Check {
-            Assert-CommunityInnoInstallerMetadata -Path $exe -Version $version -Variant $otherVariant
+            Assert-CommunityInnoInstallerIdentity -Path $exe -Version $version -Variant $otherVariant
         }
         $otherVersion = if ($version -ceq "$numeric-beta.999") { "$numeric-beta.998" } else { "$numeric-beta.999" }
         Assert-MetadataRejected -Property ProductVersion -Check {
-            Assert-CommunityInnoInstallerMetadata -Path $exe -Version $otherVersion -Variant $variant
+            Assert-CommunityInnoInstallerIdentity -Path $exe -Version $otherVersion -Variant $variant
         }
     }
     Write-Output 'Both real Inno variant metadata fixtures passed positive and negative cases.'

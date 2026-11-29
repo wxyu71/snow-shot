@@ -12,7 +12,7 @@ function Assert-CommunityInnoResourceText {
     }
 }
 
-function Assert-CommunityInnoInstallerMetadata {
+function Assert-CommunityInnoInstallerIdentity {
     param(
         [Parameter(Mandatory)][string]$Path,
         [Parameter(Mandatory)][ValidatePattern('^\d+\.\d+\.\d+-beta\.\d+$')][string]$Version,
