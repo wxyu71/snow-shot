@@ -42,9 +42,9 @@ $script:DumpbinPath = (Get-Command dumpbin.exe -ErrorAction Stop).Source
 if (-not (Test-Path -LiteralPath $script:DumpbinPath -PathType Leaf)) {
     throw "The host PE inspection tool was not found: $script:DumpbinPath"
 }
-Write-Host "Visual Studio C++ tools: $env:VCToolsInstallDir"
-Write-Host "MSVC toolset: $($buildEnvironment.MsvcToolset)"
-Write-Host "PE dependency inspector: $script:DumpbinPath"
+Write-Information "Visual Studio C++ tools: $env:VCToolsInstallDir" -InformationAction Continue
+Write-Information "MSVC toolset: $($buildEnvironment.MsvcToolset)" -InformationAction Continue
+Write-Information "PE dependency inspector: $script:DumpbinPath" -InformationAction Continue
 . (Join-Path $PSScriptRoot 'snow-shot-ocr-release-runtime.ps1')
 . (Join-Path $PSScriptRoot 'snow-shot-ocr-native-validation.ps1')
 . (Join-Path $PSScriptRoot 'snow-shot-nsis-payload.ps1')
@@ -52,7 +52,7 @@ Write-Host "PE dependency inspector: $script:DumpbinPath"
 $nativeTarget = $windowsTarget.HostArchitecture -ceq $Architecture
 $nativeProbesPassed = $false
 
-function New-SnowNativeValidation {
+function Get-SnowNativeValidation {
     param([Parameter(Mandatory)][string]$Path)
     return [ordered]@{ Platform = $windowsTarget.Platform; HostPlatform = "windows-$($windowsTarget.HostArchitecture)"
         Passed = ($nativeTarget -and $nativeProbesPassed)
@@ -158,7 +158,7 @@ function Resolve-RepoPath {
     return [System.IO.Path]::GetFullPath((Join-Path $repoRoot $Path))
 }
 
-function Assert-NoPeExports {
+function Assert-NoPeExport {
     param([Parameter(Mandatory = $true)][string]$Path)
 
     $headerOutput = @(& $script:DumpbinPath /nologo /headers $Path 2>&1)
@@ -303,7 +303,7 @@ function Get-ValidatedStaticQtStamp {
     return $stamp
 }
 
-function Get-SnowShotExpectedFfmpegComponents {
+function Get-SnowShotExpectedFfmpegComponent {
     param([ValidateSet('x64', 'arm64')][string]$Architecture = 'x64')
     $expectedFfmpegComponents = [ordered]@{
         BSF = @("AAC_ADTSTOASC", "H264_MP4TOANNEXB", "HEVC_MP4TOANNEXB", "VP9_SUPERFRAME")
@@ -326,7 +326,7 @@ function Get-SnowShotExpectedFfmpegComponents {
     return $expectedFfmpegComponents
 }
 
-function Assert-SnowShotStaticDependencies {
+function Assert-SnowShotStaticDependency {
     param(
         [Parameter(Mandatory = $true)][string]$InstalledRoot,
         [Parameter(Mandatory = $true)][string]$Prefix,
@@ -350,7 +350,7 @@ function Assert-SnowShotStaticDependencies {
             }
         }
     })
-    foreach ($entry in (Get-SnowShotExpectedFfmpegComponents -Architecture $Architecture).GetEnumerator()) {
+    foreach ($entry in (Get-SnowShotExpectedFfmpegComponent -Architecture $Architecture).GetEnumerator()) {
         $actual = @($enabledFfmpegComponents |
             Where-Object { $_.Kind -ceq $entry.Key } |
             ForEach-Object { $_.Name })
@@ -409,7 +409,7 @@ if (-not $installDirectory.StartsWith($artifactPrefix, [System.StringComparison]
 
 $staticVcpkgInstalledRoot = $windowsTarget.InstalledRoot
 $staticVcpkgPrefix = Join-Path $staticVcpkgInstalledRoot $windowsTarget.Triplet
-Assert-SnowShotStaticDependencies -InstalledRoot $staticVcpkgInstalledRoot -Prefix $staticVcpkgPrefix -Architecture $Architecture
+Assert-SnowShotStaticDependency -InstalledRoot $staticVcpkgInstalledRoot -Prefix $staticVcpkgPrefix -Architecture $Architecture
 $qtPrefix = [System.IO.Path]::GetFullPath((Join-Path $buildEnvironment.Qt6Dir "..\..\.."))
 $qtStamp = Get-ValidatedStaticQtStamp -Prefix $qtPrefix `
     -ExpectedVersion $script:SnowQtVersion -ExpectedConfiguration "Release" -Architecture $Architecture
@@ -655,7 +655,7 @@ if ($unexpectedBinaries.Count -gt 0) {
     throw "Release staging contains unexpected binary files: $($unexpectedBinaries.FullName -join ', ')"
 }
 $applicationPath = Join-Path $installDirectory "bin\snow_shot.exe"
-Assert-NoPeExports -Path $applicationPath
+Assert-NoPeExport -Path $applicationPath
 Write-Output "PE export audit: snow_shot.exe has no export directory or exported symbols"
 $stagedBinDirectory = Join-Path $installDirectory "bin"
 $windowsSystemDirectory = [Environment]::GetFolderPath([Environment+SpecialFolder]::System)
@@ -815,7 +815,7 @@ $linkedFfmpegRegistrations = @(Select-String -LiteralPath $linkMapPath `
 # Native hardware encoding retains the configured parser registrations, so the
 # optimized application must match the same restricted component set as FFmpeg.
 $expectedFfmpegRegistrations = @(
-    foreach ($entry in (Get-SnowShotExpectedFfmpegComponents -Architecture $Architecture).GetEnumerator()) {
+    foreach ($entry in (Get-SnowShotExpectedFfmpegComponent -Architecture $Architecture).GetEnumerator()) {
         foreach ($name in $entry.Value) {
             "ff_$($name.ToLowerInvariant())_$($entry.Key.ToLowerInvariant())"
         }
@@ -960,11 +960,13 @@ function Assert-ReleaseFile {
 }
 
 function Reset-ReleaseDirectory {
+    [CmdletBinding(SupportsShouldProcess)]
     param([Parameter(Mandatory = $true)][string]$Path)
     $fullPath = [System.IO.Path]::GetFullPath($Path)
     if (-not $fullPath.StartsWith($artifactPrefix, [System.StringComparison]::OrdinalIgnoreCase)) {
         throw "Refusing to replace a release directory outside $artifactRoot`: $fullPath"
     }
+    if (-not $PSCmdlet.ShouldProcess($fullPath, 'Reset release directory')) { return }
     if (Test-Path -LiteralPath $fullPath) {
         Remove-Item -LiteralPath $fullPath -Recurse -Force
     }
@@ -972,10 +974,12 @@ function Reset-ReleaseDirectory {
 }
 
 function New-DeterministicZip {
+    [CmdletBinding(SupportsShouldProcess)]
     param(
         [Parameter(Mandatory = $true)][string]$SourceDirectory,
         [Parameter(Mandatory = $true)][string]$Destination
     )
+    if (-not $PSCmdlet.ShouldProcess($Destination, 'Create deterministic ZIP')) { return }
     Add-Type -AssemblyName System.IO.Compression
     if (Test-Path -LiteralPath $Destination) {
         Remove-Item -LiteralPath $Destination -Force
@@ -991,10 +995,10 @@ function New-DeterministicZip {
                 $name = [System.IO.Path]::GetRelativePath($SourceDirectory, $file.FullName).Replace('\', '/')
                 $entry = $archive.CreateEntry($name, [System.IO.Compression.CompressionLevel]::SmallestSize)
                 $entry.LastWriteTime = $epoch
-                $input = [System.IO.File]::OpenRead($file.FullName)
+                $inputStream = [System.IO.File]::OpenRead($file.FullName)
                 $output = $entry.Open()
-                try { $input.CopyTo($output) }
-                finally { $output.Dispose(); $input.Dispose() }
+                try { $inputStream.CopyTo($output) }
+                finally { $output.Dispose(); $inputStream.Dispose() }
             }
         }
         finally { $archive.Dispose() }
@@ -1163,7 +1167,7 @@ foreach ($model in $ocrModels) {
             }
         }
         if (-not $valid) {
-            Write-Host "Downloading OCR model: $url"
+            Write-Information "Downloading OCR model: $url" -InformationAction Continue
             Invoke-WebRequest -Uri $url -OutFile $path -MaximumRedirection 5
             Assert-ReleaseFile -Path $path -Bytes $file.Bytes -Sha256 $file.Sha256
         }
@@ -1441,7 +1445,7 @@ foreach ($variant in @('online', 'offline')) {
     "$hash  $updateName.zip" | Set-Content -LiteralPath "$updatePath.sha256" -Encoding ascii
     [ordered]@{ SchemaVersion = 3; PackageVersion = $packageVersion; Variant = $variant;
         Architecture = $Architecture; Platform = $ocrPlatform; Preset = $releasePreset;
-        NativeValidationRequired = (-not $nativeTarget); NativeValidation = (New-SnowNativeValidation $updatePath);
+        NativeValidationRequired = (-not $nativeTarget); NativeValidation = (Get-SnowNativeValidation $updatePath);
         InstallFiles = $files; Archive = [ordered]@{ Path = "$updateName.zip";
             Bytes = (Get-Item -LiteralPath $updatePath).Length; Sha256 = $hash } } |
         ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $buildDirectory "$updateName.manifest.json") -Encoding utf8NoBOM
@@ -1533,7 +1537,7 @@ string(REPLACE "snow-shot-$packageVersion-$ocrPlatform.exe" "$packageBaseName.ex
         Architecture = $Architecture
         Platform = $ocrPlatform
         NativeValidationRequired = (-not $nativeTarget)
-        NativeValidation = (New-SnowNativeValidation $packagePath)
+        NativeValidation = (Get-SnowNativeValidation $packagePath)
         StaticCrt = $true
         StaticQt = $true
         StaticImageCodecBackend = $true
@@ -1576,7 +1580,7 @@ $portableManifestPath = Join-Path $buildDirectory "$portableBaseName.manifest.js
     Architecture = $Architecture
     Platform = $ocrPlatform
     NativeValidationRequired = (-not $nativeTarget)
-    NativeValidation = (New-SnowNativeValidation $portableArchivePath)
+    NativeValidation = (Get-SnowNativeValidation $portableArchivePath)
     StaticCrt = $true
     StaticQt = $true
     StaticImageCodecBackend = $true

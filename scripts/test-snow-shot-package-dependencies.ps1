@@ -40,7 +40,7 @@ for ($index = $auditIndex + 1; $index -lt $statements.Count -and
     $statements[$index] -is [Management.Automation.Language.IfStatementAst]; $index++) {
     $auditText += $statements[$index].Extent.Text
 }
-$audit = [scriptblock]::Create($auditText -join "`n")
+$audit = [scriptblock]::Create(('param($Architecture, $stagedBinaries, $stagedBinDirectory, $windowsSystemDirectory, $debugRuntimeImports, $unresolvedImports, $unexpectedImports)' + "`n") + ($auditText -join "`n"))
 
 # Exercise the channel-specific required files and binary allowlist from the
 # same packaging script, including their actual failure checks.
@@ -60,8 +60,8 @@ foreach ($variable in @('$requiredStageFiles', '$missingStageFiles', '$expectedB
     $stageAuditText += $contract
     if ($variable -in @('$requiredStageFiles', '$expectedBinaryPaths')) { $stagePolicyText += $contract }
 }
-$stageAudit = [scriptblock]::Create($stageAuditText -join "`n")
-$stagePolicy = [scriptblock]::Create(($stagePolicyText -join "`n") +
+$stageAudit = [scriptblock]::Create(('param($store, $installDirectory, $stagedBinaries)' + "`n") + ($stageAuditText -join "`n"))
+$stagePolicy = [scriptblock]::Create(('param($store)' + "`n") + ($stagePolicyText -join "`n") +
     "`n[pscustomobject]@{ Required = `$requiredStageFiles; Binaries = `$expectedBinaryPaths }")
 
 $script:DumpbinPath = Join-Path $testRoot 'host-import-inspector.ps1'
@@ -93,7 +93,11 @@ function Test-PackageDependencyCase {
     $unresolvedImports = [Collections.Generic.List[string]]::new()
     $unexpectedImports = [Collections.Generic.List[string]]::new()
     $failure = $null
-    try { & $audit } catch { $failure = $_.Exception.Message }
+    try {
+        & $audit -Architecture $Architecture -stagedBinaries $stagedBinaries -stagedBinDirectory $stagedBinDirectory `
+            -windowsSystemDirectory $windowsSystemDirectory -debugRuntimeImports $debugRuntimeImports `
+            -unresolvedImports $unresolvedImports -unexpectedImports $unexpectedImports
+    } catch { $failure = $_.Exception.Message }
     if ($ExpectedFailure) {
         if ($null -eq $failure -or $failure -notlike $ExpectedFailure) {
             throw "Package audit failed to reject $Name for the required reason: $failure"
@@ -109,7 +113,7 @@ function Test-PackageStageCase {
         [switch]$AddExtension, [switch]$MissingExtension)
 
     $installDirectory = Join-Path $testRoot $Name
-    $policy = & $stagePolicy
+    $policy = & $stagePolicy -store $Store
     foreach ($relative in @($policy.Required) + @($policy.Binaries)) {
         $path = Join-Path $installDirectory $relative
         $null = New-Item -ItemType Directory -Path (Split-Path -Parent $path) -Force
@@ -123,7 +127,8 @@ function Test-PackageStageCase {
     $stagedBinaries = @(Get-ChildItem -LiteralPath $installDirectory -Recurse -File |
         Where-Object { $_.Extension -in @('.exe', '.dll') })
     $failure = $null
-    try { & $stageAudit } catch { $failure = $_.Exception.Message }
+    try { & $stageAudit -store $Store -installDirectory $installDirectory -stagedBinaries $stagedBinaries }
+    catch { $failure = $_.Exception.Message }
     if ($ExpectedFailure) {
         if ($null -eq $failure -or $failure -notlike $ExpectedFailure) {
             throw "Package staging audit failed to reject $Name for the required reason: $failure"
