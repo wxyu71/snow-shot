@@ -16,6 +16,7 @@ param(
 $ErrorActionPreference = "Stop"
 $store = $DistributionChannel -eq 'store'
 $communityInno = -not [string]::IsNullOrWhiteSpace($InnoCompiler)
+if ($communityInno) { . (Join-Path $PSScriptRoot 'snow-community-inno-metadata.ps1') }
 if ($communityInno -and ($store -or $StageOnly -or $Architecture -ne 'x64' -or -not $FullOnly)) {
     throw 'Community Inno packaging requires the standalone full x64 installer build.'
 }
@@ -1515,10 +1516,13 @@ string(REPLACE "snow-shot-$packageVersion-$ocrPlatform.exe" "$packageBaseName.ex
         ProductName = "Snow Shot"
         ProductVersion = $packageVersion
     }
-    if ($communityInno) { $expectedInstallerMetadata.Remove("InternalName") }
-    foreach ($property in $expectedInstallerMetadata.Keys) {
-        if ($installerVersionInfo.$property -ne $expectedInstallerMetadata[$property]) {
-            throw "Snow Shot $variant installer metadata '$property' is '$($installerVersionInfo.$property)'; expected '$($expectedInstallerMetadata[$property])'."
+    if ($communityInno) {
+        Assert-CommunityInnoInstallerMetadata -Path $packagePath -Version $packageVersion -Variant $variant
+    } else {
+        foreach ($property in $expectedInstallerMetadata.Keys) {
+            if ($installerVersionInfo.$property -ne $expectedInstallerMetadata[$property]) {
+                throw "Snow Shot $variant installer metadata '$property' is '$($installerVersionInfo.$property)'; expected '$($expectedInstallerMetadata[$property])'."
+            }
         }
     }
     $checksumPath = "$packagePath.sha256"

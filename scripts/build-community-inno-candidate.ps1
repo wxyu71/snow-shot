@@ -49,4 +49,6 @@ $icon = Join-Path $root 'snow_shot/resources/app-icon.ico'
 if ($LASTEXITCODE -ne 0) { throw 'Inno candidate compilation failed.' }
 $exe = Join-Path $output "snow-shot-$version-windows-x64-$Variant.exe"
 if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Missing candidate installer' }
+. (Join-Path $PSScriptRoot 'snow-community-inno-metadata.ps1')
+Assert-CommunityInnoInstallerMetadata -Path $exe -Version $version -Variant $Variant
 Write-Output "Inno installer (requires production smoke acceptance): $exe"
