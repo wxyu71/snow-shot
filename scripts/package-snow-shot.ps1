@@ -763,7 +763,11 @@ foreach ($binary in $stagedBinaries) {
             }
             continue
         }
-        if ($dependencyKey -notin $allowedSystemImports) {
+        # The updater queries Restart Manager for exact installed-file holders.
+        # Permit only this system DLL for the updater; never allow a staged copy.
+        $isUpdaterRestartManager = ($binaryName -eq 'snow-shot-updater.exe' -and
+            $dependencyKey -eq 'rstrtmgr.dll')
+        if ($dependencyKey -notin $allowedSystemImports -and -not $isUpdaterRestartManager) {
             $unexpectedImports.Add("$($binary.Name) -> $dependencyName")
             continue
         }
