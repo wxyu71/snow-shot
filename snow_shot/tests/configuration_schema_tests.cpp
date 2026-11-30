@@ -472,17 +472,26 @@ void desktopToolLayouts() {
                 hidden.at(1) == QStringLiteral("screenshot") &&
                 hidden.contains(shortcutWithoutBinding),
             "older toolbar groups and hidden order survive expansion");
-    const auto allVisible = QJsonObject{
-        {QStringLiteral("positions"),
-         QJsonArray{QJsonArray{QStringLiteral("pin-to-screen"), shortcutWithoutBinding}}},
-        {QStringLiteral("hidden"), QJsonArray{}}};
-    const auto customized =
-        ConfigurationSchema::normalize(floatingKey, allVisible).value.toObject();
-    require(
-        customized.value(QStringLiteral("positions")).toArray().at(0) ==
-                allVisible.value(QStringLiteral("positions")).toArray().at(0) &&
-            !customized.value(QStringLiteral("hidden")).toArray().contains(shortcutWithoutBinding),
-        "a newly assigned toolbar tool can stay visible in a saved group");
+    // A single nested QJsonArray in braces may select the array copy/move
+    // constructor instead of producing an array of arrays on some compilers.
+    const QJsonArray group{QStringLiteral("pin-to-screen"), shortcutWithoutBinding};
+    QJsonArray visiblePositions;
+    visiblePositions.append(QJsonValue(group));
+    const auto allVisible = QJsonObject{{QStringLiteral("positions"), visiblePositions},
+                                        {QStringLiteral("hidden"), QJsonArray{}}};
+    const auto inputPositions = allVisible.value(QStringLiteral("positions")).toArray();
+    require(inputPositions.size() == 1 && inputPositions.at(0).isArray() &&
+                inputPositions.at(0).toArray() == group,
+            "custom toolbar fixture must contain exactly one nested group");
+    const auto customResult = ConfigurationSchema::normalize(floatingKey, allVisible);
+    const auto customized = customResult.value.toObject();
+    require(customResult.valid &&
+                customized.value(QStringLiteral("positions")).toArray().at(0) == QJsonValue(group) &&
+                !customized.value(QStringLiteral("hidden")).toArray().contains(shortcutWithoutBinding),
+            "a newly assigned toolbar tool can stay visible in a saved group");
+    const auto repeated = ConfigurationSchema::normalize(floatingKey, customized);
+    require(repeated.valid && repeated.value == customResult.value,
+            "normalizing a saved custom toolbar again preserves its layout");
 }
 
 } // namespace
