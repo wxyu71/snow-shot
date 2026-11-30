@@ -1,0 +1,11 @@
+# Native CI cache checkpoints (draft)
+
+Stacked on upstream review PR #16, which must itself pass fresh acceptance before Beta 2 integration. No production release is authorized by this draft. Preserve review marker, exact upstream ancestry, signing and all existing test contracts.
+
+- The existing locked license preflight already fetches all Cargo dependencies. Checkpoint the sources immediately afterward, before native tests.
+- Use a pinned sccache executable and bounded 3 GiB local compiler cache on same-repository pull requests. Roll the archive by run/attempt, exact compiler and Qt identity, and save even after a later failed compile. Inspect hits, misses and non-cacheable reasons; cache transfer time and churn are part of the benchmark.
+- Experimental Ninja Multi-Config / MSVC preset inherits the existing native acceptance configuration and runs the exact existing test target and CTest label. Main and publication continue to use the existing MSBuild generator; production C++ compilation is not claimed cached. Rust wrapper is used only in same-repository PRs. Test the actual C++/Rust hits and compare native executable behavior before promoting the generator.
+- Production compilation and complex Inno staging currently share a runner because staging audits depend on configured CMake and Rust output trees, Qt/vcpkg ABI, symbols and runtime assets. Split the independent installer smoke into a downstream job first; it downloads only the exact same-run candidate, verifies before and after real installation/migration, then uploads accepted assets. Publication requires both Windows jobs. No cross-run artifact fallback.
+- For an installer-smoke failure on the same SHA, rerun failed jobs (checkpoint retention 14 days); for changes, compile/test afresh using caches. If the checkpoint has expired, rerun all jobs.
+- Next experimental step: factor the package script into audited portable stage and Inno compile, validate stage manifest, then move packaging into a distinct job; evaluate a release Ninja preset only after equivalent binary, symbols, license, signing and real migration evidence. Never skip the actual release checks.
+- Measure cold/warm runs and failure reruns. Preserve static Qt/vcpkg ABI cache keys. Monitor total Actions cache inventory and eviction before expanding the cache budget.

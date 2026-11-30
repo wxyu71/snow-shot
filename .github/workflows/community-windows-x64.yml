@@ -313,7 +313,7 @@ jobs:
         env:
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           REUSE_ACCEPTED: ${{ steps.classify.outputs.reuse }}
-          UPSTREAM_DRAFT_REVIEW: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft == true && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'review/upstream-1.6.7-20261128' && github.base_ref == 'release/community-1.6.3-beta.2' }}
+          UPSTREAM_DRAFT_REVIEW: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft == true && github.event.pull_request.head.repo.full_name == github.repository && (github.head_ref == 'review/upstream-1.6.7-20261128' && github.base_ref == 'release/community-1.6.3-beta.2' || (github.head_ref == 'ci/compiler-cache-artifact-checkpoints' && github.base_ref == 'review/upstream-1.6.7-20261128' && github.event.pull_request.draft == true)) }}
         run: |
           set -euo pipefail
           # Review newly committed lines, not pre-existing whitespace in
@@ -572,7 +572,7 @@ jobs:
 
   windows:
     needs: [preflight, native-smoke, windows-contracts, installer-contracts]
-    if: needs.native-smoke.result == 'success' && needs.windows-contracts.result == 'success' && needs.installer-contracts.result == 'success' && (github.event_name != 'pull_request' || github.event.pull_request.draft == false || (github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'review/upstream-1.6.7-20261128' && github.base_ref == 'release/community-1.6.3-beta.2'))
+    if: needs.native-smoke.result == 'success' && needs.windows-contracts.result == 'success' && needs.installer-contracts.result == 'success' && (github.event_name != 'pull_request' || github.event.pull_request.draft == false || (github.event.pull_request.head.repo.full_name == github.repository && (github.head_ref == 'review/upstream-1.6.7-20261128' && github.base_ref == 'release/community-1.6.3-beta.2' || (github.head_ref == 'ci/compiler-cache-artifact-checkpoints' && github.base_ref == 'review/upstream-1.6.7-20261128' && github.event.pull_request.draft == true))))
     runs-on: windows-2025-vs2026
     timeout-minutes: 360
     permissions:
@@ -696,29 +696,8 @@ jobs:
         shell: pwsh
         run: ./scripts/preflight-community-release-licenses.ps1
 
-      - name: Configure goal acceptance native tests
-        shell: pwsh
-        run: cmake --preset snow-shot-msvc-test
-      # The actual schema executable was already linked ~34 minutes before the
-      # last large UI test in #135. Catch its failures before those other links.
-      - name: Build focused Windows schema contract first
-        timeout-minutes: 75
-        shell: pwsh
-        run: cmake --build --preset build-snow-shot-msvc-test --target snow-shot-configuration-schema-tests --parallel 8 -- "/bl:$env:RUNNER_TEMP/community-schema-msbuild.binlog"
-      - name: Run focused Windows schema contract first
-        shell: pwsh
-        env:
-          QT_QPA_FONTDIR: C:\Windows\Fonts
-        run: ctest --preset test-snow-shot-msvc-community -R "^snow-shot-configuration-schema-tests$" --output-on-failure --output-junit "$env:RUNNER_TEMP/community-windows-schema-junit.xml"
-      - name: Build remaining Community native acceptance tests
-        timeout-minutes: 120
-        shell: pwsh
-        run: cmake --build --preset build-snow-shot-msvc-test --parallel 8 -- "/bl:$env:RUNNER_TEMP/community-tests-msbuild.binlog"
-      - name: Run Community native acceptance tests
-        shell: pwsh
-        env:
-          QT_QPA_FONTDIR: C:\Windows\Fonts
-        run: ctest --preset test-snow-shot-msvc-community --no-tests=error --output-on-failure --output-junit "$env:RUNNER_TEMP/community-windows-native-junit.xml"
+      # The locked license preflight fetches every release Cargo workspace.
+      # Save immediately, before any expensive compilation can fail.
       - name: Save complete Cargo sources
         if: steps.cargo-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -728,6 +707,92 @@ jobs:
             ~/.cargo/git
           key: cargo-sources-windows-x64-${{ hashFiles('snow-crates/Cargo.lock', 'snow_draw_engine_qt/Cargo.lock', 'snow_rust_ffi/Cargo.lock', 'snow_shot/rust/snow-shot-mcp/Cargo.lock', 'snow_shot/rust/snow-shot-updater/Cargo.lock', 'scripts/snow-ocr-toolchain.ps1', 'scripts/snow-community-release-cargo-licenses.ps1', 'scripts/build-toolchain.json') }}
 
+      # Cache only compiler outputs, never CMake workspaces, signing data or
+      # final release files. The release workflow retains its clean MSBuild path.
+      - name: Restore bounded compiler cache
+        id: compiler-cache
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/snow-sccache
+          key: snow-sccache-v1-${{ steps.toolchain-cache.outputs.key }}-${{ steps.qt-identity.outputs.key }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            snow-sccache-v1-${{ steps.toolchain-cache.outputs.key }}-${{ steps.qt-identity.outputs.key }}-
+      - name: Configure bounded compiler cache
+        if: steps.compiler-cache.outcome == 'success'
+        shell: pwsh
+        run: |
+          "SCCACHE_DIR=$env:RUNNER_TEMP/snow-sccache" | Out-File -Append -FilePath $env:GITHUB_ENV -Encoding utf8
+          "SCCACHE_CACHE_SIZE=3G" | Out-File -Append -FilePath $env:GITHUB_ENV -Encoding utf8
+      - name: Install pinned sccache
+        id: install-sccache
+        if: steps.compiler-cache.outcome == 'success'
+        uses: mozilla-actions/sccache-action@9e7fa8a12102821edf02ca5dbea1acd0f89a2696 # v0.0.10
+        with:
+          version: v0.16.0
+      - name: Enable compiler caching for same-repository PRs
+        if: steps.install-sccache.outcome == 'success'
+        shell: pwsh
+        run: |
+          sccache --zero-stats
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot initialize compiler cache' }
+          "RUSTC_WRAPPER=sccache" | Out-File -Append -FilePath $env:GITHUB_ENV -Encoding utf8
+          "CARGO_INCREMENTAL=0" | Out-File -Append -FilePath $env:GITHUB_ENV -Encoding utf8
+          "SNOW_CACHED_TESTS=1" | Out-File -Append -FilePath $env:GITHUB_ENV -Encoding utf8
+
+      - name: Configure goal acceptance native tests
+        shell: pwsh
+        run: |
+          if ($env:SNOW_CACHED_TESTS -eq '1') {
+            . ./scripts/snow-build-environment.ps1
+            Set-SnowBuildEnvironment -Preset snow-shot-msvc-fast | Out-Null
+            cmake --preset snow-shot-msvc-cached-test
+          } else {
+            cmake --preset snow-shot-msvc-test
+          }
+          if ($LASTEXITCODE -ne 0) { throw 'Native test configuration failed' }
+      # The actual schema executable was already linked ~34 minutes before the
+      # last large UI test in #135. Catch its failures before those other links.
+      - name: Build focused Windows schema contract first
+        timeout-minutes: 75
+        shell: pwsh
+        run: |
+          if ($env:SNOW_CACHED_TESTS -eq '1') {
+            . ./scripts/snow-build-environment.ps1
+            Set-SnowBuildEnvironment -Preset snow-shot-msvc-fast | Out-Null
+            cmake --build --preset build-snow-shot-msvc-cached-test --target snow-shot-configuration-schema-tests --parallel 8
+          } else {
+            cmake --build --preset build-snow-shot-msvc-test --target snow-shot-configuration-schema-tests --parallel 8 -- "/bl:$env:RUNNER_TEMP/community-schema-msbuild.binlog"
+          }
+          if ($LASTEXITCODE -ne 0) { throw 'Schema build failed' }
+      - name: Run focused Windows schema contract first
+        shell: pwsh
+        env:
+          QT_QPA_FONTDIR: C:\Windows\Fonts
+        run: |
+          $preset = if ($env:SNOW_CACHED_TESTS -eq '1') { 'test-snow-shot-msvc-cached-community' } else { 'test-snow-shot-msvc-community' }
+          ctest --preset $preset -R "^snow-shot-configuration-schema-tests$" --no-tests=error --output-on-failure --output-junit "$env:RUNNER_TEMP/community-windows-schema-junit.xml"
+          if ($LASTEXITCODE -ne 0) { throw 'Schema contract failed' }
+      - name: Build remaining Community native acceptance tests
+        timeout-minutes: 120
+        shell: pwsh
+        run: |
+          if ($env:SNOW_CACHED_TESTS -eq '1') {
+            . ./scripts/snow-build-environment.ps1
+            Set-SnowBuildEnvironment -Preset snow-shot-msvc-fast | Out-Null
+            cmake --build --preset build-snow-shot-msvc-cached-test --parallel 8
+          } else {
+            cmake --build --preset build-snow-shot-msvc-test --parallel 8 -- "/bl:$env:RUNNER_TEMP/community-tests-msbuild.binlog"
+          }
+          if ($LASTEXITCODE -ne 0) { throw 'Native acceptance build failed' }
+      - name: Run Community native acceptance tests
+        shell: pwsh
+        env:
+          QT_QPA_FONTDIR: C:\Windows\Fonts
+        run: |
+          $preset = if ($env:SNOW_CACHED_TESTS -eq '1') { 'test-snow-shot-msvc-cached-community' } else { 'test-snow-shot-msvc-community' }
+          ctest --preset $preset --no-tests=error --output-on-failure --output-junit "$env:RUNNER_TEMP/community-windows-native-junit.xml"
+          if ($LASTEXITCODE -ne 0) { throw 'Native acceptance tests failed' }
       - name: Build production Windows x64
         shell: pwsh
         run: |
@@ -747,13 +812,34 @@ jobs:
         shell: pwsh
         run: python scripts/community_installer_signing.py --stage-candidate --directory build/snow-shot-msvc-release --output community-dist
 
-      - name: Smoke-test real Inno installers and pinned Beta 1 migration
-        timeout-minutes: 40
-        shell: pwsh
-        run: ./scripts/test-community-windows-installer-smoke.ps1 -BuildDirectory community-dist
-      - name: Reverify accepted candidate assets
+      - name: Verify unsigned candidate checkpoint
         shell: pwsh
         run: python scripts/community_installer_signing.py --verify-candidate --directory community-dist
+
+      - name: Upload exact same-run installer checkpoint
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: community-windows-candidate-${{ github.sha }}
+          retention-days: 14
+          compression-level: 0
+          overwrite: true
+          if-no-files-found: error
+          path: community-dist/*
+
+      # A later C++ or Rust error must not discard earlier successful objects.
+      - name: Collect compiler cache statistics and close server
+        if: always() && !cancelled() && steps.install-sccache.outcome == 'success'
+        shell: pwsh
+        run: |
+          sccache --show-stats | Tee-Object -FilePath "$env:RUNNER_TEMP/community-sccache-stats.txt"
+          sccache --stop-server
+          if ($LASTEXITCODE -ne 0) { throw 'Unable to close compiler cache server' }
+      - name: Save successful compiler outputs even after a later failure
+        if: always() && !cancelled() && steps.install-sccache.outcome == 'success'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/snow-sccache
+          key: ${{ steps.compiler-cache.outputs.cache-primary-key }}
 
       - name: Upload Windows native and production diagnostics on every outcome
         if: always()
@@ -768,21 +854,53 @@ jobs:
             ${{ runner.temp }}/community-tests-msbuild.binlog
             ${{ runner.temp }}/community-windows-native-junit.xml
             ${{ runner.temp }}/community-production-build.log
+            ${{ runner.temp }}/community-sccache-stats.txt
+            build/snow-shot-msvc-cached-test/Testing/Temporary/LastTest.log
+            build/snow-shot-msvc-cached-test/CMakeFiles/CMakeConfigureLog.yaml
             build/snow-shot-msvc-test/Testing/Temporary/LastTest.log
             build/snow-shot-msvc-test/CMakeFiles/CMakeConfigureLog.yaml
             build/snow-shot-msvc-release/CMakeFiles/CMakeConfigureLog.yaml
+
+  windows-installer-smoke:
+    name: windows-installer-smoke (same-run verified candidate)
+    needs: [windows]
+    if: needs.windows.result == 'success'
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: community-windows-candidate-${{ github.sha }}
+          path: community-dist
+      - name: Verify downloaded same-run candidate before execution
+        shell: pwsh
+        run: python scripts/community_installer_signing.py --verify-candidate --directory community-dist
+      - name: Smoke-test real Inno installers and pinned Beta 1 migration
+        timeout-minutes: 40
+        shell: pwsh
+        run: ./scripts/test-community-windows-installer-smoke.ps1 -BuildDirectory community-dist
+      - name: Reverify accepted candidate assets
+        shell: pwsh
+        run: python scripts/community_installer_signing.py --verify-candidate --directory community-dist
 
       - name: Upload release candidates
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: community-windows-x64-${{ github.sha }}
           retention-days: 14
+          overwrite: true
+          compression-level: 0
           if-no-files-found: error
           path: community-dist/*
 
   publish-prerelease:
-    needs: [preflight, windows]
-    if: ${{ !cancelled() && needs.preflight.result == 'success' && needs.preflight.outputs.release == 'true' && github.ref == 'refs/heads/main' && needs.windows.result == 'success' }}
+    needs: [preflight, windows, windows-installer-smoke]
+    if: ${{ !cancelled() && needs.preflight.result == 'success' && needs.preflight.outputs.release == 'true' && github.ref == 'refs/heads/main' && needs.windows.result == 'success' && needs.windows-installer-smoke.result == 'success' }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
