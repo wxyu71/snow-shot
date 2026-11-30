@@ -1,4 +1,7 @@
 #include "snow_shot/storage/configurationschema.h"
+#include "snow_shot/storage/configurationstore.h"
+#include "snow_shot/storage/floatingtoolbarsettings.h"
+#include "snow_shot/storage/radialmenusettings.h"
 #include "snow_shot/storage/exporttasks.h"
 #include "snow_shot/app/edition.h"
 #include "snow_shot/shortcuts/shortcutbinding.h"
@@ -10,6 +13,7 @@
 #include <QJsonObject>
 #include <QSet>
 #include <QStandardPaths>
+#include <QTemporaryDir>
 
 #include <cstdlib>
 #include <iostream>
@@ -327,6 +331,160 @@ void nativeDefaultsRemainIntact(const QString& movies, const QString& pictures) 
     }
 #endif
 }
+void boundStylesMigrateOnceAndSurviveRestart() {
+    using namespace snow_shot::storage;
+    QTemporaryDir directory;
+    require(directory.isValid(), "create temporary style settings");
+    const auto path = directory.filePath(QStringLiteral("snow-shot.json"));
+    const auto textKey = QStringLiteral("drawing/text_style");
+    const auto arrowKey = QStringLiteral("drawing/arrow_style");
+    const auto serial = QStringLiteral("drawing/serial_number_text_style");
+    const auto bubble = QStringLiteral("drawing/speech_bubble_text_style");
+    const auto shape = QStringLiteral("drawing/shape_text_style");
+    const auto label = QStringLiteral("drawing/arrow_text_style");
+    const auto boundArrow = QStringLiteral("drawing/serial_number_arrow_style");
+    const QJsonObject text{{QStringLiteral("font_size"), 29},
+                           {QStringLiteral("horizontal_align"), 2},
+                           {QStringLiteral("vertical_align"), 2},
+                           {QStringLiteral("bold"), true}};
+    const QJsonObject arrow{{QStringLiteral("stroke_width"), 7}, {QStringLiteral("arrow_type"), 1}};
+    const QJsonObject priorShape{{QStringLiteral("font_size"), 17}};
+    auto centered = text;
+    centered.remove(QStringLiteral("horizontal_align"));
+    centered.remove(QStringLiteral("vertical_align"));
+    // Exercise opening an actual previous-version preferences file as well as importing it.
+    const auto legacyPath = directory.filePath(QStringLiteral("legacy.json"));
+    {
+        QFile file(legacyPath);
+        const QJsonObject document{
+            {QStringLiteral("storage"), QJsonObject{{QStringLiteral("schema_version"), 12}}},
+            {QStringLiteral("drawing"), QJsonObject{{QStringLiteral("text_style"), text},
+                                                    {QStringLiteral("arrow_style"), arrow}}}};
+        require(file.open(QIODevice::WriteOnly) && file.write(QJsonDocument(document).toJson()) > 0,
+                "write previous-version preferences");
+    }
+    {
+        ConfigurationStore legacy(legacyPath, true, true);
+        require(legacy.value(shape) == text && legacy.value(serial) == text &&
+                    legacy.value(boundArrow) == arrow && legacy.value(bubble) == centered &&
+                    legacy.value(label) == centered && legacy.flushNow().success,
+                "opening existing settings seeds all five profiles from saved standalone styles");
+    }
+    require(ConfigurationStore(legacyPath, true, false).value(shape) == text,
+            "the migrated preferences remain after a second launch");
+    ConfigurationStore store(path, true, true);
+    require(store.applySnapshot({{textKey, text}, {arrowKey, arrow}, {shape, priorShape}}, 12),
+            "import the previous schema with custom standalone styles");
+    require(store.value(serial) == text && store.value(shape) == priorShape &&
+                store.value(label) == centered && store.value(bubble) == centered &&
+                store.value(boundArrow) == arrow,
+            "migration seeds missing styles, centers the two inside labels and retains existing "
+            "settings");
+    require(store.setValue(textKey, QJsonObject{}) && store.setValue(arrowKey, QJsonObject{}) &&
+                store.setValue(label, priorShape) && store.flushNow().success,
+            "persist independent edits before reopening");
+    const ConfigurationStore reopened(path, true, false);
+    require(reopened.value(textKey).toObject().isEmpty() &&
+                reopened.value(arrowKey).toObject().isEmpty() &&
+                reopened.value(label) == priorShape && reopened.value(serial) == text &&
+                reopened.value(bubble) == centered && reopened.value(boundArrow) == arrow,
+            "a restart preserves the migrated profiles independently of later edits");
+}
+
+void desktopToolLayouts() {
+    using namespace snow_shot::storage;
+    using snow_shot::app::edition::textTranslation;
+    const auto& wheelIds = radialMenuToolIds();
+    const auto floatingIds = floatingToolbarItemIds();
+    const auto alwaysOnTop =
+        QStringLiteral("global_shortcuts/toggle_window_under_cursor_always_on_top");
+    const auto wheelTrigger = QStringLiteral("global_shortcuts/radial_menu");
+    const auto openSettings = QStringLiteral("global_shortcuts/open_settings");
+    const auto translation = QStringLiteral("global_shortcuts/translate_selected_text");
+    const auto shortcutWithoutBinding = QStringLiteral("global_shortcuts/screenshot_quick_save");
+    require(wheelIds.contains(shortcutWithoutBinding) &&
+                floatingIds.contains(shortcutWithoutBinding) && !wheelIds.contains(wheelTrigger) &&
+                !floatingIds.contains(wheelTrigger) && !wheelIds.contains(openSettings) &&
+                !floatingIds.contains(openSettings),
+            "current shortcut actions are assignable independently of bindings");
+    require(wheelIds.contains(translation) == textTranslation &&
+                floatingIds.contains(translation) == textTranslation,
+            "the tool inventories reflect the linked edition");
+    require(!floatingIds.contains(alwaysOnTop) && !floatingIds.contains(radialMenuMainWindowId()),
+            "the desktop toolbar excludes wheel-specific tools");
+#ifdef Q_OS_WIN
+    require(wheelIds.contains(alwaysOnTop) &&
+                !radialMenuLayoutToJson(defaultRadialMenuLayout()).contains(alwaysOnTop),
+            "Windows Always on Top is assignable and hidden by default");
+#else
+    require(!wheelIds.contains(alwaysOnTop), "only Windows offers Always on Top");
+#endif
+    for (const auto& legacy :
+         {QStringLiteral("latex-recognition"), QStringLiteral("barcode-recognition"),
+          QStringLiteral("table-recognition"), QStringLiteral("convert-to-markdown"),
+          QStringLiteral("convert-to-html")}) {
+        require(floatingIds.contains(legacy) == snow_shot::app::editionActionToolAvailable(legacy),
+                "each existing toolbar-only action keeps its edition support");
+    }
+
+    const auto key = radialMenuLayoutKey();
+    const auto defaults = ConfigurationSchema::defaultValue(key).toArray();
+    require(defaults.size() == 16 &&
+                defaults.at(0) == QStringLiteral("global_shortcuts/screenshot") &&
+                defaults.at(8) == radialMenuMainWindowId() && defaults.at(9).isNull(),
+            "the wheel persists stable slots and explicit gaps");
+    QJsonArray badLayout{shortcutWithoutBinding,
+                         QJsonValue(),
+                         shortcutWithoutBinding,
+                         wheelTrigger,
+                         42,
+                         QStringLiteral("unknown-tool"),
+                         radialMenuMainWindowId()};
+    const auto normalized = ConfigurationSchema::normalize(key, badLayout);
+    const auto repaired = normalized.value.toArray();
+    require(normalized.valid && repaired.size() == 16 && repaired.at(0) == shortcutWithoutBinding &&
+                repaired.at(1).isNull() && repaired.at(2).isNull() && repaired.at(3).isNull() &&
+                repaired.at(4).isNull() && repaired.at(5).isNull() &&
+                repaired.at(6) == radialMenuMainWindowId() && repaired.at(15).isNull(),
+            "malformed and duplicate assignments clear in place");
+    const auto empty = ConfigurationSchema::normalize(key, QJsonArray{});
+    require(empty.valid && empty.value.toArray().size() == 16 &&
+                empty.value.toArray().at(0).isNull() && empty.value.toArray().at(8).isNull() &&
+                !ConfigurationSchema::normalize(key, QJsonObject{}).valid,
+            "an empty wheel is stored distinctly from a missing or invalid setting");
+
+    const auto floatingKey = QStringLiteral("floating_toolbar/layout");
+    const QJsonArray legacyPositions{
+        QJsonArray{QStringLiteral("pin-to-screen"), QStringLiteral("screenshot-delay")},
+        QJsonArray{QStringLiteral("text-recognition")}};
+    const QJsonArray legacyHidden{
+        QStringLiteral("record-screen"),        QStringLiteral("screenshot"),
+        QStringLiteral("scrolling-screenshot"), QStringLiteral("text-translation"),
+        QStringLiteral("latex-recognition"),    QStringLiteral("barcode-recognition"),
+        QStringLiteral("table-recognition")};
+    const auto toolbar = ConfigurationSchema::normalize(
+        floatingKey, QJsonObject{{QStringLiteral("positions"), legacyPositions},
+                                 {QStringLiteral("hidden"), legacyHidden}});
+    const auto toolbarLayout = toolbar.value.toObject();
+    const auto hidden = toolbarLayout.value(QStringLiteral("hidden")).toArray();
+    require(toolbar.valid && toolbarLayout.value(QStringLiteral("positions")) == legacyPositions &&
+                hidden.at(0) == QStringLiteral("record-screen") &&
+                hidden.at(1) == QStringLiteral("screenshot") &&
+                hidden.contains(shortcutWithoutBinding),
+            "older toolbar groups and hidden order survive expansion");
+    const auto allVisible = QJsonObject{
+        {QStringLiteral("positions"),
+         QJsonArray{QJsonArray{QStringLiteral("pin-to-screen"), shortcutWithoutBinding}}},
+        {QStringLiteral("hidden"), QJsonArray{}}};
+    const auto customized =
+        ConfigurationSchema::normalize(floatingKey, allVisible).value.toObject();
+    require(
+        customized.value(QStringLiteral("positions")).toArray().at(0) ==
+                allVisible.value(QStringLiteral("positions")).toArray().at(0) &&
+            !customized.value(QStringLiteral("hidden")).toArray().contains(shortcutWithoutBinding),
+        "a newly assigned toolbar tool can stay visible in a saved group");
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -338,6 +496,8 @@ int main(int argc, char** argv) {
     publicMetadataMatchesOriginal(before);
     nativeDefaultsRemainIntact(movies, pictures);
     entryReferencesAndCopiesRemainIndependent();
+    desktopToolLayouts();
+    boundStylesMigrateOnceAndSurviveRestart();
     require(metadata() == before, "copy mutation must not change any public schema field");
     return 0;
 }

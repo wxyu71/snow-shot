@@ -74,7 +74,6 @@
 #include "snow_shot/presentation/screenshotpinsourcetracker.h"
 #include "snow_shot/presentation/screenshotcolorpickercontroller.h"
 #include "snow_shot/presentation/screenshotdisplayconfigurationobserver.h"
-#include "snow_shot/presentation/capture/screenshotcapturepolicy.h"
 #include "snow_shot/platform/selectedfiles.h"
 #include "snow_shot/presentation/screenshotdefaultstyles.h"
 #include "snow_shot/presentation/canvasdrawingpreferences.h"
@@ -796,7 +795,19 @@ ScreenshotController::Impl::Impl(ScreenshotController& controller,
                                  SnowShotApiClient* sharedApiClient)
     : owner(controller),
       m_deferredPresentation(controller,
-                             {[this] { m_captureWorkflow->prewarmResources(); },
+                             {[this] {
+                                  const QPointer<ScreenshotController> guard(&owner);
+                                  m_captureWorkflow->prewarmResources();
+                                  if (guard && m_captureState.sessionId == 0 &&
+                                      m_captureState.sessionState ==
+                                          ScreenshotSessionState::IdlePrepared &&
+                                      m_overlayCoordinator->toolbar() == nullptr) {
+                                      // Build the hidden toolbar in the startup pass so the first
+                                      // capture can dispatch its display and selector results
+                                      // sooner.
+                                      static_cast<void>(m_overlayCoordinator->ensureToolbar());
+                                  }
+                              },
                               [this] {
                                   if (!ensureExportFeature() || !m_selectionExportUiServices)
                                       return;
@@ -2117,7 +2128,6 @@ void ScreenshotController::Impl::handleCapturePresented() {
 void ScreenshotController::Impl::createDisplayConfigurationObserver() {
     m_displayConfigurationObserver = std::make_unique<ScreenshotDisplayConfigurationObserver>(
         [this](ScreenshotDisplayConfigurationObserver::Change change) {
-            snow_shot::presentation::capture::invalidateAutoScreenshotApiMode();
             if (change == ScreenshotDisplayConfigurationObserver::Change::Recovery) {
                 if (m_captureWorkflow)
                     m_captureWorkflow->handleDisplayRecovery();

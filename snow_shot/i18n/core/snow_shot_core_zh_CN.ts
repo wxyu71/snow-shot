@@ -552,6 +552,10 @@ so every moment on screen can be expressed clearly and shared easily</source>
             <translation>%1 已分配给其他快捷键，请尝试其他按键</translation>
         </message>
         <message>
+            <source>%1 is assigned to %2</source>
+            <translation>%1 已被“%2”占用</translation>
+        </message>
+        <message>
             <source>Add key configuration</source>
             <translation>添加按键配置</translation>
         </message>
@@ -588,6 +592,14 @@ so every moment on screen can be expressed clearly and shared easily</source>
             <translation>请按下按键</translation>
         </message>
         <message>
+            <source>Tap Control to focus Unregister</source>
+            <translation>轻按 Control 键，将焦点移至“取消注册”</translation>
+        </message>
+        <message>
+            <source>The conflicting binding could not be cleared</source>
+            <translation>无法清空占用方的绑定</translation>
+        </message>
+        <message>
             <source>This key cannot be registered as a global shortcut, try another key</source>
             <translation>无法将此按键注册为全局快捷键，请尝试其他按键</translation>
         </message>
@@ -622,6 +634,10 @@ so every moment on screen can be expressed clearly and shared easily</source>
         <message>
             <source>This key is already assigned to another shortcut, try another key</source>
             <translation>此按键已分配给其他快捷键，请尝试其他按键</translation>
+        </message>
+        <message>
+            <source>Unregister</source>
+            <translation>取消注册</translation>
         </message>
         <message>
             <source>Unsupported key</source>
@@ -939,6 +955,17 @@ so every moment on screen can be expressed clearly and shared easily</source>
         <message>
             <source>Your settings could not be saved. Please retry before updating</source>
             <translation>无法保存设置。请重试保存后再更新</translation>
+        </message>
+    </context>
+    <context>
+        <name>snow_shot::presentation::RadialMenuPopup</name>
+        <message>
+            <source>Cancel</source>
+            <translation>取消</translation>
+        </message>
+        <message>
+            <source>Wheel menu</source>
+            <translation>轮盘菜单</translation>
         </message>
     </context>
     <context>

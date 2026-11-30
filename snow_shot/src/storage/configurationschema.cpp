@@ -6,6 +6,7 @@
 #include "snow_shot/proxyconfiguration.h"
 #include "snow_shot/selectiontransitionanimation.h"
 #include "snow_shot/storage/floatingtoolbarsettings.h"
+#include "snow_shot/storage/radialmenusettings.h"
 #include "snow_shot/app/edition.h"
 #include "snow_shot/clouduploadconfiguration.h"
 #if SNOW_SHOT_ENABLE_API_CONFIGURATION
@@ -123,6 +124,7 @@ enum class SchemaDefaultKind : quint8 {
 enum class SchemaDefaultFactory : quint8 {
     CloudUpload,
     FloatingToolbar,
+    RadialMenu,
     MoviesDirectory,
     PicturesDirectory,
     DrawingToolbar,
@@ -469,7 +471,7 @@ constexpr SchemaString kFloatingToolbarDropBehaviors[] = {u"pin_to_screen", u"im
                                                           u"image_splitting", u"image_editing"};
 constexpr SchemaAllowedValues kFloatingToolbarDropBehaviorValues = {
     kFloatingToolbarDropBehaviors, std::size(kFloatingToolbarDropBehaviors)};
-constexpr int kConfigurationSchemaVersion = 12;
+constexpr int kConfigurationSchemaVersion = 13;
 constexpr ConfigurationIntegerRange kSchemaRange1{kConfigurationSchemaVersion,
                                                   kConfigurationSchemaVersion, 1};
 constexpr SchemaString kSchemaStrings4[] = {u"system", u"light", u"dark"};
@@ -744,6 +746,7 @@ constexpr SchemaString kSchemaStrings119[] = {u"quick.screenshot",
                                               u"quick.screen-record",
                                               u"quick.screen-record-copy",
                                               u"quick.open-screen-recording-folder",
+                                              u"quick.radial-menu",
                                               u"quick.global-canvas",
                                               u"quick.stitch-selected-images",
                                               u"quick.split-selected-images",
@@ -781,6 +784,7 @@ constexpr SchemaString kSchemaStrings120[] = {u"quick.screenshot",
                                               u"quick.screen-record",
                                               u"quick.screen-record-copy",
                                               u"quick.open-screen-recording-folder",
+                                              u"quick.radial-menu",
                                               u"quick.global-canvas",
                                               u"quick.stitch-selected-images",
                                               u"quick.split-selected-images",
@@ -894,6 +898,8 @@ constexpr SchemaEntryDescriptor kEntryDescriptors[] = {
      &kSchemaAllowed0},
     {u"floating_toolbar/placement", emptyObjectDefault(), ConfigurationValueKind::Structured},
     {u"floating_toolbar/layout", factoryDefault(SchemaDefaultFactory::FloatingToolbar),
+     ConfigurationValueKind::Structured},
+    {u"radial_menu/layout", factoryDefault(SchemaDefaultFactory::RadialMenu),
      ConfigurationValueKind::Structured},
 #if SNOW_SHOT_ENABLE_API_CONFIGURATION
     {u"api_configuration/server_url", stringDefault({}), ConfigurationValueKind::String},
@@ -1078,6 +1084,8 @@ constexpr SchemaEntryDescriptor kEntryDescriptors[] = {
      ConfigurationValueKind::StringList, nullptr, nullptr, 2},
     {u"global_shortcuts/switch_window_group", emptyArrayDefault(),
      ConfigurationValueKind::StringList, nullptr, nullptr, 2},
+    {u"global_shortcuts/radial_menu", emptyArrayDefault(), ConfigurationValueKind::StringList,
+     nullptr, nullptr, 2},
     {u"global_shortcuts/global_canvas", emptyArrayDefault(), ConfigurationValueKind::StringList,
      nullptr, nullptr, 2},
     {u"global_shortcuts/stitch_selected_images", emptyArrayDefault(),
@@ -1150,6 +1158,7 @@ constexpr SchemaEntryDescriptor kEntryDescriptors[] = {
      ConfigurationValueKind::Structured},
     {u"global_mouse/screenshot_save", emptyObjectDefault(), ConfigurationValueKind::Structured},
     {u"global_mouse/screen_recording", emptyObjectDefault(), ConfigurationValueKind::Structured},
+    {u"global_mouse/radial_menu", emptyObjectDefault(), ConfigurationValueKind::Structured},
     {u"screen_recording/area_history", emptyArrayDefault(), ConfigurationValueKind::Structured},
     {u"screen_recording/enable_microphone", booleanDefault(false), ConfigurationValueKind::Boolean},
     {u"screen_recording/enable_system_audio", booleanDefault(true),
@@ -1284,6 +1293,12 @@ constexpr SchemaEntryDescriptor kEntryDescriptors[] = {
     {u"drawing/pen_filter_style", emptyObjectDefault(), ConfigurationValueKind::Structured},
     {u"drawing/brush_eraser_style", emptyObjectDefault(), ConfigurationValueKind::Structured},
     {u"drawing/text_style", emptyObjectDefault(), ConfigurationValueKind::Structured},
+    {u"drawing/serial_number_text_style", emptyObjectDefault(), ConfigurationValueKind::Structured},
+    {u"drawing/speech_bubble_text_style", emptyObjectDefault(), ConfigurationValueKind::Structured},
+    {u"drawing/shape_text_style", emptyObjectDefault(), ConfigurationValueKind::Structured},
+    {u"drawing/arrow_text_style", emptyObjectDefault(), ConfigurationValueKind::Structured},
+    {u"drawing/serial_number_arrow_style", emptyObjectDefault(),
+     ConfigurationValueKind::Structured},
     {u"drawing/serial_number_style", emptyObjectDefault(), ConfigurationValueKind::Structured},
     {u"drawing/watermark_style", emptyObjectDefault(), ConfigurationValueKind::Structured},
     {u"drawing/watermark_content", objectDefault(kSchemaProperties3),
@@ -1815,6 +1830,8 @@ QJsonValue materializeFactory(SchemaDefaultFactory factory) {
         return QJsonObject{
             {QStringLiteral("positions"), jsonArray(defaultFloatingToolbarLayout().positions)},
             {QStringLiteral("hidden"), jsonArray(defaultFloatingToolbarLayout().hidden)}};
+    case SchemaDefaultFactory::RadialMenu:
+        return radialMenuLayoutToJson(defaultRadialMenuLayout());
     case SchemaDefaultFactory::MoviesDirectory:
         return defaultOutputDirectory(QStandardPaths::MoviesLocation);
     case SchemaDefaultFactory::PicturesDirectory:
@@ -2974,6 +2991,12 @@ ConfigurationNormalization ConfigurationSchema::normalize(const QString& key,
             {QStringLiteral("y"), y}};
         return {result, true, result != input};
     }
+    if (key == radialMenuLayoutKey()) {
+        if (!value.isArray())
+            return {};
+        const auto layout = radialMenuLayoutToJson(radialMenuLayoutFromJson(value.toArray()));
+        return {layout, true, layout != value};
+    }
     if (key == QStringLiteral("floating_toolbar/layout")) {
         return normalizeToolbarLayout(value, floatingToolbarItemIds(),
                                       defaultFloatingToolbarLayout().positions, false,
@@ -3173,6 +3196,26 @@ void repairOcrCopyShortcut(QMap<QString, QJsonValue>& values) {
 QMap<QString, QJsonValue> ConfigurationSchema::migrateLegacyValues(QMap<QString, QJsonValue> values,
                                                                    int version,
                                                                    const QString& defaultScope) {
+    if (version > 0 && version < 13) {
+        const auto text = values.value(QStringLiteral("drawing/text_style")).toObject();
+        auto centered = text;
+        // Missing alignments take the scenario's factory alignment.
+        centered.remove(QStringLiteral("horizontal_align"));
+        centered.remove(QStringLiteral("vertical_align"));
+        const auto seed = [&](const QString& key, const QJsonObject& style) {
+            if (!values.contains(key))
+                values.insert(key, style);
+        };
+        if (values.value(QStringLiteral("drawing/text_style")).isObject()) {
+            seed(QStringLiteral("drawing/serial_number_text_style"), text);
+            seed(QStringLiteral("drawing/shape_text_style"), text);
+            seed(QStringLiteral("drawing/speech_bubble_text_style"), centered);
+            seed(QStringLiteral("drawing/arrow_text_style"), centered);
+        }
+        if (values.value(QStringLiteral("drawing/arrow_style")).isObject())
+            seed(QStringLiteral("drawing/serial_number_arrow_style"),
+                 values.value(QStringLiteral("drawing/arrow_style")).toObject());
+    }
     if (version > 0 && version < 12) {
         const QString modeKey = QStringLiteral("system/context_menu_mode");
         const auto mode = normalize(modeKey, values.value(modeKey));

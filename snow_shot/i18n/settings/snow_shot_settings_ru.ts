@@ -756,8 +756,8 @@
             <translation>Выберите хотя бы одну клавишу активации</translation>
         </message>
         <message>
-            <source>This mouse combination is already assigned to another action. Choose a different combination</source>
-            <translation>Это сочетание мыши уже назначено другому действию. Выберите другое сочетание</translation>
+            <source>This mouse combination is assigned to %1</source>
+            <translation>Эта комбинация мыши уже назначена действию «%1»</translation>
         </message>
     </context>
     <context>
@@ -825,16 +825,16 @@
             <translation>Не удалось сохранить действие мышью.</translation>
         </message>
         <message>
-            <source>The unmodified left single-click is reserved for selection.</source>
-            <translation>Одиночный щелчок левой кнопкой без модификаторов зарезервирован для выделения.</translation>
+            <source>The unmodified left single-click is reserved for selection</source>
+            <translation>Одиночный щелчок левой кнопкой без модификаторов зарезервирован для выделения</translation>
         </message>
         <message>
-            <source>This gesture is assigned to %1.</source>
-            <translation>Этот жест уже назначен действию «%1».</translation>
+            <source>This gesture is assigned to %1</source>
+            <translation>Этот жест уже назначен действию «%1»</translation>
         </message>
         <message>
-            <source>Unmodified right clicks are reserved for Go back one step.</source>
-            <translation>Щелчки правой кнопкой без модификаторов зарезервированы для действия «Вернуться на шаг назад».</translation>
+            <source>Unmodified right clicks are reserved for Go back one step</source>
+            <translation>Щелчки правой кнопкой без модификаторов зарезервированы для действия «Вернуться на шаг назад»</translation>
         </message>
     </context>
     <context>
@@ -1160,6 +1160,25 @@
         <message>
             <source>Pin to screen toolbar preview</source>
             <translation>Предпросмотр панели закрепления на экране</translation>
+        </message>
+    </context>
+    <context>
+        <name>RadialMenuEditor</name>
+        <message>
+            <source>Could not save the wheel layout</source>
+            <translation>Не удалось сохранить раскладку кругового меню</translation>
+        </message>
+        <message>
+            <source>Drag tools here to hide them from the wheel menu</source>
+            <translation>Перетащите инструменты сюда, чтобы скрыть их из кругового меню</translation>
+        </message>
+        <message>
+            <source>Hidden wheel menu tools</source>
+            <translation>Скрытые инструменты кругового меню</translation>
+        </message>
+        <message>
+            <source>Wheel menu preview</source>
+            <translation>Предпросмотр кругового меню</translation>
         </message>
     </context>
     <context>
@@ -2129,6 +2148,10 @@
             <translation>Выберите сервис перевода или модель ИИ</translation>
         </message>
         <message>
+            <source>Choose tools for each wheel sector</source>
+            <translation>Выберите инструменты для секторов кругового меню</translation>
+        </message>
+        <message>
             <source>Choose what happens automatically when text recognition completes</source>
             <translation>Выберите, что выполнять автоматически по завершении распознавания текста</translation>
         </message>
@@ -2719,6 +2742,10 @@
         <message>
             <source>Draw solid grid lines along the screenshot selection edges</source>
             <translation>Рисовать сплошные линии сетки вдоль границ выделенной области скриншота</translation>
+        </message>
+        <message>
+            <source>Drop tools into wheel sectors to arrange them</source>
+            <translation>Распределите инструменты по секторам кругового меню</translation>
         </message>
         <message>
             <source>Duplicate latest region</source>
@@ -3651,6 +3678,10 @@
         <message>
             <source>Open the screenshot history page in the main window</source>
             <translation>Открыть историю скриншотов в главном окне</translation>
+        </message>
+        <message>
+            <source>Open the wheel menu at the pointer</source>
+            <translation>Открыть круговое меню в позиции указателя</translation>
         </message>
         <message>
             <source>OpenAI-compatible Chat Completions</source>
@@ -5213,8 +5244,8 @@
             <translation>Трей</translation>
         </message>
         <message>
-            <source>Tray &amp; floating toolbar</source>
-            <translation>Трей и плавающая панель инструментов</translation>
+            <source>Tray and Auxiliary Tools</source>
+            <translation>Область уведомлений и вспомогательные инструменты</translation>
         </message>
         <message>
             <source>Tray appearance</source>
@@ -5387,6 +5418,18 @@
         <message>
             <source>WebP</source>
             <translation>WebP</translation>
+        </message>
+        <message>
+            <source>Wheel Menu</source>
+            <translation>Круговое меню</translation>
+        </message>
+        <message>
+            <source>Wheel layout</source>
+            <translation>Раскладка кругового меню</translation>
+        </message>
+        <message>
+            <source>Wheel menu</source>
+            <translation>Круговое меню</translation>
         </message>
         <message>
             <source>When pinning duplicate content</source>
@@ -5627,6 +5670,10 @@
         <message>
             <source>Already used by another application or action</source>
             <translation>Уже используется другим приложением или действием</translation>
+        </message>
+        <message>
+            <source>Assigned to %1</source>
+            <translation>Назначено действию «%1»</translation>
         </message>
         <message>
             <source>Cancel</source>
@@ -6246,8 +6293,8 @@ Unavailable: %2</source>
             <translation>Некоторые пользовательские конфигурации API недопустимы и были пропущены</translation>
         </message>
         <message>
-            <source>The mouse operation is already assigned.</source>
-            <translation>Это действие мыши уже назначено.</translation>
+            <source>The mouse operation is already assigned</source>
+            <translation>Это действие мыши уже назначено</translation>
         </message>
         <message>
             <source>This context menu shortcut is already assigned</source>

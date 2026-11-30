@@ -206,6 +206,8 @@ class ShortcutSettings final {
     bool setOpenCaptureHistory(const shortcuts::ShortcutBindingList& bindings) const;
     [[nodiscard]] shortcuts::ShortcutBindingList switchWindowGroup() const;
     bool setSwitchWindowGroup(const shortcuts::ShortcutBindingList& bindings) const;
+    [[nodiscard]] shortcuts::ShortcutBindingList radialMenu() const;
+    bool setRadialMenu(const shortcuts::ShortcutBindingList& bindings) const;
     [[nodiscard]] shortcuts::ShortcutBindingList globalCanvas() const;
     bool setGlobalCanvas(const shortcuts::ShortcutBindingList& bindings) const;
     [[nodiscard]] shortcuts::ShortcutBindingList stitchSelectedImages() const;
@@ -352,6 +354,9 @@ class DrawingSettings final {
 // Applies partial updates across local shortcut scopes in one commit. Each affected
 // scope is validated against its complete resulting assignment before any values change.
 [[nodiscard]] bool setLocalShortcutValuesAtomic(const QMap<QString, QJsonValue>& values);
+[[nodiscard]] QString localShortcutConflictKey(const QMap<QString, QJsonValue>& current,
+                                               const QString& key,
+                                               const shortcuts::ShortcutBinding& binding);
 [[nodiscard]] bool localShortcutChangesValid(const QMap<QString, QJsonValue>& current,
                                              const QMap<QString, QJsonValue>& changes,
                                              bool validateUnchanged = false);

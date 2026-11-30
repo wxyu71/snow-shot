@@ -756,8 +756,8 @@
             <translation>请至少选择一个激活按键</translation>
         </message>
         <message>
-            <source>This mouse combination is already assigned to another action. Choose a different combination</source>
-            <translation>此鼠标组合已分配给其他操作。请选择其他组合</translation>
+            <source>This mouse combination is assigned to %1</source>
+            <translation>此鼠标组合已被“%1”占用</translation>
         </message>
     </context>
     <context>
@@ -825,16 +825,16 @@
             <translation>无法保存鼠标操作。</translation>
         </message>
         <message>
-            <source>The unmodified left single-click is reserved for selection.</source>
-            <translation>不带修饰键的左键单击已保留用于选择。</translation>
+            <source>The unmodified left single-click is reserved for selection</source>
+            <translation>不带修饰键的左键单击已保留用于选择</translation>
         </message>
         <message>
-            <source>This gesture is assigned to %1.</source>
-            <translation>此手势已分配给“%1”。</translation>
+            <source>This gesture is assigned to %1</source>
+            <translation>此手势已被“%1”占用</translation>
         </message>
         <message>
-            <source>Unmodified right clicks are reserved for Go back one step.</source>
-            <translation>不带修饰键的右键点击已为“返回上一步”保留。</translation>
+            <source>Unmodified right clicks are reserved for Go back one step</source>
+            <translation>不带修饰键的右键点击已为“返回上一步”保留</translation>
         </message>
     </context>
     <context>
@@ -1160,6 +1160,25 @@
         <message>
             <source>Pin to screen toolbar preview</source>
             <translation>固定到屏幕工具栏预览</translation>
+        </message>
+    </context>
+    <context>
+        <name>RadialMenuEditor</name>
+        <message>
+            <source>Could not save the wheel layout</source>
+            <translation>无法保存轮盘菜单布局</translation>
+        </message>
+        <message>
+            <source>Drag tools here to hide them from the wheel menu</source>
+            <translation>将工具拖到此处即可从轮盘菜单中隐藏</translation>
+        </message>
+        <message>
+            <source>Hidden wheel menu tools</source>
+            <translation>轮盘菜单的隐藏工具</translation>
+        </message>
+        <message>
+            <source>Wheel menu preview</source>
+            <translation>轮盘菜单预览</translation>
         </message>
     </context>
     <context>
@@ -2129,6 +2148,10 @@
             <translation>选择翻译服务或 AI 模型</translation>
         </message>
         <message>
+            <source>Choose tools for each wheel sector</source>
+            <translation>为轮盘的各个扇区选择工具</translation>
+        </message>
+        <message>
             <source>Choose what happens automatically when text recognition completes</source>
             <translation>选择文本识别完成后自动执行的操作</translation>
         </message>
@@ -2719,6 +2742,10 @@
         <message>
             <source>Draw solid grid lines along the screenshot selection edges</source>
             <translation>沿截图选区边缘绘制实线网格辅助线</translation>
+        </message>
+        <message>
+            <source>Drop tools into wheel sectors to arrange them</source>
+            <translation>将工具拖到轮盘扇区以调整布局</translation>
         </message>
         <message>
             <source>Duplicate latest region</source>
@@ -3651,6 +3678,10 @@
         <message>
             <source>Open the screenshot history page in the main window</source>
             <translation>在主窗口打开截图历史</translation>
+        </message>
+        <message>
+            <source>Open the wheel menu at the pointer</source>
+            <translation>在指针位置打开轮盘菜单</translation>
         </message>
         <message>
             <source>OpenAI-compatible Chat Completions</source>
@@ -5213,8 +5244,8 @@
             <translation>托盘</translation>
         </message>
         <message>
-            <source>Tray &amp; floating toolbar</source>
-            <translation>托盘与悬浮工具栏</translation>
+            <source>Tray and Auxiliary Tools</source>
+            <translation>托盘和辅助工具</translation>
         </message>
         <message>
             <source>Tray appearance</source>
@@ -5387,6 +5418,18 @@
         <message>
             <source>WebP</source>
             <translation>WebP</translation>
+        </message>
+        <message>
+            <source>Wheel Menu</source>
+            <translation>轮盘菜单</translation>
+        </message>
+        <message>
+            <source>Wheel layout</source>
+            <translation>轮盘布局</translation>
+        </message>
+        <message>
+            <source>Wheel menu</source>
+            <translation>轮盘菜单</translation>
         </message>
         <message>
             <source>When pinning duplicate content</source>
@@ -5627,6 +5670,10 @@
         <message>
             <source>Already used by another application or action</source>
             <translation>已被其他应用程序或操作使用</translation>
+        </message>
+        <message>
+            <source>Assigned to %1</source>
+            <translation>已被“%1”占用</translation>
         </message>
         <message>
             <source>Cancel</source>
@@ -6246,8 +6293,8 @@ Unavailable: %2</source>
             <translation>部分自定义 API 配置无效，已被忽略</translation>
         </message>
         <message>
-            <source>The mouse operation is already assigned.</source>
-            <translation>此鼠标操作已分配给其他操作。</translation>
+            <source>The mouse operation is already assigned</source>
+            <translation>此鼠标操作已分配给其他操作</translation>
         </message>
         <message>
             <source>This context menu shortcut is already assigned</source>

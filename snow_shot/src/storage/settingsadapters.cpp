@@ -865,6 +865,14 @@ bool ShortcutSettings::setSwitchWindowGroup(const shortcuts::ShortcutBindingList
     return setShortcutValue(QStringLiteral("global_shortcuts/switch_window_group"), bindings);
 }
 
+shortcuts::ShortcutBindingList ShortcutSettings::radialMenu() const {
+    return shortcutValue(QStringLiteral("global_shortcuts/radial_menu"));
+}
+
+bool ShortcutSettings::setRadialMenu(const shortcuts::ShortcutBindingList& bindings) const {
+    return setShortcutValue(QStringLiteral("global_shortcuts/radial_menu"), bindings);
+}
+
 shortcuts::ShortcutBindingList ShortcutSettings::globalCanvas() const {
     return shortcutValue(QStringLiteral("global_shortcuts/global_canvas"));
 }
@@ -1480,25 +1488,30 @@ bool setDrawingStyleValues(QMap<QString, QJsonValue> values) {
                 return false;
         }
         const QString rgba = colorToRgbaString(color);
-        if (enabled)
+        if (enabled && (values.contains(colorKey) || configuration.value(colorKey) != rgba))
             values.insert(colorKey, rgba);
         const auto patch = [&](const char* tool, std::initializer_list<const char*> fields) {
             const QString key = QStringLiteral("drawing/%1_style").arg(QLatin1String(tool));
-            auto object = values.value(key, configuration.value(key)).toObject();
+            const auto original = values.value(key, configuration.value(key)).toObject();
+            auto object = original;
             for (const char* field : fields) {
                 if (enabled)
                     object.remove(QLatin1String(field));
                 else
                     object.insert(QLatin1String(field), rgba);
             }
-            values.insert(key, object);
+            if (object != original)
+                values.insert(key, object);
         };
         for (const char* tool : {"shape", "speech_bubble", "line", "free_draw",
                                  "rectangle_highlight", "pen_highlight"})
             patch(tool, {"stroke", "fill"});
-        for (const char* tool : {"arrow", "distance", "angle", "bracket", "magnifier"})
+        for (const char* tool :
+             {"arrow", "serial_number_arrow", "distance", "angle", "bracket", "magnifier"})
             patch(tool, {"stroke"});
-        patch("text", {"color", "stroke", "fill"});
+        for (const char* tool :
+             {"text", "serial_number_text", "speech_bubble_text", "shape_text", "arrow_text"})
+            patch(tool, {"color", "stroke", "fill"});
         patch("serial_number", {"color", "fill"});
     }
     return configuration.setValues(values);
@@ -1673,6 +1686,33 @@ bool ScreenshotShortcutSettings::isReservedShortcutAllowed(
         return shortcutUsesKey(shortcut, Qt::Key_Z) && modifiers.testFlag(Qt::ControlModifier);
     }
     return false;
+}
+
+QString localShortcutConflictKey(const QMap<QString, QJsonValue>& current, const QString& key,
+                                 const shortcuts::ShortcutBinding& binding) {
+    if (localShortcutGroup(key) == nullptr || binding.portableText.isEmpty()) {
+        return {};
+    }
+
+    for (const auto& group : localShortcutGroups()) {
+        for (const auto& id : group.ids) {
+            const QString otherKey = group.prefix + id;
+            if (key == otherKey || !shortcuts::localShortcutKeysMayConflict(key, otherKey)) {
+                continue;
+            }
+            const auto bindings = shortcuts::shortcutBindingsFromJson(
+                current.value(otherKey), ConfigurationSchema::allowsModifierOnlyShift(otherKey), -1,
+                nullptr, nullptr, otherKey == QStringLiteral("screenshot_shortcuts/toggle_guides"),
+                shortcuts::ShortcutPolicy::Application);
+            if (std::ranges::any_of(bindings, [&binding](const auto& existing) {
+                    return shortcuts::bindingsConflict(existing, binding,
+                                                       shortcuts::ShortcutPolicy::Application);
+                })) {
+                return otherKey;
+            }
+        }
+    }
+    return {};
 }
 
 bool localShortcutChangesValid(const QMap<QString, QJsonValue>& current,

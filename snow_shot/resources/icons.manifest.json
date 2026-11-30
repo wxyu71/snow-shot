@@ -719,6 +719,14 @@
     },
     {
       "variant": "outlined",
+      "symbol": "FitToWindow",
+      "name": "fit-to-window",
+      "source": "../src/presentation/components/icons/resources/fit-to-window.svg",
+      "colorModel": "monochrome",
+      "fit": "contain"
+    },
+    {
+      "variant": "outlined",
       "symbol": "FlipHorizontal",
       "name": "flip-horizontal",
       "source": "../src/presentation/components/icons/resources/flip-horizontal.svg",
@@ -1730,6 +1738,14 @@
       "symbol": "WatermarkGap",
       "name": "watermark-gap",
       "source": "../src/presentation/components/icons/resources/watermark-gap.svg",
+      "colorModel": "monochrome",
+      "fit": "contain"
+    },
+    {
+      "variant": "outlined",
+      "symbol": "WheelMenu",
+      "name": "wheel-menu",
+      "source": "../src/presentation/components/icons/resources/wheel-menu.svg",
       "colorModel": "monochrome",
       "fit": "contain"
     },

@@ -374,8 +374,8 @@ jobs:
           python3 scripts/community_installer_signing.py --validate-source
           # A complete, reviewed upstream merge is required for this release.
           # This is an ancestry gate, not a version-name exemption.
-          git merge-base --is-ancestor 'cf87c82639588f5b9b9c03cd16129b7d578406d6' "$GITHUB_SHA" || {
-            echo "::error::The reviewed upstream 1.6.7/main integration is not yet in the release source."
+          git merge-base --is-ancestor '16e874fd8a070d70e50efc0e80eaaf8d1d52d50c' "$GITHUB_SHA" || {
+            echo "::error::The reviewed upstream 1.6.9/main integration is not yet in the release source."
             exit 1
           }
           [[ ! -e .github/upstream-review-pending.md ]] || {

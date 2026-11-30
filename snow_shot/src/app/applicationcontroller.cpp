@@ -44,6 +44,7 @@
 #include "snow_shot/presentation/pinnedwindowgroupmanager.h"
 #include "snow_shot/presentation/pinnedwindowstackingcoordinator.h"
 #include "snow_shot/presentation/windowgroupswitchercontroller.h"
+#include "../presentation/radialmenu/radialmenucontroller.h"
 #include "snow_shot/presentation/screenshotcontroller.h"
 #include "snow_shot/presentation/screenshotautofiltercontroller.h"
 #include "snow_shot/presentation/directcapturecontroller.h"
@@ -59,6 +60,7 @@
 #include "snow_shot/presentation/screenrecordingfolder.h"
 #include "snow_shot/presentation/systemtraycontroller.h"
 #include "snow_shot/presentation/floatingtoolbarcontroller.h"
+#include "snow_shot/presentation/globalactiontraits.h"
 #include "snow_shot/app/mcp/mcpruntimelifecycle.h"
 #include "snow_shot/app/mcp/mcpruntimegraph.h"
 #include "snow_shot/app/operationadmission.h"
@@ -144,7 +146,7 @@ storage::PinnedWindowRepository* initializedPinnedWindowRepository() {
 
 class ApplicationController::Impl {
   public:
-    enum class QuickActionOrigin { Other, GlobalShortcut };
+    enum class QuickActionRouting { Default, TryActiveScreenshot };
     enum class OwnedPause { None, Relocation, UpdateHandoff };
 
     Impl(ApplicationController& owner, QApplication& application)
@@ -274,14 +276,20 @@ class ApplicationController::Impl {
             });
         QObject::connect(&globalShortcutManager, &presentation::GlobalShortcutManager::activated,
                          &q, [this](presentation::GlobalShortcutAction action) {
-                             if (action != presentation::GlobalShortcutAction::SwitchWindowGroup)
-                                 dispatchQuickAction(action, QuickActionOrigin::GlobalShortcut);
+                             if (action != presentation::GlobalShortcutAction::SwitchWindowGroup &&
+                                 action != presentation::GlobalShortcutAction::RadialMenu)
+                                 dispatchQuickAction(action,
+                                                     QuickActionRouting::TryActiveScreenshot);
                          });
         QObject::connect(&globalShortcutManager,
                          &presentation::GlobalShortcutManager::bindingActivated, &q,
                          [this](presentation::GlobalShortcutAction action, int registrationId) {
                              if (action == presentation::GlobalShortcutAction::SwitchWindowGroup)
                                  ensureWindowGroupSwitcher().activateShortcut(registrationId);
+                             else if (action == presentation::GlobalShortcutAction::RadialMenu)
+                                 static_cast<void>(actionGate.dispatch([this, registrationId] {
+                                     ensureRadialMenu().activateShortcut(registrationId);
+                                 }));
                          });
         QObject::connect(&globalShortcutManager, &presentation::GlobalShortcutManager::stateChanged,
                          &q,
@@ -694,6 +702,9 @@ class ApplicationController::Impl {
                         screenshotController->setCaptureSuspended(true);
                     static_cast<void>(globalShortcutManager.suspendRegistrations());
                     globalMouseManager.setCaptureAvailable(false);
+                    globalMouseManager.setRadialMenuAvailable(false);
+                    if (radialMenu)
+                        radialMenu->cancel();
                     systemTray.setEnabled(false);
                 },
                 [this] { return terminalCheckpointForStoreUpdate(); },
@@ -1111,6 +1122,9 @@ class ApplicationController::Impl {
 
     void reconcileSuspension() {
         const bool suspended = applicationSuspended();
+        globalMouseManager.setRadialMenuAvailable(!suspended && !shuttingDown);
+        if (suspended && radialMenu)
+            radialMenu->cancel();
         if (screenshotController)
             screenshotController->setCaptureSuspended(suspended);
         mcpGraph.setSourcesSuspended(suspended);
@@ -1410,6 +1424,7 @@ class ApplicationController::Impl {
         systemTray.show();
         globalShortcutManager.initialize();
         globalMouseManager.setCaptureAvailable(ensureScreenshotController()->captureAvailable());
+        globalMouseManager.setRadialMenuAvailable(actionsAvailable());
         globalMouseManager.initialize();
         QObject::connect(&app, &QGuiApplication::applicationStateChanged, &globalMouseManager,
                          [this](Qt::ApplicationState state) {
@@ -1816,6 +1831,37 @@ class ApplicationController::Impl {
         return true;
     }
 
+    presentation::RadialMenuController& ensureRadialMenu() {
+        if (!radialMenu) {
+            radialMenu =
+                std::make_unique<presentation::RadialMenuController>(globalShortcutManager);
+            QObject::connect(radialMenu.get(), &presentation::RadialMenuController::gestureEnded,
+                             &globalMouseManager, &presentation::GlobalMouseManager::cancelGesture);
+            QObject::connect(radialMenu.get(), &presentation::RadialMenuController::actionRequested,
+                             &q, [this](presentation::GlobalShortcutAction action) {
+                                 dispatchQuickAction(action,
+                                                     QuickActionRouting::TryActiveScreenshot);
+                             });
+            QObject::connect(
+                radialMenu.get(), &presentation::RadialMenuController::showMainWindowRequested, &q,
+                [this] { static_cast<void>(actionGate.dispatch([this] { showMainWindow(); })); });
+#ifdef Q_OS_WIN
+            QObject::connect(radialMenu.get(),
+                             &presentation::RadialMenuController::toggleWindowAlwaysOnTopRequested,
+                             &q, [this](QPoint position, WId wheelWindow) {
+                                 runtime::RuntimeActivityTracker::shared().markActivity();
+                                 static_cast<void>(actionGate.dispatch([position, wheelWindow] {
+                                     static_cast<void>(
+                                         platform::windows::toggleWindowAtPointAlwaysOnTop(
+                                             position, wheelWindow,
+                                             &ScreenshotPinnedWindow::toggleAlwaysOnTopForSurface));
+                                 }));
+                             });
+#endif
+        }
+        return *radialMenu;
+    }
+
     presentation::WindowGroupSwitcherController& ensureWindowGroupSwitcher() {
         if (!windowGroupSwitcher) {
             windowGroupSwitcher = std::make_unique<presentation::WindowGroupSwitcherController>(
@@ -1829,34 +1875,20 @@ class ApplicationController::Impl {
     }
 
     void dispatchFloatingAction(const QString& id) {
-        runtime::RuntimeActivityTracker::shared().markActivity();
         using Quick = presentation::GlobalShortcutAction;
-        static const QHash<QString, Quick> quickActions{
-            {QStringLiteral("screenshot"), Quick::Screenshot},
-            {QStringLiteral("screenshot-delay"), Quick::ScreenshotDelay},
-            {QStringLiteral("pin-to-screen"), Quick::ScreenshotPinToScreen},
-            {QStringLiteral("text-recognition"), Quick::ScreenshotOcr},
-            {QStringLiteral("text-translation"), Quick::ScreenshotTranslation},
-            {QStringLiteral("record-screen"), Quick::ScreenRecord},
-            {QStringLiteral("screenshot-history"), Quick::OpenCaptureHistory},
-            {QStringLiteral("global-canvas"), Quick::GlobalCanvas},
-            {QStringLiteral("stitch-selected-images"), Quick::StitchSelectedImages},
-            {QStringLiteral("split-selected-images"), Quick::SplitSelectedImages},
-            {QStringLiteral("edit-selected-images"), Quick::EditSelectedImages},
-        };
-        if (const auto action = quickActions.constFind(id); action != quickActions.cend()) {
+        if (const auto action = presentation::auxiliaryGlobalToolAction(
+                id, presentation::AuxiliaryToolSurface::FloatingToolbar)) {
             dispatchQuickAction(*action);
             return;
         }
+        runtime::RuntimeActivityTracker::shared().markActivity();
         using Action = ScreenshotController::CaptureAction;
         static const QHash<QString, Action> selectionActions{
-            {QStringLiteral("scrolling-screenshot"), Action::StartScrolling},
             {QStringLiteral("table-recognition"), Action::RecognizeTable},
             {QStringLiteral("barcode-recognition"), Action::RecognizeQr},
             {QStringLiteral("latex-recognition"), Action::RecognizeFormula},
             {QStringLiteral("convert-to-markdown"), Action::ConvertMarkdown},
             {QStringLiteral("convert-to-html"), Action::ConvertHtml},
-            {QStringLiteral("save-as-file"), Action::Save},
         };
         const auto action = selectionActions.constFind(id);
         if (action == selectionActions.cend())
@@ -1873,10 +1905,10 @@ class ApplicationController::Impl {
     }
 
     void dispatchQuickAction(presentation::GlobalShortcutAction action,
-                             QuickActionOrigin origin = QuickActionOrigin::Other) {
+                             QuickActionRouting routing = QuickActionRouting::Default) {
         runtime::RuntimeActivityTracker::shared().markActivity();
         static_cast<void>(actionGate.dispatch(
-            [this, action, origin] { dispatchAvailableQuickAction(action, origin); },
+            [this, action, routing] { dispatchAvailableQuickAction(action, routing); },
             [this, action] {
                 return allowPermissions(
                     presentation::requiredPermissions(action, permissions.microphoneEnabled()));
@@ -1884,8 +1916,8 @@ class ApplicationController::Impl {
     }
 
     void dispatchAvailableQuickAction(presentation::GlobalShortcutAction action,
-                                      QuickActionOrigin origin) {
-        if (origin == QuickActionOrigin::GlobalShortcut && screenshotController &&
+                                      QuickActionRouting routing) {
+        if (routing == QuickActionRouting::TryActiveScreenshot && screenshotController &&
             screenshotController->handleActiveScreenshotShortcut(action))
             return;
         switch (action) {
@@ -1972,6 +2004,9 @@ class ApplicationController::Impl {
             break;
         case presentation::GlobalShortcutAction::OpenCaptureHistory:
             ensureMainWindow().showScreenshotHistory();
+            break;
+        case presentation::GlobalShortcutAction::RadialMenu:
+            ensureRadialMenu().openPicker();
             break;
         case presentation::GlobalShortcutAction::GlobalCanvas:
             if (!globalCanvasController) {
@@ -2229,8 +2264,16 @@ class ApplicationController::Impl {
 
     void dispatchGlobalMouseEvent(const presentation::GlobalMouseDragEvent& event) {
         runtime::RuntimeActivityTracker::shared().markActivity();
-        auto* controller = ensureScreenshotController();
         using Kind = presentation::GlobalMouseDragEvent::Kind;
+        if (event.action == presentation::settings::SettingsGlobalMouseAction::RadialMenu) {
+            if (event.kind == Kind::Begin && !actionsAvailable()) {
+                globalMouseManager.cancelGesture(event.id);
+            } else if (radialMenu || event.kind == Kind::Begin) {
+                ensureRadialMenu().handleGesture(event);
+            }
+            return;
+        }
+        auto* controller = ensureScreenshotController();
         switch (event.kind) {
         case Kind::Begin:
             if (!controller->beginGlobalMouseCapture(event.action, event.id, event.position,
@@ -2282,6 +2325,7 @@ class ApplicationController::Impl {
     presentation::PermissionGuideController permissionGuide{permissions};
 #endif
     presentation::GlobalMouseManager globalMouseManager;
+    std::unique_ptr<presentation::RadialMenuController> radialMenu;
     // Settings are intentionally constructed on first window access.  The
     // tray and shortcut manager use only their compact bootstrap data.
     std::unique_ptr<presentation::settings::SettingsRegistry> settingsRegistry;

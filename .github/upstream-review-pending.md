@@ -1,6 +1,6 @@
 # Upstream 1.6.7 integration — REVIEW ONLY, NOT MERGEABLE
 
-**All 79 ledger paths now have code-level resolution decisions; runtime acceptance is pending. This is not a release candidate.** The marker remains forbidden on ordinary PRs, main and releases. Only an exact same-repository draft review PR targeting the Beta 2 branch can run non-publishing validation with this one marker present. Do not merge into #15 or main until all validation gates and real feature acceptance pass.
+**All 79 original ledger paths have code-level decisions and Actions #272 attempt 2 passed on the 1.6.7 snapshot. Follow-up 1.6.9 integration has new code-level decisions; fresh runtime acceptance is pending. This is not yet a release candidate.** The marker remains forbidden on ordinary PRs, main and releases. Only an exact same-repository draft review PR targeting the Beta 2 branch can run non-publishing validation with this one marker present. Do not merge into #15 or main until all validation gates and real feature acceptance pass.
 
 - Community parent: `899dcec3edbca1c3ca3662fd89573bbc702f5881`
 - Previous real merge base: `761fb564df133648c9f8f90573060aa7e82b52c9`
@@ -725,3 +725,88 @@ All 79 original paths have a recorded resolution or explicit Community retention
 - Run [46147066851](https://github.com/wxyu71/snow-shot/actions/runs/46147066851) passed the four fast gates, static Qt build and Windows acceptance compilation. The native acceptance invocation failed only on the upstream NSIS running-application fixture (NSIS compiler not installed); the other four selected tests passed.
 - Separate the upstream NSIS registration into an explicit `installer-nsis` label, retaining the test in the full Windows unit suite. Community production uses pinned Inno 7.1.1 and must continue to pass the mandatory synthetic installer contract (running app refusal, original bytes, rollback and retry) and the production installer/real Beta 1 migration smoke tests. Added a CMake/CTest fixture for the actual registration and label selection.
 - The review marker remains active. A successful rerun, production installer acceptance and real functional/signing validation are not yet established.
+
+## Follow-up upstream 1.6.9 merge — pending, not release-approved
+
+- Previously accepted Community head: `95c3a549e7096f86a703a1636168fbf5f60711cf` (Actions #272 attempt 2 passed production compilation, Inno packaging and Beta 1 migration smoke).
+- Previous upstream parent: `cf87c82639588f5b9b9c03cd16129b7d578406d6` (1.6.7).
+- New upstream parent: `16e874fd8a070d70e50efc0e80eaaf8d1d52d50c` (1.6.9; includes 1.6.8 and all 15 subsequent commits).
+- Upstream path delta: 471; exact nonoverlapping imports/deletions: 421; protected deletion exclusions: 5; originally divergent: 45; code-level decisions: 45; still pending code-level decisions: 0; fresh native/installer and feature acceptance pending.
+
+**This is a real two-parent Git merge with code-level resolutions, not release approval. #272 applies only to the previous head. Do not remove this marker, merge #16/#15, publish or delete branches until the new head passes all gates and feature acceptance.**
+
+### Intentional deletion exclusions
+
+- `docs-windows-arm64-build.md` — retain prior Community deletion.
+- `docs/snow-shot-releases.md` — retain prior Community deletion.
+- `snow_shot/src/storage/cloudsyncconfiguration.cpp` — retain prior Community deletion.
+- `snow_shot/src/storage/cloudsyncconfigurationkeys_p.h` — retain prior Community deletion.
+- `snow_shot/tests/macos_save_dialog_tests.md` — retain prior Community deletion.
+
+### Follow-up decisions
+
+- `README.md` — Keep the Community Windows x64 distribution, releases, privacy and independent account-free service policy; upstream official distribution links and platform claims are deliberately not copied.
+- `README.zh-CN.md` — Keep the Community Windows x64 distribution, releases, privacy and independent account-free service policy; upstream official distribution links and platform claims are deliberately not copied.
+- `CMakeLists.txt` — Apply upstream removal of standalone viewer target, dependency and icon optimization branches; preserve Community beta version, release packaging and trust defaults.
+- `CMakePresets.json` — Remove obsolete viewer preset flags and manifest feature while retaining Community presets, endpoint isolation and release options.
+- `docs/images/readme/README.md` — Update documentation after upstream artwork removal without replacing Community README.
+- `AGENTS.md` — Remove obsolete viewer references, retain Community guidelines, explicitly name Inno production packaging.
+
+### Follow-up divergent paths — code-level resolution ledger
+
+| Path | Base | Community | Upstream | Reason |
+|---|---|---|---|---|
+| `scripts/install-snow-shot-macos.sh` | `c5e6bb0743d91daf0f8da0f16954fca85f88afd0` | `e34ac2f219e20178a9fe30fce82769d6e3ae2875` | `d21aacf3e265618a3828c0cea83e3153c8e7e864` | protected; code-level decision below |
+| `scripts/test-macos-installer.py` | `dffb0ec607b3f58867dfbbebb7a8b70a34fe0954` | `d1a691470ef5ecb3b253f8dcd9fd479fcc40fe62` | `21c32f8045ab3e1403baf8ded2acfc514d5f43bc` | protected; code-level decision below |
+| `snow-image-rs/crates/snow-image-rs/src/animation.rs` | `819a3dc7acb9cb972ebfee6e8361f07582161725` | `079cda77f1ab11650605c89c9828154fc1d87ecd` | absent | protected; code-level decision below |
+| `snow-image-rs/crates/snow-image-rs/src/runtime.rs` | `9dcee8a94f38fafeeb3532f836a068949766a491` | `70f6d2beb0bbaa3da060b055be33f1d4e03fa3d8` | absent | overlap; code-level decision below |
+| `snow_shot/CMakeLists.txt` | `76832efadade520e3362996e448c0649dd04a48c` | `da1b99a3f2fa8020760dbdbf23e6c2162140fe3a` | `2d16dc79c58d950f993a9710df202e894ac703fb` | protected; code-level decision below |
+| `snow_shot/i18n/core/snow_shot_core_en_US.ts` | `f7beb382ad12cf17a08bd603293295cf8352c73c` | `19b41a047b2e1d27d87e0427eb2131ab4c5d31c7` | `575b5a0bcc748effcf89b12668e683c9e6d2f5ec` | protected; code-level decision below |
+| `snow_shot/i18n/core/snow_shot_core_ru.ts` | `8d12eed252bbe4852ca366b445a8f6c1a344a8e3` | `2b8afc081aa475b25e1e07b3e5a2772091ce972e` | `e366984d5f0c252fb849c9669158aefb236b59fc` | protected; code-level decision below |
+| `snow_shot/i18n/core/snow_shot_core_zh_CN.ts` | `c3168720faf33fbb37bf6b4372b5c52765d713d2` | `003432797c4b3f17a69255cf48e30dc1d85df6ec` | `5b12fe78bb216ffa098ccb87a3c0d10b52d1c60e` | protected; code-level decision below |
+| `snow_shot/i18n/core/snow_shot_core_zh_TW.ts` | `516d6c89b3d7fcf13437b1e1abc762dba57e54d6` | `f8f7cc1faff0f7494072b71fe7804c9584c12654` | `bbc2dca36cfdbadb85349138cb9be32907e0e5f9` | protected; code-level decision below |
+| `snow_shot/i18n/modules.json` | `adbefa238f960a5be2434e17e47bb2fb3bfdfe64` | `df403ce81e7720975bbf3808b89d79a70412e480` | `3dbdf9b25579c8549485219e8fdf57c7b1a849a5` | protected; code-level decision below |
+| `snow_shot/i18n/settings/snow_shot_settings_en_US.ts` | `dc0e43877783e35359e6cec46abae0f13eab1d67` | `efd8ccadfffef0a7925170bf36feb779cbd008b5` | `aae1c6d2e9e5519e667dae076a03318496d29743` | protected; code-level decision below |
+| `snow_shot/i18n/settings/snow_shot_settings_ru.ts` | `617891da60ef5ee8aa1759cdc1ce8b0212070255` | `f8a62b63056e0f0278c5c9f6dd38f1624565a4d7` | `c5161794aa920fde2d0938c76a12020b690a4573` | protected; code-level decision below |
+| `snow_shot/i18n/settings/snow_shot_settings_zh_CN.ts` | `cde408a9ec63b03f1ab3317eab31ed0a5bcbc68a` | `35171845caec76f4e0de57275f73125e433c719a` | `c7fce3fe480c8ee2a8c12cf74b51ee452ec8fa57` | protected; code-level decision below |
+| `snow_shot/i18n/settings/snow_shot_settings_zh_TW.ts` | `b03e73cda89d515ba262a161d1ccec39ec332698` | `3dd77325c5f9cdc1e7907abd6d30fc209bffdb8c` | `436ab30cdc051bf15d947805dd6406bdf1b13a4b` | protected; code-level decision below |
+| `snow_shot/include/snow_shot/presentation/screenshottoolbarlayoutmodel.h` | `90db0eca8adc6fa2af5d8b116497ee8d433f874d` | `de764dfa748ce5b50fdde6200840af758d090079` | `553f1147539f8355a123ab356b802b29d78605d1` | protected; code-level decision below |
+| `snow_shot/include/snow_shot/presentation/settings/settingsbackend.h` | `121e99861bb30b8a932fdfd3a46438b2f93ca9d4` | `4a42103969628f5ee1e6969b271a9a98e21e4b63` | `d71e7e5592f79ed35715b596ffae204889ff2a0e` | overlap; code-level decision below |
+| `snow_shot/include/snow_shot/presentation/settings/settingscatalog.h` | `48e1ba24eb100d5c99c8f6539c6315ab7942b7ff` | `228b2af51903985cb2e4ee5682509a4edf9b4ac3` | `54938811e3f04fa271c29fcb8b2c5f1855376e0c` | overlap; code-level decision below |
+| `snow_shot/include/snow_shot/presentation/settings/settingsruntimesession.h` | `fa5c0729b463421b9fad7a80fc459692d8f36d0e` | `e1183ec9754714f5370b16926262f184bafcb970` | `f69ded8b135b09ae46c62cfb8c539a522d0425ff` | overlap; code-level decision below |
+| `snow_shot/include/snow_shot/storage/settingsadapters.h` | `2603f0a962dc4f249dd47a9f7c68943722b658b9` | `b1f32d5b732c2f7944de0f2f9a16d0da01ef05fa` | `008998d0b025f8845847c37678b95f504ed1df11` | overlap; code-level decision below |
+| `snow_shot/resources/icons.manifest.json` | `db533276eae6aeb4ef2e894f51bf24bda4766513` | `fc9d9987916c9d340967bb5c70de6e85d904fa04` | `43b95b4431a4e770430961f2de14409978be91f9` | protected; code-level decision below |
+| `snow_shot/src/app/applicationcontroller.cpp` | `cab64094bdf2b54af2bfd256b628ff9f93893bab` | `862eeddd85627252435393fa55ad8683bc356066` | `97670961374da3cf5c02d397b3d65244c61afd32` | protected; code-level decision below |
+| `snow_shot/src/presentation/components/settingscustomwidget.cpp` | `af1419bee646e71d9cf8473d811d92b050c75ca2` | `ea0e731f22d46b5d7a9abd01574c12d22b216a83` | `b433f42784c239602952897a96463389a0edee51` | overlap; code-level decision below |
+| `snow_shot/src/presentation/components/settingspagewidget.cpp` | `87c90e819de40014c21544c8a8a99ed7da7b4939` | `5f942d7641076bb26e3e5d588d8f68b92ad6851a` | `d5f28e283408e7dfb0fca266cbbfa552fbff2b52` | overlap; code-level decision below |
+| `snow_shot/src/presentation/services/globalmousemanager.cpp` | `31235d284d878cb9726ba061eff89e640c7b732a` | `ed62b2d519d4fd726e8ba1664ff4943fcac07479` | `1e07713456a49d699ad59d6156bdd1b7449728b6` | overlap; code-level decision below |
+| `snow_shot/src/presentation/services/globalshortcutmanager.cpp` | `29a2f4878e4157dd532fa3732be36e0114d207d1` | `c7c5f2622d8b079758b3e498047dec966e1046f0` | `c6043e5647f77233ce9d4cbd7c0e011598165c73` | overlap; code-level decision below |
+| `snow_shot/src/presentation/services/screenshotcontroller.cpp` | `32a644877c20f4086701963e6b6e48a35d53d5a3` | `dd2ddffc2bfb09fb987552f6e1f1712916da7155` | `4b1d0a0e9d7e8fd5119ac4b6141892f26793830a` | protected; code-level decision below |
+| `snow_shot/src/presentation/settings/settingsbackend.cpp` | `7ad281b4de427be1875ec75dba0d2212463f0fd6` | `518cd78a14b851aeb1d30fbe49c4bff5c7366acb` | `402e09093c8ad356fcdcb759c5615f6772fe619d` | protected; code-level decision below |
+| `snow_shot/src/presentation/settings/settingscatalog.cpp` | `159d12cb6895104651df9f54288500c7045854dd` | `a3110be3d8f547bdc2380d9e2fea5bf239e49267` | `1c240b5e0339bd8c4a23b0fdadadaef422986da4` | protected; code-level decision below |
+| `snow_shot/src/presentation/settings/settingsruntimesession.cpp` | `43a93e7a5cfbca3e4e8dfd99d8c05ab22807dba0` | `2632de5a7de7c1eee09fc47efb4712e4a9d8ee29` | `c48f63e977290c19c14b53a20b871d596966f867` | overlap; code-level decision below |
+| `snow_shot/src/presentation/tools/screenshottoolpalette.cpp` | `c35f5c251694fbd66f7f9dd4a1d22724b7817dd5` | `bfb7011b68eb5ea0dba3e896f71c0aa30f00ce50` | `ab8b685e3b1500d09c9cffc6eca5e2ae33b81428` | overlap; code-level decision below |
+| `snow_shot/src/storage/configurationschema.cpp` | `abaf5b7b33f64ff9f81d53ac3b43687e9d5834c1` | `84b722a6e055001d4288941d46089818e23707c1` | `056ece3b7ff12baefee29d4cdfb74c24ed71e844` | protected; code-level decision below |
+| `snow_shot/src/storage/configurationstore.cpp` | `e63c76fbd552849297e60b308eb066258b3de70a` | `7a228de48d7ef07c048fc28f4773cd07ef828fb9` | `443aeb20573265549770f2f607c2d19e0866947e` | protected; code-level decision below |
+| `snow_shot/src/storage/settingsadapters.cpp` | `256156497e0bc7beaedb9b194b6711cad953b7a7` | `af42748b68cb690f05ffb5a29fe9cb480c0a446c` | `3bfc866d3386249fc54bead6aa5699ce1f5b4572` | overlap; code-level decision below |
+| `snow_shot/tests/configuration_schema_tests.cpp` | `01fcc9412ba443ae65ad57597de69e6b6c751637` | `54a9d09ea56a22fdf7ee45f75609e5c760014670` | `775ef75e3a07d4b05f093ca255f93df79c5e22a5` | overlap; code-level decision below |
+| `snow_shot/tests/global_shortcut_manager_tests.cpp` | `0c8cf56a114b323364ddb15029b52b312637ecdd` | `58ca34b00c276bfc66538403fd660ff701ad41a6` | `c09eb473e78e22a632760a9e49c6f7c88c151af2` | overlap; code-level decision below |
+| `snow_shot/tests/mini_settings_reset_tests.cpp` | `76cf2e8af33bc3522fc610c5a5cfb4aaead1b532` | `f1fdecea8824b69999ea0fd576d613bf8f36b60c` | `cc0f219e9642be7edb8024e5d37a96e00c030726` | overlap; code-level decision below |
+| `snow_shot/tests/settings_catalog_tests.cpp` | `104430d8f3cd009b11b3a8b4a29de766cab7dbb9` | `d240c15205829788b27e92b8c9f7fdd84087cad8` | `54dc7f97560235efb6642de60e6aac1fa4efef5b` | protected; code-level decision below |
+| `snow_shot/tests/settings_page_loading_tests.cpp` | `c50f942da05812f87e94a7032b34a1519d3c142a` | `f0fbabcb183f60636ef5cf4bf2e16b52c40784d0` | `b8b166cf4c6f4a9363d18fa3df1d5e2449982152` | overlap; code-level decision below |
+| `snow_shot/tests/system_tray_controller_tests.cpp` | `0018a50de4265cf10541fe012844753f0f3aeb4b` | `4ae2e58999d267ab0913e5597a1c8d087b2e1bde` | `3d6a1c2fe170457931604d68f05f563826707516` | overlap; code-level decision below |
+
+### Follow-up code-level decisions
+
+- `snow_shot/CMakeLists.txt`: combine non-overlapping edits from both parents, register radial-menu render, storage, editor, controller, tests and benchmark; retain Community targets.
+- `snow_shot/i18n/modules.json` and eight core/settings catalogs: merge context/source/comment keys in all four locales (six new core strings, 17 new settings strings, six upstream-deleted settings strings per locale); keep four removed official account contexts absent. Catalog validation remains required.
+- `snow-image-rs/.../animation.rs` and `runtime.rs`: accept upstream removal of the standalone workspace. Local changes were an atomic API rename and a comment on local statistics, not Community runtime features; the parent history preserves both. Root CMake and presets no longer reference the removed viewer.
+- `scripts/install-snow-shot-macos.sh` and `scripts/test-macos-installer.py`: combine non-overlapping edits, retain Community origin restrictions; upstream disk-image eject retry logic stays in source, not a Community release target.
+- `screenshottoolbarlayoutmodel.h`, `screenshottoolpalette.cpp`, `screenshotcontroller.cpp`, `globalmousemanager.cpp`: combine non-overlapping changes, including new drawing profiles, capture prewarming/HDR and radial-menu gesture routing. Preserve prior Community screenshot/OCR behavior.
+- `settingsbackend.h`, `settingscatalog.h`, `settingsruntimesession.h`, `settingsadapters.h`, `settingscatalog.cpp`, `settingsruntimesession.cpp`, `settingsadapters.cpp`, `settingscustomwidget.cpp`, `settingspagewidget.cpp`, `configurationschema.cpp`, `configurationstore.cpp`, `applicationcontroller.cpp`, `icons.manifest.json`: merge non-overlapping edits; retain Community schema defaults, WebDAV and independent OCR, add radial menu/profile schema, new icons and UI conflict controls. Check all cross-module behavior under fresh CI.
+- `globalshortcutmanager.cpp`: preserve Community's pre-initialization registration state behavior; add upstream suspended-state binding reconciliation without reintroducing the persisted-read branch.
+- `settingsbackend.cpp`: keep Community's reset-via-applyShortcuts implementation; include RadialMenu in the reset list and merge the remaining upstream edits.
+- `configuration_schema_tests.cpp`: retain Community fixture comparison and deletion of official cloud tests; add upstream desktop-tool layouts and actual bound-style migration/restart tests.
+- `global_shortcut_manager_tests.cpp`, `mini_settings_reset_tests.cpp`, `settings_catalog_tests.cpp`, `system_tray_controller_tests.cpp`: combine non-overlapping test changes. `settings_page_loading_tests.cpp`: retain both parents' added Qt headers, combine all other changes.
+
+Fresh CI must validate the full tree, including new schema defaults/fixtures, radial-menu/shortcut behavior, HDR capture, translation canonicalization, NSIS auxiliary CMake compatibility, real Inno smoke/Beta 1 migration, and preserved WebDAV/PaddleOCR. Signed publication and post-publication branch cleanup remain main-only.

@@ -584,7 +584,7 @@ bool ConfigurationStore::setValues(const QMap<QString, QJsonValue>& values) {
         return false;
     }
     if (mouseChanged && !mouse::changesValid(snapshot(), normalizedValues)) {
-        rejectMutation(normalizedValues.firstKey(), tr("The mouse operation is already assigned."));
+        rejectMutation(normalizedValues.firstKey(), tr("The mouse operation is already assigned"));
         return false;
     }
     QVector<QPair<QString, QJsonValue>> changed;
