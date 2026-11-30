@@ -12,6 +12,7 @@
 #include <QObject>
 #include <QPair>
 #include <QString>
+#include <QStringList>
 #include <QTimer>
 #include <QVector>
 #include <functional>
@@ -69,6 +70,9 @@ class ConfigurationStore final : public QObject {
     void relocate(const QString& configurationDirectory);
 
   signals:
+    // One notification per changed transaction, after all values are committed.
+    // No-op and rejected writes do not emit this signal.
+    void committedKeysChanged(const QStringList& keys);
     void valueChanged(const QString& key, const QJsonValue& value);
     void mutationRejected(const QString& key, const QString& error);
     void errorChanged(const QString& error);

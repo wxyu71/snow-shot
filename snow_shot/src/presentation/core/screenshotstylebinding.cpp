@@ -48,13 +48,12 @@ ScreenshotStyleBinding::ScreenshotStyleBinding(ScreenshotToolPalette& palette,
             }
         };
         refreshStyles();
-        connect(&storage.configuration(), &storage::ConfigurationStore::valuesCommitted, this,
-                [refreshStyles](storage::ConfigurationWriteOrigin,
-                                const QMap<QString, QJsonValue>& previous,
-                                const QMap<QString, QJsonValue>& values) {
-                    for (auto it = values.cbegin(); it != values.cend(); ++it) {
-                        if (isScreenshotTextOrArrowStyleKey(it.key()) &&
-                            previous.value(it.key()) != it.value()) {
+        // Community storage retains its independent WebDAV implementation.
+        // Refresh once per changed transaction rather than per individual key.
+        connect(&storage.configuration(), &storage::ConfigurationStore::committedKeysChanged,
+                this, [refreshStyles](const QStringList& keys) {
+                    for (const auto& key : keys) {
+                        if (isScreenshotTextOrArrowStyleKey(key)) {
                             refreshStyles();
                             break;
                         }

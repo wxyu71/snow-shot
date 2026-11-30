@@ -620,6 +620,11 @@ bool ConfigurationStore::setValues(const QMap<QString, QJsonValue>& values) {
 
 void ConfigurationStore::announceChanges(QVector<QPair<QString, QJsonValue>> changed) {
     const auto notify = [this, changed = std::move(changed)]() {
+        QStringList keys;
+        keys.reserve(changed.size());
+        for (const auto& item : changed)
+            keys.append(item.first);
+        emit committedKeysChanged(keys);
         for (const auto& item : changed) {
             emit valueChanged(item.first, item.second);
         }

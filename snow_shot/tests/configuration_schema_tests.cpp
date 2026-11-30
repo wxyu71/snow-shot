@@ -331,6 +331,50 @@ void nativeDefaultsRemainIntact(const QString& movies, const QString& pictures) 
     }
 #endif
 }
+void committedStyleKeysAreBatched() {
+    using snow_shot::storage::ConfigurationStore;
+    QTemporaryDir directory;
+    require(directory.isValid(), "create temporary transaction settings");
+    ConfigurationStore store(directory.filePath(QStringLiteral("config.json")), true, true);
+    const auto textKey = QStringLiteral("drawing/text_style");
+    const auto arrowKey = QStringLiteral("drawing/arrow_style");
+    const auto original = store.snapshot();
+    const QJsonObject text{{QStringLiteral("font_size"), 29}};
+    const QJsonObject arrow{{QStringLiteral("stroke_width"), 7}};
+    const QMap<QString, QJsonValue> edits{{textKey, text}, {arrowKey, arrow}};
+    const QStringList expectedKeys{arrowKey, textKey};
+    QVector<QStringList> batches;
+    QVector<QMap<QString, QJsonValue>> observed;
+    QStringList individual;
+    QObject::connect(&store, &ConfigurationStore::committedKeysChanged, &store,
+                     [&](const QStringList& keys) {
+                         batches.append(keys);
+                         observed.append(store.snapshot());
+                     });
+    QObject::connect(&store, &ConfigurationStore::valueChanged, &store,
+                     [&](const QString& key, const QJsonValue&) { individual.append(key); });
+
+    require(store.setValues(edits) && batches.size() == 1 &&
+                batches.front() == expectedKeys && individual == expectedKeys &&
+                observed.front().value(textKey) == text && observed.front().value(arrowKey) == arrow,
+            "one batch notification observes both committed style values");
+    require(store.setValues(edits) && batches.size() == 1 && individual == expectedKeys,
+            "unchanged values emit neither batch nor individual notifications");
+    store.suspendWrites(true);
+    require(!store.setValue(textKey, original.value(textKey)) && batches.size() == 1 &&
+                individual == expectedKeys,
+            "rejected writes emit no change notifications");
+    store.suspendWrites(false);
+
+    individual.clear();
+    require(store.applySnapshot(original) && batches.size() == 2 &&
+                batches.back().contains(textKey) && batches.back().contains(arrowKey) &&
+                individual == batches.back() &&
+                observed.back().value(textKey) == original.value(textKey) &&
+                observed.back().value(arrowKey) == original.value(arrowKey),
+            "snapshot replacement emits one batch with committed reset values");
+}
+
 void boundStylesMigrateOnceAndSurviveRestart() {
     using namespace snow_shot::storage;
     QTemporaryDir directory;
@@ -506,6 +550,7 @@ int main(int argc, char** argv) {
     nativeDefaultsRemainIntact(movies, pictures);
     entryReferencesAndCopiesRemainIndependent();
     desktopToolLayouts();
+    committedStyleKeysAreBatched();
     boundStylesMigrateOnceAndSurviveRestart();
     require(metadata() == before, "copy mutation must not change any public schema field");
     return 0;
