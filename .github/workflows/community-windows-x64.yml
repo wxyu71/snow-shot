@@ -313,7 +313,7 @@ jobs:
         env:
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           REUSE_ACCEPTED: ${{ steps.classify.outputs.reuse }}
-          UPSTREAM_DRAFT_REVIEW: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft == true && github.event.pull_request.head.repo.full_name == github.repository && (github.head_ref == 'review/upstream-1.6.7-20261128' && github.base_ref == 'release/community-1.6.3-beta.2' || (github.head_ref == 'ci/compiler-cache-artifact-checkpoints' && github.base_ref == 'review/upstream-1.6.7-20261128' && github.event.pull_request.draft == true)) }}
+          UPSTREAM_DRAFT_REVIEW: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft == true && github.event.pull_request.head.repo.full_name == github.repository && ((github.event.pull_request.number == 16 && github.head_ref == 'review/upstream-1.6.7-20261128' && github.base_ref == 'release/community-1.6.3-beta.2') || (github.event.pull_request.number == 17 && github.head_ref == 'ci/compiler-cache-artifact-checkpoints' && github.base_ref == 'review/upstream-1.6.7-20261128' && github.event.pull_request.draft == true)) }}
         run: |
           set -euo pipefail
           # Review newly committed lines, not pre-existing whitespace in
@@ -572,7 +572,7 @@ jobs:
 
   windows:
     needs: [preflight, native-smoke, windows-contracts, installer-contracts]
-    if: needs.native-smoke.result == 'success' && needs.windows-contracts.result == 'success' && needs.installer-contracts.result == 'success' && (github.event_name != 'pull_request' || github.event.pull_request.draft == false || (github.event.pull_request.head.repo.full_name == github.repository && (github.head_ref == 'review/upstream-1.6.7-20261128' && github.base_ref == 'release/community-1.6.3-beta.2' || (github.head_ref == 'ci/compiler-cache-artifact-checkpoints' && github.base_ref == 'review/upstream-1.6.7-20261128' && github.event.pull_request.draft == true))))
+    if: needs.native-smoke.result == 'success' && needs.windows-contracts.result == 'success' && needs.installer-contracts.result == 'success' && (github.event_name != 'pull_request' || github.event.pull_request.draft == false || (github.event.pull_request.head.repo.full_name == github.repository && ((github.event.pull_request.number == 16 && github.head_ref == 'review/upstream-1.6.7-20261128' && github.base_ref == 'release/community-1.6.3-beta.2') || (github.event.pull_request.number == 17 && github.head_ref == 'ci/compiler-cache-artifact-checkpoints' && github.base_ref == 'review/upstream-1.6.7-20261128' && github.event.pull_request.draft == true))))
     runs-on: windows-2025-vs2026
     timeout-minutes: 360
     permissions:

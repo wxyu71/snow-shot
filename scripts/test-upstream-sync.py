@@ -48,6 +48,32 @@ class ClassifierTests(unittest.TestCase):
             self.assertIn(path, self.policy["deleted_files"])
             self.assertEqual(self.decision([path])["mode"], "review")
 
+    def test_review_only_is_restricted_to_exact_draft_pr_identity(self):
+        repo = {"full_name": "wxyu71/snow-shot"}
+        for number, head, base in (
+            (16, "review/upstream-1.6.7-20261128", "release/community-1.6.3-beta.2"),
+            (17, "ci/compiler-cache-artifact-checkpoints", "review/upstream-1.6.7-20261128"),
+        ):
+            pr = {
+                "number": number,
+                "draft": True,
+                "head": {"ref": head, "repo": repo},
+                "base": {"ref": base, "repo": repo},
+            }
+            self.assertTrue(sync.is_dedicated_draft_review({"pull_request": pr}))
+            for overrides in (
+                {"draft": False},
+                {"number": 999},
+                {"head": {**pr["head"], "repo": {"full_name": "fork/snow-shot"}}},
+                {"head": {**pr["head"], "ref": "other-branch"}},
+                {"base": {**pr["base"], "ref": "main"}},
+                {"base": {**pr["base"], "ref": "release/community-1.6.3-beta.1"}},
+                {"base": {**pr["base"], "repo": {"full_name": "fork/snow-shot"}}},
+            ):
+                with self.subTest(number=number, overrides=overrides):
+                    self.assertFalse(sync.is_dedicated_draft_review({"pull_request": {**pr, **overrides}}))
+        self.assertFalse(sync.is_dedicated_draft_review({}))
+
     def test_publish_rejects_main_and_report_branches(self):
         with patch.object(sync, "run") as runner:
             for branch in ("main", "automation/upstream-review", "other-feature"):
