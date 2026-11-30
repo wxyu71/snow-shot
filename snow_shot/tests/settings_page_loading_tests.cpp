@@ -16,6 +16,7 @@
 #include "snow_shot/presentation/styles/thememanager.h"
 #include "snow_shot/presentation/screenshotclipboardcontent.h"
 #include "snow_shot/storage/applicationstorage.h"
+#include "snow_shot/storage/configurationarchive.h"
 #include "widgets/scroll_area.h"
 #include "widgets/color_picker.h"
 #include "widgets/combo_box.h"
