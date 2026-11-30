@@ -622,6 +622,45 @@ jobs:
           "key=$digest" | Out-File -Append -FilePath $env:GITHUB_OUTPUT -Encoding utf8
           Write-Host "Windows build toolchain fingerprint: $digest"
 
+      # Ninja does not inherit MSBuild's external SDK-header diagnostics.
+      # Check the actual WinRT template instantiation before expensive bootstrap.
+      - name: Verify cached MSVC SDK header warning boundary
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        shell: pwsh
+        run: |
+          . ./scripts/snow-build-environment.ps1
+          Add-SnowMsvcToolsToPath -Architecture x64 | Out-Null
+          $probe = Join-Path $env:RUNNER_TEMP 'snow-winrt-warning-probe.cpp'
+          $object = Join-Path $env:RUNNER_TEMP 'snow-winrt-warning-probe.obj'
+          @'
+          #include <winrt/Windows.ApplicationModel.h>
+          #include <winrt/Windows.Foundation.h>
+          auto probe(const winrt::Windows::ApplicationModel::IStartupTaskStatics& factory) {
+              return factory.GetAsync(L"SnowShotStartup").get();
+          }
+          '@ | Set-Content -LiteralPath $probe -Encoding utf8
+          & cl.exe /nologo /c /std:c++20 /EHsc /W4 /WX /w14265 /external:env:INCLUDE /external:W0 "/Fo$object" $probe
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $object)) {
+            throw 'The pinned MSVC/SDK WinRT warning-boundary probe failed'
+          }
+          # Project headers and sources are NOT external; preserve /WX.
+          $negative = Join-Path $env:RUNNER_TEMP 'snow-project-warning-probe.cpp'
+          @'
+          struct ProjectType {
+              virtual void method() {}
+              ~ProjectType() {}
+          };
+          void probe() { ProjectType value; value.method(); }
+          '@ | Set-Content -LiteralPath $negative -Encoding utf8
+          $PSNativeCommandUseErrorActionPreference = $false
+          $diagnostic = & cl.exe /nologo /c /std:c++20 /EHsc /W4 /WX /w14265 /external:env:INCLUDE /external:W0 "/Fo$object" $negative 2>&1
+          $exitCode = $LASTEXITCODE
+          $diagnostic | Write-Host
+          if ($exitCode -eq 0 -or ($diagnostic -join "`n") -notmatch 'C4265') {
+            throw 'Project C4265 warning was not rejected under /WX'
+          }
+          Write-Host 'External SDK warning boundary and strict project warnings verified'
+
       - name: Restore vcpkg binary cache
         id: vcpkg-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -730,6 +769,8 @@ jobs:
         uses: mozilla-actions/sccache-action@9e7fa8a12102821edf02ca5dbea1acd0f89a2696 # v0.0.10
         with:
           version: v0.16.0
+          # The explicit statistics artifact is authoritative after stopping the server.
+          disable_annotations: true
       - name: Enable compiler caching for same-repository PRs
         if: steps.install-sccache.outcome == 'success'
         shell: pwsh
@@ -846,6 +887,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: community-windows-diagnostics-${{ github.sha }}
+          overwrite: true
           retention-days: 14
           if-no-files-found: ignore
           path: |

@@ -9,3 +9,9 @@ Stacked on upstream review PR #16, which must itself pass fresh acceptance befor
 - For an installer-smoke failure on the same SHA, rerun failed jobs (checkpoint retention 14 days); for changes, compile/test afresh using caches. If the checkpoint has expired, rerun all jobs.
 - Next experimental step: factor the package script into audited portable stage and Inno compile, validate stage manifest, then move packaging into a distinct job; evaluate a release Ninja preset only after equivalent binary, symbols, license, signing and real migration evidence. Never skip the actual release checks.
 - Measure cold/warm runs and failure reruns. Preserve static Qt/vcpkg ABI cache keys. Monitor total Actions cache inventory and eviction before expanding the cache budget.
+
+## #281 failure and cache evidence
+
+The first cached Ninja run passed preflight, all three contracts and the focused schema test. The remaining test build failed at autostartregistration.cpp: MSVC C4265 from Windows SDK cppwinrt/winrt/base.h was promoted to C2220 by /WX. The cached preset now marks only the selected compiler/SDK INCLUDE directories as external via /external:env:INCLUDE /external:W0, preserving project /W4 /WX and C4265. The new early positive/negative compiler probes verify that boundary before costly dependency bootstrap. No production preset or application source change.
+
+The run saved vcpkg, Qt, Cargo and a roughly 2 GiB sccache snapshot despite the failure (709 requests, 38 C/C++ hits, 408 misses, 244 non-cacheable calls; 145 /Fp, 3 /Yc, 76 crate-type). Cold hit rate is not a warm benchmark. Changed C++ flags can invalidate existing C++ cache entries; Rust inputs and third-party cache keys remain unchanged. Preserve PCH for now; measure its tradeoff independently. The explicit statistics artifact is authoritative; avoid misleading zero-hit annotation from a restarted server at action cleanup. Diagnostics can be overwritten on same-run retries.
