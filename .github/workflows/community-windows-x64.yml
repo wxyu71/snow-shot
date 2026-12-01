@@ -659,6 +659,9 @@ jobs:
           if ($exitCode -eq 0 -or ($diagnostic -join "`n") -notmatch 'C4265') {
             throw 'Project C4265 warning was not rejected under /WX'
           }
+          # This failure is the expected result of the negative probe; keep it
+          # from becoming the exit code of the enclosing PowerShell action.
+          $global:LASTEXITCODE = 0
           Write-Host 'External SDK warning boundary and strict project warnings verified'
 
       - name: Restore vcpkg binary cache
