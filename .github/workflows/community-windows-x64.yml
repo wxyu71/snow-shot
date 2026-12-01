@@ -780,14 +780,15 @@ jobs:
         run: |
           sccache --zero-stats
           if ($LASTEXITCODE -ne 0) { throw 'Cannot initialize compiler cache' }
-          "RUSTC_WRAPPER=sccache" | Out-File -Append -FilePath $env:GITHUB_ENV -Encoding utf8
-          "CARGO_INCREMENTAL=0" | Out-File -Append -FilePath $env:GITHUB_ENV -Encoding utf8
           "SNOW_CACHED_TESTS=1" | Out-File -Append -FilePath $env:GITHUB_ENV -Encoding utf8
 
       - name: Configure goal acceptance native tests
         shell: pwsh
         run: |
           if ($env:SNOW_CACHED_TESTS -eq '1') {
+            # Scope the experimental Rust wrapper to native acceptance only.
+            $env:RUSTC_WRAPPER = 'sccache'
+            $env:CARGO_INCREMENTAL = '0'
             . ./scripts/snow-build-environment.ps1
             Set-SnowBuildEnvironment -Preset snow-shot-msvc-fast | Out-Null
             cmake --preset snow-shot-msvc-cached-test
@@ -802,6 +803,9 @@ jobs:
         shell: pwsh
         run: |
           if ($env:SNOW_CACHED_TESTS -eq '1') {
+            # Scope the experimental Rust wrapper to native acceptance only.
+            $env:RUSTC_WRAPPER = 'sccache'
+            $env:CARGO_INCREMENTAL = '0'
             . ./scripts/snow-build-environment.ps1
             Set-SnowBuildEnvironment -Preset snow-shot-msvc-fast | Out-Null
             cmake --build --preset build-snow-shot-msvc-cached-test --target snow-shot-configuration-schema-tests --parallel 8
@@ -822,6 +826,9 @@ jobs:
         shell: pwsh
         run: |
           if ($env:SNOW_CACHED_TESTS -eq '1') {
+            # Scope the experimental Rust wrapper to native acceptance only.
+            $env:RUSTC_WRAPPER = 'sccache'
+            $env:CARGO_INCREMENTAL = '0'
             . ./scripts/snow-build-environment.ps1
             Set-SnowBuildEnvironment -Preset snow-shot-msvc-fast | Out-Null
             cmake --build --preset build-snow-shot-msvc-cached-test --parallel 8
@@ -837,9 +844,42 @@ jobs:
           $preset = if ($env:SNOW_CACHED_TESTS -eq '1') { 'test-snow-shot-msvc-cached-community' } else { 'test-snow-shot-msvc-community' }
           ctest --preset $preset --no-tests=error --output-on-failure --output-junit "$env:RUNNER_TEMP/community-windows-native-junit.xml"
           if ($LASTEXITCODE -ne 0) { throw 'Native acceptance tests failed' }
+      # Checkpoint native outputs before entering the independent production
+      # build. An unavailable cache server must not override test/build results.
+      - name: Collect compiler cache statistics and close server
+        if: always() && !cancelled() && steps.install-sccache.outcome == 'success'
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $false
+          $stats = sccache --show-stats 2>&1
+          $statsExit = $LASTEXITCODE
+          $stats | Tee-Object -FilePath "$env:RUNNER_TEMP/community-sccache-stats.txt"
+          if ($statsExit -ne 0) {
+            Write-Warning "sccache statistics unavailable (exit $statsExit)"
+          }
+          $stop = sccache --stop-server 2>&1
+          $stopExit = $LASTEXITCODE
+          $stop | Write-Host
+          if ($stopExit -ne 0) {
+            Write-Warning "sccache server already unavailable or stop failed (exit $stopExit)"
+          }
+          $global:LASTEXITCODE = 0
+      - name: Save successful compiler outputs even after a later failure
+        if: always() && !cancelled() && steps.install-sccache.outcome == 'success'
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/snow-sccache
+          key: ${{ steps.compiler-cache.outputs.cache-primary-key }}
+
       - name: Build production Windows x64
         shell: pwsh
         run: |
+          # Release production must not depend on the experimental cache server.
+          if ($env:SNOW_CACHED_TESTS -eq '1') {
+            Remove-Item Env:RUSTC_WRAPPER -ErrorAction SilentlyContinue
+            Remove-Item Env:CARGO_INCREMENTAL -ErrorAction SilentlyContinue
+          }
           Start-Transcript -Path "$env:RUNNER_TEMP/community-production-build.log" | Out-Null
           try {
             ./scripts/build.ps1 -Preset snow-shot-msvc-release -SkipBootstrap
@@ -869,21 +909,6 @@ jobs:
           overwrite: true
           if-no-files-found: error
           path: community-dist/*
-
-      # A later C++ or Rust error must not discard earlier successful objects.
-      - name: Collect compiler cache statistics and close server
-        if: always() && !cancelled() && steps.install-sccache.outcome == 'success'
-        shell: pwsh
-        run: |
-          sccache --show-stats | Tee-Object -FilePath "$env:RUNNER_TEMP/community-sccache-stats.txt"
-          sccache --stop-server
-          if ($LASTEXITCODE -ne 0) { throw 'Unable to close compiler cache server' }
-      - name: Save successful compiler outputs even after a later failure
-        if: always() && !cancelled() && steps.install-sccache.outcome == 'success'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/snow-sccache
-          key: ${{ steps.compiler-cache.outputs.cache-primary-key }}
 
       - name: Upload Windows native and production diagnostics on every outcome
         if: always()
