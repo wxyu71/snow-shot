@@ -1210,7 +1210,7 @@ jobs:
           gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir "$verified"
           python3 scripts/community_installer_signing.py --verify-signed --directory "$verified"
 
-          # The review and release PRs must have been merged with real ancestry.
+          # Every stacked CI, review and release PR must have been merged with real ancestry.
           merged_head() {
             local number="$1" branch="$2" base="$3" pr merge head
             pr="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$number")" || return 1
@@ -1225,6 +1225,7 @@ jobs:
           }
           release_head="$(merged_head 15 'release/community-1.6.3-beta.2' main)"
           review_head="$(merged_head 16 'review/upstream-1.6.7-20261128' 'release/community-1.6.3-beta.2')"
+          ci_head="$(merged_head 17 'ci/compiler-cache-artifact-checkpoints' 'review/upstream-1.6.7-20261128')"
           upstream_head='761fb564df133648c9f8f90573060aa7e82b52c9'
           webdav_head='541c8ebc94eae68f1f0a16025b8263b721d8129d'
           git merge-base --is-ancestor "$upstream_head" "$GITHUB_SHA"
@@ -1265,12 +1266,18 @@ jobs:
             fi
             open="$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$branch" --state open --json number --jq 'length')"
             if [[ "$open" != 0 ]]; then
-              echo "::warning::Preserving $branch: an open PR still references it."
+              echo "::warning::Preserving $branch: an open PR still references it as head."
+              return 0
+            fi
+            open="$(gh pr list --repo "$GITHUB_REPOSITORY" --base "$branch" --state open --json number --jq 'length')"
+            if [[ "$open" != 0 ]]; then
+              echo "::warning::Preserving $branch: an open PR still references it as base."
               return 0
             fi
             [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')" == "$GITHUB_SHA" ]]
             git push --force-with-lease="$ref:$expected" origin ":$ref"
           }
+          retire_beta2 'ci/compiler-cache-artifact-checkpoints' "$ci_head"
           retire_beta2 'review/upstream-1.6.7-20261128' "$review_head"
           retire_beta2 'release/community-1.6.3-beta.2' "$release_head"
           retire_beta2 'feat/community-webdav-settings-sync' "$webdav_head"
