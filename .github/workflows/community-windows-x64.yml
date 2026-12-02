@@ -761,6 +761,10 @@ jobs:
         run: |
           "SCCACHE_DIR=$env:RUNNER_TEMP/snow-sccache" | Out-File -Append -FilePath $env:GITHUB_ENV -Encoding utf8
           "SCCACHE_CACHE_SIZE=3G" | Out-File -Append -FilePath $env:GITHUB_ENV -Encoding utf8
+          "SCCACHE_IDLE_TIMEOUT=0" | Out-File -Append -FilePath $env:GITHUB_ENV -Encoding utf8
+          "SCCACHE_IGNORE_SERVER_IO_ERROR=1" | Out-File -Append -FilePath $env:GITHUB_ENV -Encoding utf8
+          "SCCACHE_ERROR_LOG=$env:RUNNER_TEMP/community-sccache-native-server.log" | Out-File -Append -FilePath $env:GITHUB_ENV -Encoding utf8
+          "SCCACHE_LOG=warn" | Out-File -Append -FilePath $env:GITHUB_ENV -Encoding utf8
       - name: Install pinned sccache
         id: install-sccache
         if: steps.compiler-cache.outcome == 'success'
@@ -808,6 +812,14 @@ jobs:
             cmake --build --preset build-snow-shot-msvc-test --target snow-shot-configuration-schema-tests --parallel 8 -- "/bl:$env:RUNNER_TEMP/community-schema-msbuild.binlog"
           }
           if ($LASTEXITCODE -ne 0) { throw 'Schema build failed' }
+      - name: Record schema compiler cache statistics
+        if: always() && !cancelled() && steps.install-sccache.outcome == 'success'
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $false
+          sccache --show-stats 2>&1 | Tee-Object -FilePath "$env:RUNNER_TEMP/community-sccache-schema-stats.txt"
+          if ($LASTEXITCODE -ne 0) { Write-Warning 'Compiler cache statistics unavailable' }
+          $global:LASTEXITCODE = 0
       - name: Run focused Windows schema contract first
         shell: pwsh
         env:
@@ -831,6 +843,14 @@ jobs:
             cmake --build --preset build-snow-shot-msvc-test --parallel 8 -- "/bl:$env:RUNNER_TEMP/community-tests-msbuild.binlog"
           }
           if ($LASTEXITCODE -ne 0) { throw 'Native acceptance build failed' }
+      - name: Record remaining native compiler cache statistics
+        if: always() && !cancelled() && steps.install-sccache.outcome == 'success'
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $false
+          sccache --show-stats 2>&1 | Tee-Object -FilePath "$env:RUNNER_TEMP/community-sccache-native-stats.txt"
+          if ($LASTEXITCODE -ne 0) { Write-Warning 'Compiler cache statistics unavailable' }
+          $global:LASTEXITCODE = 0
       - name: Run Community native acceptance tests
         shell: pwsh
         env:
@@ -867,13 +887,46 @@ jobs:
           path: ${{ runner.temp }}/snow-sccache
           key: ${{ steps.compiler-cache.outputs.cache-primary-key }}
 
+      # Separate production Rust cache pilot: only trusted PRs, no release
+      # preset changes and no reuse of native test server or cache directory.
+      - name: Restore bounded production Rust cache
+        id: release-rust-cache
+        if: steps.install-sccache.outcome == 'success'
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/snow-sccache-release-rust
+          key: snow-sccache-release-rust-v1-${{ steps.toolchain-cache.outputs.key }}-${{ steps.qt-identity.outputs.key }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            snow-sccache-release-rust-v1-${{ steps.toolchain-cache.outputs.key }}-${{ steps.qt-identity.outputs.key }}-
       - name: Build production Windows x64
         shell: pwsh
+        env:
+          SCCACHE_DIR: ${{ runner.temp }}/snow-sccache-release-rust
+          SCCACHE_CACHE_SIZE: 2G
+          SCCACHE_SERVER_PORT: '4227'
+          SCCACHE_ERROR_LOG: ${{ runner.temp }}/community-sccache-release-server.log
+          SNOW_RELEASE_CACHE_READY: ${{ steps.release-rust-cache.outcome }}
         run: |
-          # Release production must not depend on the experimental cache server.
           if ($env:SNOW_CACHED_TESTS -eq '1') {
             Remove-Item Env:RUSTC_WRAPPER -ErrorAction SilentlyContinue
             Remove-Item Env:CARGO_INCREMENTAL -ErrorAction SilentlyContinue
+          }
+          if ($env:SNOW_RELEASE_CACHE_READY -eq 'success') {
+            # A cache startup/transport failure is not a real compiler failure.
+            # The wrapper's documented local-compiler fallback preserves errors.
+            $oldPreference = $PSNativeCommandUseErrorActionPreference
+            $PSNativeCommandUseErrorActionPreference = $false
+            sccache --start-server
+            $started = $LASTEXITCODE -eq 0
+            $PSNativeCommandUseErrorActionPreference = $oldPreference
+            $global:LASTEXITCODE = 0
+            if ($started) {
+              $env:RUSTC_WRAPPER = 'sccache'
+              "SNOW_RELEASE_CACHE_STARTED=1" | Out-File -Append -FilePath $env:GITHUB_ENV -Encoding utf8
+            } else {
+              Write-Warning 'Production Rust cache server unavailable; compiling without wrapper'
+            }
           }
           Start-Transcript -Path "$env:RUNNER_TEMP/community-production-build.log" | Out-Null
           try {
@@ -882,6 +935,28 @@ jobs:
           } finally {
             Stop-Transcript | Out-Null
           }
+      - name: Collect production Rust cache statistics and close server
+        if: always() && !cancelled() && env.SNOW_RELEASE_CACHE_STARTED == '1'
+        shell: pwsh
+        env:
+          SCCACHE_DIR: ${{ runner.temp }}/snow-sccache-release-rust
+          SCCACHE_CACHE_SIZE: 2G
+          SCCACHE_SERVER_PORT: '4227'
+          SCCACHE_ERROR_LOG: ${{ runner.temp }}/community-sccache-release-server.log
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $false
+          sccache --show-stats 2>&1 | Tee-Object -FilePath "$env:RUNNER_TEMP/community-sccache-release-stats.txt"
+          if ($LASTEXITCODE -ne 0) { Write-Warning 'Production Rust cache statistics unavailable' }
+          sccache --stop-server
+          if ($LASTEXITCODE -ne 0) { Write-Warning 'Production Rust cache server already stopped or unavailable' }
+          $global:LASTEXITCODE = 0
+      - name: Checkpoint production Rust compiler outputs
+        if: always() && !cancelled() && env.SNOW_RELEASE_CACHE_STARTED == '1'
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/snow-sccache-release-rust
+          key: ${{ steps.release-rust-cache.outputs.cache-primary-key }}
       - name: Package production installers
         shell: pwsh
         run: |
@@ -920,6 +995,11 @@ jobs:
             ${{ runner.temp }}/community-windows-native-junit.xml
             ${{ runner.temp }}/community-production-build.log
             ${{ runner.temp }}/community-sccache-stats.txt
+            ${{ runner.temp }}/community-sccache-schema-stats.txt
+            ${{ runner.temp }}/community-sccache-native-stats.txt
+            ${{ runner.temp }}/community-sccache-native-server.log
+            ${{ runner.temp }}/community-sccache-release-stats.txt
+            ${{ runner.temp }}/community-sccache-release-server.log
             build/snow-shot-msvc-cached-test/Testing/Temporary/LastTest.log
             build/snow-shot-msvc-cached-test/CMakeFiles/CMakeConfigureLog.yaml
             build/snow-shot-msvc-test/Testing/Temporary/LastTest.log
