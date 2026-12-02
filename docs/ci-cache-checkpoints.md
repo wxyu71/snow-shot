@@ -1,6 +1,6 @@
-# Native CI cache checkpoints (draft)
+# Native CI cache checkpoints
 
-Stacked on upstream review PR #16, which must itself pass fresh acceptance before Beta 2 integration. No production release is authorized by this draft. Preserve review marker, exact upstream ancestry, signing and all existing test contracts.
+Originally validated as draft PR #17 stacked on upstream review PR #16. The accepted draft runs are #284 attempt 2 and #285; see the Beta 2 integration record for scope and remaining manual acceptance. Temporary draft exceptions are retired for normal PR validation. Exact upstream ancestry, signing and all existing test contracts remain required.
 
 - The existing locked license preflight already fetches all Cargo dependencies. Checkpoint the sources immediately afterward, before native tests.
 - Use a pinned sccache executable and bounded 3 GiB local compiler cache on same-repository pull requests. Roll the archive by run/attempt, exact compiler and Qt identity, and save even after a later failed compile. Inspect hits, misses and non-cacheable reasons; cache transfer time and churn are part of the benchmark.
@@ -19,3 +19,7 @@ The run saved vcpkg, Qt, Cargo and a roughly 2 GiB sccache snapshot despite the 
 ## #283 production isolation
 
 Run #283 restored vcpkg (~699 MB), Qt (~798 MB), Cargo (~127 MB) and the compiler snapshot (~1674 MB) from #281. All native acceptance compilation and the four CTest contracts passed. The production Rust FFI build failed with sccache server connection reset (10054); subsequent stats/stop were unavailable (10061). The exact server termination cause is not known. Keep native caching but scope RUSTC_WRAPPER and CARGO_INCREMENTAL to the three cached acceptance steps, collect stats and save the snapshot before starting production, and explicitly keep the original uncached production path. Stats/stop and cache upload failures are advisory; they do not waive any real compile, test, package or release gate. A warm native hit rate could not be recovered from #283 because its server restarted. Production Rust caching is deferred until its reliability can be verified independently.
+
+## #285 and normal integration
+
+[#285](https://github.com/wxyu71/snow-shot/actions/runs/46621132720) passed every fast gate, native acceptance, production build and packaging, same-run candidate checkpoint and independent real installer smoke. It also includes post-signed-release cleanup of #17 with exact PR ancestry and open-head/base checks. No production signing was performed in that draft run. The final integration requires fresh normal PR acceptance, current main and signed asset verification.

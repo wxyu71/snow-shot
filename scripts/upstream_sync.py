@@ -591,26 +591,6 @@ def validate_pr(body: str, head: str, base: str) -> None:
     print("Upstream PR ancestry and Community deletion guards: PASS")
 
 
-def is_dedicated_draft_review(event: dict) -> bool:
-    """Permit only the two explicitly scoped, non-publishing review PRs."""
-    pr = event.get("pull_request") or {}
-    head = pr.get("head") or {}
-    base = pr.get("base") or {}
-    if pr.get("draft") is not True:
-        return False
-    if (head.get("repo") or {}).get("full_name") != "wxyu71/snow-shot":
-        return False
-    if (base.get("repo") or {}).get("full_name") != "wxyu71/snow-shot":
-        return False
-    identity = (pr.get("number"), head.get("ref"), base.get("ref"))
-    return identity in (
-        (16, "review/upstream-1.6.7-20261128", "release/community-1.6.3-beta.2"),
-        # Temporary validation of CI changes stacked on the review branch.
-        # Remove this entry when #17 is retargeted after upstream acceptance.
-        (17, "ci/compiler-cache-artifact-checkpoints", "review/upstream-1.6.7-20261128"),
-    )
-
-
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("command", choices=["classify", "verify-deletions", "sync", "validate-pr"])
@@ -619,27 +599,9 @@ def main() -> None:
     ap.add_argument("--body-file", type=Path)
     ap.add_argument("--head")
     ap.add_argument("--base")
-    ap.add_argument("--review-only", action="store_true",
-                    help="Permit only the pending marker in the dedicated same-repository draft review CI")
     args = ap.parse_args()
-    if args.review_only and args.command != "verify-deletions":
-        ap.error("--review-only is only for verify-deletions")
     if args.command == "verify-deletions":
-        if args.review_only:
-            if os.environ.get("GITHUB_EVENT_NAME") != "pull_request" or not os.environ.get("GITHUB_EVENT_PATH"):
-                raise RuntimeError("Review-only policy requires a GitHub pull request event")
-            event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
-            if not is_dedicated_draft_review(event):
-                raise RuntimeError("Review-only policy is restricted to the dedicated draft integration and CI validation PRs")
-            policy = json.loads(POLICY.read_text(encoding="utf-8"))
-            marker = ".github/upstream-review-pending.md"
-            if marker not in policy["deleted_files"] or not (ROOT / marker).is_file():
-                raise RuntimeError("Review marker must remain present and protected")
-            policy["deleted_files"].remove(marker)
-            assert_deleted_files_absent(policy=policy)
-            print("Draft review only: pending marker retained; no release approval")
-        else:
-            assert_deleted_files_absent()
+        assert_deleted_files_absent()
         assert_forbidden_runtime_content_absent()
         assert_community_update_signer_trust()
         assert_external_source_pins()
