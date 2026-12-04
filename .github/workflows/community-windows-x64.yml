@@ -698,7 +698,7 @@ jobs:
         id: qt-identity
         shell: pwsh
         run: |
-          ./scripts/qt-cache-identity.ps1 -Architecture x64 -Configuration Release -DevelopmentModules
+          ./scripts/qt-cache-identity.ps1 -Architecture x64 -Configuration Release -DevelopmentModules -IdentityReportPath "$env:RUNNER_TEMP/community-qt-cache-identity.json"
 
       - name: Restore static Qt
         id: qt-cache
@@ -744,8 +744,10 @@ jobs:
             ~/.cargo/git
           key: cargo-sources-windows-x64-${{ hashFiles('snow-crates/Cargo.lock', 'snow_draw_engine_qt/Cargo.lock', 'snow_rust_ffi/Cargo.lock', 'snow_shot/rust/snow-shot-mcp/Cargo.lock', 'snow_shot/rust/snow-shot-updater/Cargo.lock', 'scripts/snow-ocr-toolchain.ps1', 'scripts/snow-community-release-cargo-licenses.ps1', 'scripts/build-toolchain.json') }}
 
-      # Cache only compiler outputs, never CMake workspaces, signing data or
-      # final release files. The release workflow retains its clean MSBuild path.
+      # Cache only content-addressed compiler outputs, never CMake workspaces,
+      # signing data or final release files. Prefer the exact Qt identity; a
+      # toolchain-only fallback seeds sccache, which validates compiler inputs.
+      # The static Qt kit itself must still match its exact ABI identity.
       - name: Restore bounded compiler cache
         id: compiler-cache
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
@@ -755,6 +757,7 @@ jobs:
           key: snow-sccache-v1-${{ steps.toolchain-cache.outputs.key }}-${{ steps.qt-identity.outputs.key }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
             snow-sccache-v1-${{ steps.toolchain-cache.outputs.key }}-${{ steps.qt-identity.outputs.key }}-
+            snow-sccache-v1-${{ steps.toolchain-cache.outputs.key }}-
       - name: Configure bounded compiler cache
         if: steps.compiler-cache.outcome == 'success'
         shell: pwsh
@@ -899,6 +902,7 @@ jobs:
           key: snow-sccache-release-rust-v1-${{ steps.toolchain-cache.outputs.key }}-${{ steps.qt-identity.outputs.key }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
             snow-sccache-release-rust-v1-${{ steps.toolchain-cache.outputs.key }}-${{ steps.qt-identity.outputs.key }}-
+            snow-sccache-release-rust-v1-${{ steps.toolchain-cache.outputs.key }}-
       - name: Build production Windows x64
         shell: pwsh
         env:
@@ -994,6 +998,7 @@ jobs:
             ${{ runner.temp }}/community-tests-msbuild.binlog
             ${{ runner.temp }}/community-windows-native-junit.xml
             ${{ runner.temp }}/community-production-build.log
+            ${{ runner.temp }}/community-qt-cache-identity.json
             ${{ runner.temp }}/community-sccache-stats.txt
             ${{ runner.temp }}/community-sccache-schema-stats.txt
             ${{ runner.temp }}/community-sccache-native-stats.txt

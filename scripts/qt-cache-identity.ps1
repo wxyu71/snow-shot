@@ -3,6 +3,7 @@ param(
     [ValidateSet('x64', 'arm64')][string]$Architecture = 'x64',
     [ValidateSet('Debug', 'Release')][string]$Configuration = 'Release',
     [string]$DependencyPrefix = '',
+    [string]$IdentityReportPath = '',
     [switch]$DevelopmentModules
 )
 
@@ -91,4 +92,11 @@ if ($env:GITHUB_OUTPUT) {
 }
 Write-Host "Qt cache: source $($script:SnowQtVersion), arch $Architecture, policy $($script:SnowStaticQtSchemaVersion)"
 Write-Host "Qt cache identity: $digest"
+if (-not [string]::IsNullOrWhiteSpace($IdentityReportPath)) {
+    # Only the already-hashed identity fields, never environment dumps or credentials.
+    $report = [ordered]@{ Digest = $digest; Inputs = $identity }
+    $reportJson = $report | ConvertTo-Json -Depth 12
+    Set-Content -LiteralPath $IdentityReportPath -Value $reportJson -Encoding utf8
+    Write-Host $reportJson
+}
 Write-Host "Qt install prefix: $prefix"
