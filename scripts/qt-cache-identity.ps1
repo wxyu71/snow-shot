@@ -90,13 +90,13 @@ if ($env:GITHUB_OUTPUT) {
     Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value "key=$digest"
     Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value "prefix=$prefix"
 }
-Write-Host "Qt cache: source $($script:SnowQtVersion), arch $Architecture, policy $($script:SnowStaticQtSchemaVersion)"
-Write-Host "Qt cache identity: $digest"
+Write-Information -InformationAction Continue -MessageData "Qt cache: source $($script:SnowQtVersion), arch $Architecture, policy $($script:SnowStaticQtSchemaVersion)"
+Write-Information -InformationAction Continue -MessageData "Qt cache identity: $digest"
 if (-not [string]::IsNullOrWhiteSpace($IdentityReportPath)) {
     # Only the already-hashed identity fields, never environment dumps or credentials.
     $report = [ordered]@{ Digest = $digest; Inputs = $identity }
     $reportJson = $report | ConvertTo-Json -Depth 12
     Set-Content -LiteralPath $IdentityReportPath -Value $reportJson -Encoding utf8
-    Write-Host $reportJson
+    Write-Information -InformationAction Continue -MessageData $reportJson
 }
-Write-Host "Qt install prefix: $prefix"
+Write-Information -InformationAction Continue -MessageData "Qt install prefix: $prefix"

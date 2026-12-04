@@ -46,7 +46,7 @@ try {
     if ((Get-Identity) -ceq $afterPngChange) {
         throw 'Changing the installed zlib ABI did not invalidate Qt cache.'
     }
-    Write-Host 'Qt cache identity regression: PASS (stable inputs, libpng ABI, zlib ABI)'
+    Write-Information -InformationAction Continue -MessageData 'Qt cache identity regression: PASS (stable inputs, libpng ABI, zlib ABI)'
 }
 finally {
     if ($null -eq $previousOutput) {
