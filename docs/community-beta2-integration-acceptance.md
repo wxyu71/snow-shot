@@ -7,12 +7,16 @@
 - [#279](https://github.com/wxyu71/snow-shot/actions/runs/46408320423) passed full native, production and real Inno/Beta 1 acceptance at `4556ed7`. [#284 attempt 2](https://github.com/wxyu71/snow-shot/actions/runs/46585750620) and [#285](https://github.com/wxyu71/snow-shot/actions/runs/46621132720) passed the stacked CI-cache changes, including both independent Windows jobs.
 - Maintainer explicitly requested proceeding with Beta 2 publication on 2026-12-02 after #285 and previously confirmed the production Actions secret is configured. Resolve the temporary code-conflict review stage and run the normal PR gates; do not claim that unobserved tests passed.
 
-## Acceptance scope and residual manual checks
+## Automated release acceptance
 
 Automated evidence includes the repository policy, translations, native Qt/MSVC tests, Community OCR and settings contracts, static Qt, pinned Inno/Rust transaction tests, clean production build, exact candidate verification, actual online/offline fresh installs and Beta 1 migrations. The published Beta 1 remains immutable.
 
-The available CI evidence does **not** establish live external PaddleOCR three-model service results, live WebDAV server synchronization, interactive history OCR/clipboard/UI behavior or a complete signed in-app update and restart against the production release. These remain unverified manual acceptance items, not passing tests. No real credential is needed in this record and no secret has been read. Production RSA-PSS signing and re-download verification have not yet run; the existing main-only workflow is authoritative. Before final main integration, record the status of the remaining manual checks and any explicit maintainer release-risk decision in #15; do not mark them passed without evidence.
+Production signing and re-download verification run on main. No private credential has been read. On 2026-12-05 the maintainer explicitly removed all manual/interactive/real-external-service acceptance prerequisites for beta releases: the published beta is what users install and test. No manual checklist, approval, sign-off or risk waiver is required before beta merge or publication.
+
+## Post-release testing (non-blocking)
+
+Live PaddleOCR models, WebDAV synchronization against personal servers, interactive history OCR/clipboard/UI behavior, and signed in-app update/restart against the published channel can be tested by beta users after release. These are optional feedback activities, not merge or release gates. Available CI does not establish their real-world outcomes; do not report them as passed. Keep actual automated native/installer/security tests unchanged.
 
 ## Integration and publication
 
-Use merge commits only, #17 → #16 → #15 → main. Retire the temporary draft exception; keep the pending-marker deletion policy and main release ancestry gate unchanged. Run ordinary PR CI against the updated tree; #15 must pass fresh acceptance before main. Main must build fresh, verify both installer variants, sign the nine release assets using the pinned production key, verify the GitHub-hosted assets, then publish a prerelease. Only then may existing cleanup verify ancestry and safely retire the five integrated branches and #11. No extra platform, portable distribution, or workflow is added.
+Use merge commits only, #17 → #16 → #15 → main. Retire the temporary draft exception; keep the pending-marker deletion policy and main release ancestry gate unchanged. Run ordinary PR CI against the updated tree; #15 must pass fresh automated acceptance before main. No manual or live-service acceptance is required. Main must build fresh, verify both installer variants, sign the nine release assets using the pinned production key, verify the GitHub-hosted assets, then publish a prerelease. Only then may existing cleanup verify ancestry and safely retire the five integrated branches and #11. No extra platform, portable distribution, or workflow is added.

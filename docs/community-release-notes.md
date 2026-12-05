@@ -17,6 +17,10 @@ Windows x64 full edition. Select the online or offline installer; the accompanyi
 - Adds bound text and arrow styles, Ctrl endpoint snapping, the configurable wheel menu, inline shortcut and mouse conflict handling, and display-aware HDR capture selection.
 - Keeps Community WebDAV, independent PaddleOCR, four locales, Inno installers and the signed transaction update path.
 
+## Beta testing
+
+This prerelease is intended for real-world testing. Live WebDAV and PaddleOCR, desktop workflows, and in-app updates may be exercised after installing the beta. Automated CI and installer validation do not establish every real-world configuration. Report reproducible issues without sharing tokens or other credentials.
+
 ## Upgrade
 
 Close the running application before upgrading and back up important settings and history. Download only from this repository. Automatic unsigned executable updates are disabled. Beta 1 users must first migrate using the matching Inno installer; subsequent updates use the signed transaction feed. Never install an update that cannot be verified.

@@ -1,6 +1,6 @@
 # Native CI cache checkpoints
 
-Originally validated as draft PR #17 stacked on upstream review PR #16. The accepted draft runs are #284 attempt 2 and #285; see the Beta 2 integration record for scope and remaining manual acceptance. Temporary draft exceptions are retired for normal PR validation. Exact upstream ancestry, signing and all existing test contracts remain required.
+Originally validated as draft PR #17 stacked on upstream review PR #16. The accepted draft runs are #284 attempt 2 and #285; see the Beta 2 integration record for automated acceptance and optional post-release user testing. Temporary draft exceptions are retired for normal PR validation. Exact upstream ancestry, signing and all existing test contracts remain required.
 
 - The existing locked license preflight already fetches all Cargo dependencies. Checkpoint the sources immediately afterward, before native tests.
 - Use a pinned sccache executable and bounded 3 GiB local compiler cache on same-repository pull requests. Roll the archive by run/attempt, exact compiler and Qt identity, and save even after a later failed compile. Inspect hits, misses and non-cacheable reasons; cache transfer time and churn are part of the benchmark.
