@@ -698,6 +698,10 @@ if(SNOW_DRAW_ENGINE_QT_BUILD_TESTS)
     )
     add_test(NAME snow-canvas-eraser-widget-tests
         COMMAND snow-canvas-custom-renderer-tests --eraser-only)
+    add_test(NAME snow-canvas-free-draw-continuation-tests
+        COMMAND snow-canvas-custom-renderer-tests --free-draw-continuation-only)
+    set_tests_properties(snow-canvas-free-draw-continuation-tests PROPERTIES
+        LABELS "unit" TIMEOUT 60)
     snow_shot_import_offscreen_platform(snow-canvas-custom-renderer-tests)
     snow_shot_offscreen_qpa_environment(_snow_canvas_reset_qpa_environment)
     add_test(NAME snow-canvas-crosshair-factory-tests
@@ -720,7 +724,8 @@ if(SNOW_DRAW_ENGINE_QT_BUILD_TESTS)
             "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
         LABELS "unit")
     set_tests_properties(snow-canvas-document-reset-tests snow-canvas-render-state-tests
-        snow-canvas-filter-creation-tests snow-canvas-eraser-widget-tests PROPERTIES
+        snow-canvas-filter-creation-tests snow-canvas-eraser-widget-tests
+        snow-canvas-free-draw-continuation-tests PROPERTIES
         ENVIRONMENT "${_snow_canvas_reset_qpa_environment}"
         ENVIRONMENT_MODIFICATION
             "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
@@ -766,6 +771,8 @@ if(SNOW_DRAW_ENGINE_QT_BUILD_TESTS)
         snow_canvas_image snow_pixel_buffer Qt6::Gui)
     add_test(NAME snow-canvas-filter-barrier-safety-tests
         COMMAND snow-canvas-filter-safety-tests barrier)
+    add_test(NAME snow-canvas-filter-worker-expiry-tests
+        COMMAND snow-canvas-filter-safety-tests worker-expiry)
     add_test(NAME snow-canvas-filter-cache-safety-tests
         COMMAND snow-canvas-filter-safety-tests cache)
     add_test(NAME snow-canvas-filter-caller-failure-safety-tests
@@ -773,7 +780,8 @@ if(SNOW_DRAW_ENGINE_QT_BUILD_TESTS)
     add_test(NAME snow-canvas-filter-worker-failure-safety-tests
         COMMAND snow-canvas-filter-safety-tests worker-failure)
     set_tests_properties(
-        snow-canvas-filter-barrier-safety-tests snow-canvas-filter-cache-safety-tests
+        snow-canvas-filter-barrier-safety-tests snow-canvas-filter-worker-expiry-tests
+        snow-canvas-filter-cache-safety-tests
         snow-canvas-filter-caller-failure-safety-tests
         snow-canvas-filter-worker-failure-safety-tests
         PROPERTIES TIMEOUT 30 LABELS unit
@@ -860,10 +868,13 @@ if(SNOW_DRAW_ENGINE_QT_BUILD_TESTS)
         COMMAND snow-canvas-filter-render-tests --retained-filter-paint-only)
     add_test(NAME snow-canvas-sparse-filter-damage-tests
         COMMAND snow-canvas-filter-render-tests --sparse-filter-damage-only)
+    add_test(NAME snow-canvas-rectangle-filter-outline-tests
+        COMMAND snow-canvas-filter-render-tests --rectangle-filter-outline-only)
     set_tests_properties(
         snow-canvas-filter-render-tests snow-canvas-filter-background-alpha-tests
         snow-canvas-export-tests snow-canvas-filter-simd-tests snow-canvas-retained-filter-paint-tests
-        snow-canvas-sparse-filter-damage-tests snow-canvas-serial-number-font-tests PROPERTIES
+        snow-canvas-sparse-filter-damage-tests snow-canvas-serial-number-font-tests
+        snow-canvas-rectangle-filter-outline-tests PROPERTIES
         ENVIRONMENT
             "QT_QPA_PLATFORM=offscreen;QT_QPA_PLATFORM_PLUGIN_PATH=$<TARGET_FILE_DIR:Qt6::QOffscreenIntegrationPlugin>"
         ENVIRONMENT_MODIFICATION

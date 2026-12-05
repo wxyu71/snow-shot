@@ -19,7 +19,8 @@
     "SystemTrayController",
     "TitleBarWidget",
     "snow_shot::app::ApplicationController",
-    "snow_shot::presentation::SystemTrayController"
+    "snow_shot::presentation::SystemTrayController",
+    "snow_shot::presentation::RadialMenuPopup"
   ],
   "settings": [
     "AdministratorLaunch",
@@ -50,7 +51,10 @@
     "snow_shot::storage::ApplicationStorage",
     "snow_shot::storage::ConfigurationArchive",
     "snow_shot::storage::ConfigurationStore",
-    "CloudOcrSettingsWidget"
+    "CloudOcrSettingsWidget",
+    "MouseOperationRow",
+    "MouseOperations",
+    "RadialMenuEditor"
   ],
   "capture": [
     "DirectCaptureController",

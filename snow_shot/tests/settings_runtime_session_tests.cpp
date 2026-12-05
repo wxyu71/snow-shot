@@ -42,6 +42,8 @@ enum class WriteMode {
 
 QString globalMouseFieldId(settings::SettingsGlobalMouseAction action) {
     switch (action) {
+    case settings::SettingsGlobalMouseAction::Screenshot:
+        return QStringLiteral("global-mouse.screenshot");
     case settings::SettingsGlobalMouseAction::ScreenshotCopy:
         return QStringLiteral("global-mouse.screenshot-copy");
     case settings::SettingsGlobalMouseAction::ScreenshotPinToScreen:
@@ -56,6 +58,8 @@ QString globalMouseFieldId(settings::SettingsGlobalMouseAction action) {
         return QStringLiteral("global-mouse.screenshot-save");
     case settings::SettingsGlobalMouseAction::ScreenshotQuickSave:
         return QStringLiteral("global-mouse.screenshot-quick-save");
+    case settings::SettingsGlobalMouseAction::RadialMenu:
+        return QStringLiteral("global-mouse.radial-menu");
     case settings::SettingsGlobalMouseAction::ScreenRecording:
         return QStringLiteral("global-mouse.screen-recording");
     }
@@ -556,6 +560,7 @@ class FakeSettingsBackend final : public settings::SettingsBackend {
             m_recordingToolbar = value.value<storage::ScreenshotToolbarLayout>();
         } else if (fieldId.startsWith(QStringLiteral("global-mouse."))) {
             for (const auto action : {
+                     settings::SettingsGlobalMouseAction::Screenshot,
                      settings::SettingsGlobalMouseAction::ScreenshotCopy,
                      settings::SettingsGlobalMouseAction::ScreenshotPinToScreen,
                      settings::SettingsGlobalMouseAction::ScreenshotOcr,
@@ -781,7 +786,7 @@ void exportTasksUseMultiSelectRuntimeState() {
         settings::exportTaskBinding(snow_shot::storage::ExportTrigger::ScreenshotCopy);
     require(session.multiSelectValue(binding).isEmpty() &&
                 session.state(fieldId).acceptedValue.toList().isEmpty() &&
-                session.options(fieldId).values.size() == 3,
+                session.options(fieldId).values.size() == 15,
             "automatic image saving must start empty with all execution options available");
 
     for (const auto& option : session.options(fieldId).values) {
@@ -1517,10 +1522,10 @@ void auxiliaryIntegerValuesRemainReactiveWithoutSyntheticFields() {
 void globalMouseCombinationsUseTypedStateAndRejectDuplicates() {
     using Action = settings::SettingsGlobalMouseAction;
     using Combination = settings::SettingsGlobalMouseCombination;
-    const Action actions[]{Action::ScreenshotCopy,        Action::ScreenshotPinToScreen,
-                           Action::ScreenshotOcr,         Action::ScreenshotOcrCopy,
-                           Action::ScreenshotTranslation, Action::ScreenshotQuickSave,
-                           Action::ScreenshotSave};
+    const Action actions[]{
+        Action::Screenshot,          Action::ScreenshotCopy,    Action::ScreenshotPinToScreen,
+        Action::ScreenshotOcr,       Action::ScreenshotOcrCopy, Action::ScreenshotTranslation,
+        Action::ScreenshotQuickSave, Action::ScreenshotSave,    Action::RadialMenu};
     const Combination combinations[]{
         {{snow_shot::presentation::globalMouseActivationKeys().at(0)}, QStringLiteral("left_drag")},
         {{snow_shot::presentation::globalMouseActivationKeys().at(1)},
@@ -1534,6 +1539,8 @@ void globalMouseCombinationsUseTypedStateAndRejectDuplicates() {
         {{snow_shot::presentation::globalMouseActivationKeys().at(1),
           snow_shot::presentation::globalMouseActivationKeys().at(2)},
          QStringLiteral("left_drag")},
+        {{QStringLiteral("shift")}, QStringLiteral("side_button_2_drag")},
+        {{QStringLiteral("shift")}, QStringLiteral("wheel_drag")},
     };
 
     const settings::SettingsRegistry& registry = settings::builtInSettingsRegistry();
@@ -1567,7 +1574,7 @@ void globalMouseCombinationsUseTypedStateAndRejectDuplicates() {
     require(!session.globalMouseCombinationAvailable(actions[1], {{}, QStringLiteral("left_drag")}),
             "a global binding must require at least one activation key");
 
-    for (int index = 1; index < 6; ++index) {
+    for (std::size_t index = 1; index < std::size(actions); ++index) {
         require(session.applyGlobalMouseCombination(actions[index], combinations[index]),
                 "each global mouse action must accept an independent unique combination");
     }
@@ -1583,6 +1590,12 @@ void globalMouseCombinationsUseTypedStateAndRejectDuplicates() {
                 rejectedState.draftValue.value<Combination>() == rejected &&
                 rejectedState.error == QStringLiteral("rejected"),
             "global mouse persistence failures must use normal field error state");
+    const auto* owner = session.globalMouseCombinationOwner(actions[1], multi);
+    require(owner && owner->id == globalMouseFieldId(actions[0]) &&
+                !session.clearBinding(owner->id) &&
+                session.globalMouseCombination(actions[0]) == multi &&
+                session.globalMouseCombinationOwner(actions[1], multi) == owner,
+            "a rejected unregister keeps the assigned owner visible and the conflict active");
 
     require(session.reset(settings::SettingsSectionReset::GlobalMouse),
             "the Global mouse reset must be accepted");

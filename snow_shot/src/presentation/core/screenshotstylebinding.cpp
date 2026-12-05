@@ -33,6 +33,32 @@ ScreenshotStyleBinding::ScreenshotStyleBinding(ScreenshotToolPalette& palette,
             if (color)
                 source->setStyleToolbarState(target->canvasStyleToolbarState());
         };
+        const auto refreshStyles = [source = QPointer<ScreenshotToolPalette>(&palette),
+                                    target = QPointer<SnowCanvasWidget>(&canvas)] {
+            if (!source || !target)
+                return;
+            const auto defaults = screenshotCanvasToolStyleDefaults();
+            if (!target->setTextAndArrowCreationStyles(defaults)) {
+                qWarning("Unable to apply text and arrow creation preferences");
+                return;
+            }
+            if (source && target) {
+                source->rememberTextAndArrowCreationStyles(defaults);
+                source->setStyleToolbarState(target->canvasStyleToolbarState());
+            }
+        };
+        refreshStyles();
+        // Community storage retains its independent WebDAV implementation.
+        // Refresh once per changed transaction rather than per individual key.
+        connect(&storage.configuration(), &storage::ConfigurationStore::committedKeysChanged,
+                this, [refreshStyles](const QStringList& keys) {
+                    for (const auto& key : keys) {
+                        if (isScreenshotTextOrArrowStyleKey(key)) {
+                            refreshStyles();
+                            break;
+                        }
+                    }
+                });
         refreshColor();
         connect(&storage.configuration(), &storage::ConfigurationStore::valueChanged, this,
                 [refreshColor](const QString& key, const QJsonValue&) {

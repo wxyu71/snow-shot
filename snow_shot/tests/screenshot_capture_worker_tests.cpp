@@ -1,4 +1,5 @@
 #include "screenshotcaptureworker.h"
+#include "snow_shot/diagnostics/diagnostics.h"
 #include "snow_shot/presentation/capture/screenshotcapturepolicy.h"
 #include "snow_shot/presentation/screenshotcapturecoordinator.h"
 #include "snow_shot/storage/applicationstorage.h"
@@ -8,15 +9,19 @@
 
 #include <QCoreApplication>
 #include <QEventLoop>
+#include <QFile>
+#include <QJsonDocument>
 #include <QSemaphore>
 #include <QTemporaryDir>
 #include <QTimer>
+#include <QThread>
 
 #include <array>
 #include <atomic>
 #include <cstdlib>
 #include <iostream>
 #include <memory>
+#include <optional>
 
 struct SnowCaptureDesktopLayoutImpl {};
 
@@ -49,6 +54,9 @@ namespace {
 int created = 0;
 int destroyed = 0;
 int captured = 0;
+int layoutRefreshes = 0;
+int preparations = 0;
+bool failLayoutRefresh = false;
 int leases = 0;
 bool failCreation = false;
 bool failCapture = false;
@@ -58,6 +66,8 @@ thread_local const char* lastError = "injected native capture failure";
 bool invalidLayout = false;
 uint8_t preparedBackend = SNOW_CAPTURE_BACKEND_AUTO;
 uint8_t refreshedBackend = SNOW_CAPTURE_BACKEND_AUTO;
+std::optional<uint8_t> secondDisplayBackend;
+uint8_t displayAutoBackend = SNOW_CAPTURE_BACKEND_GDI;
 uint32_t capturedFlags = 0;
 QVector<std::uint32_t> capturedWindowIds;
 std::atomic<uint8_t> liveCursorPixel{71};
@@ -84,19 +94,21 @@ void setMode(const char* mode) {
             "failed to update screenshot API mode");
 }
 
-ScreenshotCaptureResult capture(ScreenshotCaptureWorker& worker, bool restoreColors = false,
-                                bool captureCursor = false,
-                                std::shared_ptr<SnowCaptureCursorSnapshot> cursorSnapshot = {},
-                                const QVector<std::uint32_t>& excludedWindowIds = {}) {
+ScreenshotCaptureResult
+capture(ScreenshotCaptureWorker& worker, bool restoreColors = false, bool captureCursor = false,
+        std::shared_ptr<SnowCaptureCursorSnapshot> cursorSnapshot = {},
+        const QVector<std::uint32_t>& excludedWindowIds = {}, quint64 layoutRevision = 0,
+        ScreenshotCapturePurpose purpose = ScreenshotCapturePurpose::Initial) {
     ScreenshotCaptureCoordinator coordinator;
     ScreenshotCaptureResult result;
     bool received = false;
     int layouts = 0;
+    const qsizetype displayCount = secondDisplayBackend ? 2 : 1;
     QObject::connect(
         &coordinator, &ScreenshotCaptureCoordinator::layoutReady, &coordinator,
         [&](const ScreenshotCaptureLayout& layout) {
             require(!received && layout.requestId == 42 && layout.generation == 42 &&
-                        layout.displays.size() == 1,
+                        layout.displays.size() == displayCount,
                     "native layout must be queued before frames with the same request identity");
             ++layouts;
         });
@@ -111,11 +123,15 @@ ScreenshotCaptureResult capture(ScreenshotCaptureWorker& worker, bool restoreCol
     request.captureCursor = captureCursor;
     request.cursorSnapshot = std::move(cursorSnapshot);
     request.excludedWindowIds = excludedWindowIds;
+    request.layoutRevision = layoutRevision;
+    request.purpose = purpose;
     worker.capture(request, &coordinator, nullptr);
     QCoreApplication::sendPostedEvents(&coordinator);
-    require(received && result.requestId == request.requestId, "capture result was not delivered");
-    require(!result.succeeded || layouts == 1,
-            "successful initial capture must publish exactly one layout");
+    require(received && result.requestId == request.requestId &&
+                result.layoutRevision == layoutRevision,
+            "capture result lost its request or layout revision");
+    require(!result.succeeded || layouts == (purpose == ScreenshotCapturePurpose::Initial ? 1 : 0),
+            "only an initial capture publishes a layout before the frames");
     return result;
 }
 
@@ -155,10 +171,15 @@ void invalidLayoutDoesNotAcquireFrames() {
     require(capture(worker).succeeded, "valid layout must recover on the next invocation");
 }
 
+uint8_t actualBackend(uint8_t preference) {
+    return preference == SNOW_CAPTURE_SCREENSHOT_BACKEND_DISPLAY_AUTO ? displayAutoBackend
+                                                                      : preference;
+}
+
 void requireBackend(ScreenshotCaptureWorker& worker, uint8_t expected) {
     const auto result = capture(worker);
     require(result.succeeded && result.displays.size() == 1, "capture did not return a display");
-    require(static_cast<uint8_t>(result.displays.front().backend) == expected,
+    require(static_cast<uint8_t>(result.displays.front().backend) == actualBackend(expected),
             "regular screenshot used the previous API mode's backend");
     require(!result.displays.front().image.isNull(), "capture did not retain the frame");
 }
@@ -168,6 +189,47 @@ uint8_t backendFor(const char* mode) {
     const auto requested = policy::screenshotApiModeFromValue(mode);
     return policy::nativeBackendForNormalScreenshot(requested);
 }
+
+#ifdef Q_OS_WIN
+void captureLogRecordsActualBackendPerDisplay(const QString& logDirectory) {
+    using namespace snow_shot::diagnostics;
+    DiagnosticsOptions options;
+    options.directories = {logDirectory};
+    options.enableCrashCapture = false;
+    options.installMessageHandler = false;
+    options.mirrorToConsole = false;
+    auto& diagnostics = DiagnosticsService::instance();
+    require(diagnostics.initialize(options), "capture diagnostics did not initialize");
+
+    setMode("wgc");
+    ScreenshotCaptureWorker worker;
+    secondDisplayBackend = SNOW_CAPTURE_BACKEND_GDI;
+    const auto result = capture(worker);
+    secondDisplayBackend.reset();
+    require(result.succeeded && result.displays.size() == 2,
+            "capture did not return both displays");
+    require(diagnostics.flush(), "capture diagnostics did not flush");
+
+    QFile file(diagnostics.status().currentFile);
+    require(file.open(QIODevice::ReadOnly), "capture diagnostics log could not be read");
+    QJsonObject finished;
+    while (!file.atEnd()) {
+        const auto event = QJsonDocument::fromJson(file.readLine()).object();
+        if (event.value(QStringLiteral("event")) == QStringLiteral("capture.finished")) {
+            finished = event.value(QStringLiteral("fields")).toObject();
+            break;
+        }
+    }
+    require(finished.value(QStringLiteral("operation")).toString() == QStringLiteral("42") &&
+                finished.value(QStringLiteral("preferred_backend")).toInt() ==
+                    SNOW_CAPTURE_BACKEND_WGC &&
+                finished.value(QStringLiteral("display_backends")).toString() ==
+                    QStringLiteral("2,3"),
+            "capture log must contain the preferred and actual backend codes in display order");
+    file.close();
+    diagnostics.shutdown();
+}
+#endif
 
 void changedModeReplacesPrewarmedSession() {
     setMode("dxgi");
@@ -192,13 +254,30 @@ void allModeTransitionsApplyWithoutRestart() {
             const int replacements = backendFor(before) == backendFor(after) ? 0 : 1;
             require(created == previousCreated + replacements &&
                         destroyed == previousDestroyed + replacements,
-                    "session reuse must depend on the resolved capture backend");
+                    "session reuse must depend on the requested capture policy");
             requireBackend(worker, backendFor(after));
             require(created == previousCreated + replacements,
                     "unchanged API mode discarded the warm capture session");
         }
     }
 }
+
+#ifdef Q_OS_WIN
+void autoModeKeepsTheSessionWhenTheNativeBackendChanges() {
+    setMode("auto");
+    ScreenshotCaptureWorker worker;
+    worker.prepare(1, {});
+    require(preparedBackend == SNOW_CAPTURE_SCREENSHOT_BACKEND_DISPLAY_AUTO,
+            "Auto must be passed through during prewarming");
+    const int previousCreated = created;
+    requireBackend(worker, SNOW_CAPTURE_BACKEND_GDI);
+    displayAutoBackend = SNOW_CAPTURE_BACKEND_WGC;
+    requireBackend(worker, SNOW_CAPTURE_BACKEND_WGC);
+    displayAutoBackend = SNOW_CAPTURE_BACKEND_GDI;
+    requireBackend(worker, SNOW_CAPTURE_BACKEND_GDI);
+    require(created == previousCreated, "native Auto changes must reuse the prewarmed session");
+}
+#endif
 
 void colorRestorationAppliesAcrossBackendChanges() {
     ScreenshotCaptureWorker worker;
@@ -259,6 +338,72 @@ void failedReplacementDoesNotCaptureWithOldBackend() {
     require(captured == previousCaptured, "failed replacement captured with the stale backend");
     requireBackend(worker, backendFor("gdi"));
 }
+
+#ifdef Q_OS_WIN
+void displayRecoveryMovesPreparationOffTheHotkey() {
+    setMode("gdi");
+    ScreenshotCaptureWorker worker;
+    const int initialCaptures = captured;
+    const int initialPreparations = preparations;
+    worker.refreshLayout(8, {});
+    require(captured == initialCaptures && preparations == initialPreparations + 1,
+            "idle recovery must prepare the backend without sampling the screen");
+    int before = layoutRefreshes;
+    require(capture(worker, false, false, {}, {}, 8).succeeded && layoutRefreshes == before &&
+                captured == initialCaptures + 1,
+            "the queued hotkey must use the refreshed layout and acquire its own frame");
+    worker.refreshLayout(9, {});
+    before = layoutRefreshes;
+    const int beforeCapturing = preparations;
+    require(capture(worker, false, false, {}, {}, 10).succeeded && layoutRefreshes == before + 1 &&
+                preparations == beforeCapturing + 1,
+            "a newer display change must force another layout snapshot");
+    require(capture(worker, false, false, {}, {}, 10).succeeded && layoutRefreshes == before + 1,
+            "successive captures of an applied revision must reuse the session layout");
+    require(
+        capture(worker, false, false, {}, {}, 10, ScreenshotCapturePurpose::Recapture).succeeded &&
+            (capturedFlags & SNOW_CAPTURE_SCREENSHOT_REQUEST_REFRESH_LAYOUT),
+        "recapture must force native enumeration even for an already applied revision");
+    failLayoutRefresh = true;
+    worker.refreshLayout(11, {});
+    failLayoutRefresh = false;
+    before = layoutRefreshes;
+    require(capture(worker, false, false, {}, {}, 11).succeeded && layoutRefreshes == before + 1,
+            "failed background enumeration must be retried at capture");
+    worker.refreshLayout(12, {});
+    setMode("wgc");
+    before = layoutRefreshes;
+    require(capture(worker, false, false, {}, {}, 12).succeeded && layoutRefreshes == before + 1,
+            "a replacement session must not inherit another session's refresh");
+    failPreparation = true;
+    worker.refreshLayout(13, {});
+    failPreparation = false;
+    const int oldSessions = created;
+    require(capture(worker, false, false, {}, {}, 13).succeeded && created == oldSessions + 1,
+            "failed backend recovery must allow capture to create a usable session");
+}
+#elif defined(Q_OS_MACOS)
+void displayWakeRefreshesLayoutBeforeCapture() {
+    ScreenshotCaptureWorker worker;
+    worker.prepare(1, {});
+    const int initialCaptures = captured;
+    const int initialRefreshes = layoutRefreshes;
+    worker.refreshLayout(1, {});
+    require(layoutRefreshes == initialRefreshes + 1 && captured == initialCaptures,
+            "display wake must refresh the layout without acquiring a frame");
+    require(capture(worker, false, false, {}, {}, 1).succeeded &&
+                layoutRefreshes == initialRefreshes + 1 && captured == initialCaptures + 1,
+            "the first capture must use the refreshed layout and acquire its own frame");
+
+    failLayoutRefresh = true;
+    worker.refreshLayout(2, {});
+    failLayoutRefresh = false;
+    const int refreshesAfterFailure = layoutRefreshes;
+    require(capture(worker, false, false, {}, {}, 2).succeeded &&
+                layoutRefreshes == refreshesAfterFailure + 1,
+            "the first capture must retry a failed wake refresh");
+}
+#endif
 
 void modeChangeAfterCaptureFailurePreservesRetainedFrame() {
     setMode("dxgi");
@@ -350,9 +495,21 @@ void captureOwnsCursorBeforeDispatch(ScreenshotCapturePurpose purpose, bool canc
         request.requestId = 91;
         request.purpose = purpose;
         request.captureCursor = true;
+        QSemaphore fenceEntered;
+        QSemaphore finishFence;
+        const auto* guiThread = QThread::currentThread();
+        request.beforeAcquisition = [&] {
+            require(QThread::currentThread() != guiThread,
+                    "composition wait ran on the GUI thread");
+            fenceEntered.release();
+            finishFence.acquire();
+        };
         liveCursorPixel = 71;
         blockCapture = true;
         coordinator.captureAsync(request);
+        require(fenceEntered.tryAcquire(1, 3000) && !captureEntered.tryAcquire(),
+                "input must remain available while acquisition waits for hidden windows");
+        finishFence.release();
         require(cursorSnapshots == 1, "capture must own its cursor before returning to the UI");
         require(captureEntered.tryAcquire(1, 3000), "capture worker did not reach the barrier");
         require((capturedFlags & SNOW_CAPTURE_SCREENSHOT_REQUEST_INCLUDE_CURSOR) == 0,
@@ -434,21 +591,21 @@ void cursorCompositionFailureStillPublishesCleanImage() {
 extern "C" {
 SnowCaptureDesktopLayout*
 snow_capture_desktop_session_layout_snapshot(SnowCaptureDesktopSession* session, uint8_t refresh) {
-    if (refresh)
-        snow_capture_desktop_session_refresh_layout(session);
+    if (refresh && !snow_capture_desktop_session_refresh_layout(session))
+        return nullptr;
     return new SnowCaptureDesktopLayout;
 }
 void snow_capture_desktop_layout_destroy(SnowCaptureDesktopLayout* layout) {
     delete layout;
 }
 size_t snow_capture_desktop_layout_count(const SnowCaptureDesktopLayout*) {
-    return 1;
+    return secondDisplayBackend ? 2 : 1;
 }
-uint8_t snow_capture_desktop_layout_display(const SnowCaptureDesktopLayout*, size_t,
+uint8_t snow_capture_desktop_layout_display(const SnowCaptureDesktopLayout*, size_t index,
                                             SnowCaptureDisplayDescriptor* d) {
     d->stable_id = "test";
     d->name = "test";
-    d->x = 0;
+    d->x = static_cast<double>(index);
     d->y = 0;
     d->width = 1;
     d->height = 1;
@@ -470,6 +627,10 @@ snow_capture_desktop_session_capture_with_layout(SnowCaptureDesktopSession* sess
 
 SnowCaptureDesktopSession*
 snow_capture_desktop_session_create(const SnowCaptureDesktopSessionConfig* config) {
+#if defined(Q_OS_MACOS) || defined(Q_OS_WIN)
+    require(config->pixel_format == SNOW_CAPTURE_PIXEL_FORMAT_BGRA8,
+            "desktop capture should request the native byte order");
+#endif
     if (failCreation) {
         return nullptr;
     }
@@ -491,6 +652,7 @@ void snow_capture_desktop_session_destroy(SnowCaptureDesktopSession* session) {
 }
 
 uint8_t snow_capture_desktop_session_prepare(SnowCaptureDesktopSession* session) {
+    ++preparations;
     preparedBackend = session->config.capture_backend;
     if (failPreparation) {
         lastError = "injected native preparation failure";
@@ -508,8 +670,14 @@ uint8_t snow_capture_desktop_session_state(SnowCaptureDesktopSession* session,
 }
 
 uint8_t snow_capture_desktop_session_refresh_layout(SnowCaptureDesktopSession* session) {
+    ++layoutRefreshes;
     refreshedBackend = session->config.capture_backend;
-    return 1;
+    return !failLayoutRefresh;
+}
+
+uint8_t snow_capture_desktop_session_recover(SnowCaptureDesktopSession* session) {
+    return snow_capture_desktop_session_refresh_layout(session) &&
+           snow_capture_desktop_session_prepare(session);
 }
 
 uint8_t snow_capture_desktop_session_reset_to_prepared(SnowCaptureDesktopSession* session) {
@@ -537,7 +705,7 @@ snow_capture_desktop_session_capture(SnowCaptureDesktopSession* session,
         return nullptr;
     }
     return new SnowCaptureScreenshotResult{
-        session->config.capture_backend, session->config.pixel_format, {}};
+        actualBackend(session->config.capture_backend), session->config.pixel_format, {}};
 }
 
 SnowCaptureCursorSnapshot* snow_capture_cursor_snapshot_create() {
@@ -582,18 +750,20 @@ uint8_t snow_capture_screenshot_result_cursor_patch(const SnowCaptureScreenshotR
 }
 
 size_t snow_capture_screenshot_result_display_count(const SnowCaptureScreenshotResult*) {
-    return 1;
+    return secondDisplayBackend ? 2 : 1;
 }
 
 uint8_t snow_capture_screenshot_result_display_info(const SnowCaptureScreenshotResult* result,
-                                                    size_t, SnowCaptureFrameInfo* info) {
+                                                    size_t index, SnowCaptureFrameInfo* info) {
     *info = {};
+    info->x = static_cast<int32_t>(index);
     info->width = 1;
     info->height = 1;
     info->stride_bytes = 4;
     info->rgba_bytes = result->frame.pixels->data();
     info->rgba_len = result->frame.pixels->size();
-    info->backend_kind = result->backend;
+    info->backend_kind =
+        index == 1 ? secondDisplayBackend.value_or(result->backend) : result->backend;
     info->pixel_format = result->pixelFormat;
     return 1;
 }
@@ -603,7 +773,7 @@ uint8_t snow_capture_screenshot_result_display_geometry(const SnowCaptureScreens
                                                         SnowCaptureFrameGeometry* geometry) {
     geometry->coordinate_space = 1;
     geometry->display_id = static_cast<uint32_t>(index + 1);
-    geometry->x = 0;
+    geometry->x = static_cast<double>(index);
     geometry->y = 0;
     geometry->width = 1;
     geometry->height = 1;
@@ -652,6 +822,10 @@ int main(int argc, char** argv) {
     auto& storage = snow_shot::storage::ApplicationStorage::instance();
     static_cast<void>(storage.initialize({temporary.filePath(QStringLiteral("bin")),
                                           temporary.filePath(QStringLiteral("data")), 60000}));
+#ifdef Q_OS_WIN
+    captureLogRecordsActualBackendPerDisplay(temporary.filePath(QStringLiteral("logs")));
+    autoModeKeepsTheSessionWhenTheNativeBackendChanges();
+#endif
     recaptureExclusionsReplaceSessionAndDoNotLeak();
     invalidLayoutDoesNotAcquireFrames();
     changedModeReplacesPrewarmedSession();
@@ -659,6 +833,11 @@ int main(int argc, char** argv) {
     colorRestorationAppliesAcrossBackendChanges();
     cursorCaptureAppliesAcrossBackendChanges();
     preparationAndLayoutRefreshUseCurrentMode();
+#ifdef Q_OS_WIN
+    displayRecoveryMovesPreparationOffTheHotkey();
+#elif defined(Q_OS_MACOS)
+    displayWakeRefreshesLayoutBeforeCapture();
+#endif
     failedReplacementDoesNotCaptureWithOldBackend();
     modeChangeAfterCaptureFailurePreservesRetainedFrame();
     failedPreparationRebuildsSessionForCapture();

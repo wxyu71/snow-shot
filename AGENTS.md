@@ -2,7 +2,7 @@
 
 ## Project Structure & Module Organization
 - `snow_shot/` – Snow Shot app (GPL-3.0). Code lives in `src/{app,image,network,platform,presentation,storage}`, tests in `tests/`, assets in `resources/` and `i18n/`.
-- `snow_image_viewer/`, `snow_image/`, `ant_design_qt/`, `snow_draw_engine_qt/` – Qt/C++ libraries and the viewer app; each has its own `CMakeLists.txt`, `tests/`, and license file.
+- `snow_image/`, `ant_design_qt/`, `snow_draw_engine_qt/` – Qt/C++ libraries; each has its own `CMakeLists.txt`, `tests/`, and license file.
 - `snow-crates/crates/*` – Rust workspace (`snow-capture`, `snow-ocr-process`, …); `snow_rust_ffi/` bundles the C FFI static library consumed by CMake.
 - `cmake/` – shared modules, `vcpkg-overlay-ports/`, `vcpkg-overlay-triplets/`, `test-support/`. `scripts/` – PowerShell entry points. `build/<preset>/` and `.tools/vcpkg/` are generated; never commit them.
 
@@ -13,7 +13,7 @@
 
 ## Coding Style & Naming Conventions
 - C++: `.clang-format` (LLVM base, 4 spaces, 100 columns, attached braces, `T* ptr`, includes unsorted). Strict warnings are on; `.clang-tidy` is enforced when `SNOW_APPS_ENABLE_CLANG_TIDY=ON`.
-- Headers are lowercase without separators (`screenshothistoryservice.h`), namespaces `snow_shot::presentation`, classes `PascalCase`, functions `camelCase`. (snow_image_viewer and ant_design_qt use snake_case filenames; match the file you edit.)
+- Headers are lowercase without separators (`screenshothistoryservice.h`), namespaces `snow_shot::presentation`, classes `PascalCase`, functions `camelCase`. (ant_design_qt uses snake_case filenames; match the file you edit.)
 - Rust: edition 2024, `rustfmt.toml` (100 columns), `cargo clippy -D warnings` must pass. Crates are kebab-case `snow-*`.
 - `.editorconfig`: UTF-8, LF, final newline; JSON/TOML/YAML use 2 spaces.
 
@@ -35,8 +35,9 @@
 
 ## CI and release
 - Draft PRs run fast checks; mark ready for full Windows acceptance. Merge only the tested integrated head and retain Git ancestry. Do not use commit trailers, empty commits or suppressed errors to trigger or bypass gates.
-- Prefer established linters and real native tests. Require full Windows build, CTest, NSIS packaging, checksums and installer smoke before releasing.
-- Main version changes request a prerelease. Only the reviewed main SHA may publish after successful acceptance; do not overwrite published releases.
+- Prefer established linters and real native tests. Require full Windows build, CTest, Inno Setup production packaging, checksums and installer smoke before releasing.
+- Main version changes request a prerelease. Only the reviewed main SHA may publish after successful automated acceptance; do not overwrite published releases.
+- Beta releases are the distribution channel for real-world testing. Do not require manual desktop interaction, UI automation requiring a human, external service accounts/tokens, live WebDAV/PaddleOCR, manual end-to-end updates, or a manual acceptance checklist/sign-off before merging or publishing a beta. These are post-release testing and feedback activities, not gates. Keep deterministic automated CI, production builds, installer/rollback smoke, integrity, signing and ancestry checks mandatory. Never claim unrun tests passed.
 - Use exact toolchain/dependency ABI keys and validated immutable caches. Investigate failures at their source.
 - Keep docs under `docs/`; use the canonical navigation and avoid duplicate runbooks.
 
@@ -45,5 +46,5 @@
 - PRs: state motivation, list affected presets/targets, link issues, and confirm format, lint, and related tests pass. Do not run the full suite for a PR unless the user explicitly asks.
 
 ## Licensing & Configuration
-- Multi-license repo: keep Apache-2.0 code in `ant_design_qt/`, `snow_draw_engine_qt/`, and `snow_memory/`; keep GPL-3.0-or-later code in `snow_shot/`, `snow_image/`, `snow_image_viewer/`, `snow-crates/`, and `snow_rust_ffi/`. The independent `snow-crates/crates/simd-paddle-ocr-rs/` submodule retains Apache-2.0. After adding a dependency, run `scripts/collect-third-party-licenses.ps1` and update the project's `THIRD_PARTY_NOTICES.md` (`snow_shot/`, `ant_design_qt/`).
+- Multi-license repo: keep Apache-2.0 code in `ant_design_qt/`, `snow_draw_engine_qt/`, and `snow_memory/`; keep GPL-3.0-or-later code in `snow_shot/`, `snow_image/`, `snow-crates/`, and `snow_rust_ffi/`. The independent `snow-crates/crates/simd-paddle-ocr-rs/` submodule retains Apache-2.0. After adding a dependency, run `scripts/collect-third-party-licenses.ps1` and update the project's `THIRD_PARTY_NOTICES.md` (`snow_shot/`, `ant_design_qt/`).
 - `SNOW_APPS_API_BASE_URL` is set per preset; never commit secrets; retain the fixed Community release origin.

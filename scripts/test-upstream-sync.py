@@ -48,6 +48,16 @@ class ClassifierTests(unittest.TestCase):
             self.assertIn(path, self.policy["deleted_files"])
             self.assertEqual(self.decision([path])["mode"], "review")
 
+    def test_review_marker_has_no_draft_exception(self):
+        policy = self.policy
+        marker = ".github/upstream-review-pending.md"
+        self.assertIn(marker, policy["deleted_files"])
+        workflow = (ROOT / ".github/workflows/community-windows-x64.yml").read_text(encoding="utf-8")
+        self.assertNotIn("--review-only", workflow)
+        self.assertNotIn("UPSTREAM_DRAFT_REVIEW", workflow)
+        self.assertIn('[[ ! -e .github/upstream-review-pending.md ]]', workflow)
+        self.assertFalse(hasattr(sync, "is_dedicated_draft_review"))
+
     def test_publish_rejects_main_and_report_branches(self):
         with patch.object(sync, "run") as runner:
             for branch in ("main", "automation/upstream-review", "other-feature"):
