@@ -16,12 +16,19 @@ try {
     function Get-Identity {
         $outFile = Join-Path $root ([guid]::NewGuid().ToString('N') + '.txt')
         $env:GITHUB_OUTPUT = $outFile
-        & (Join-Path $PSScriptRoot 'qt-cache-identity.ps1') -Architecture x64 -Configuration Release -DevelopmentModules -DependencyPrefix $root | Out-Null
+        $reportFile = "$outFile.json"
+        & (Join-Path $PSScriptRoot 'qt-cache-identity.ps1') -Architecture x64 -Configuration Release -DevelopmentModules -DependencyPrefix $root -IdentityReportPath $reportFile | Out-Null
         $entries = @(Get-Content -LiteralPath $outFile | Where-Object { $_ -match '^key=([0-9a-f]{64})$' })
         if ($entries.Count -ne 1) {
             throw "Expected one deterministic SHA256 Qt cache identity, got: $($entries -join ', ')"
         }
-        return $entries[0].Substring(4)
+        $digest = $entries[0].Substring(4)
+        $report = Get-Content -LiteralPath $reportFile -Raw | ConvertFrom-Json -AsHashtable
+        if ($report.Digest -cne $digest -or -not $report.Inputs.Tools['cl.exe'] -or
+            -not $report.Inputs.InstalledDependencyAbi['libpng']) {
+            throw 'Qt identity report must expose the exact key and its component hashes.'
+        }
+        return $digest
     }
 
     $initial = Get-Identity
@@ -39,7 +46,7 @@ try {
     if ((Get-Identity) -ceq $afterPngChange) {
         throw 'Changing the installed zlib ABI did not invalidate Qt cache.'
     }
-    Write-Host 'Qt cache identity regression: PASS (stable inputs, libpng ABI, zlib ABI)'
+    Write-Information -InformationAction Continue -MessageData 'Qt cache identity regression: PASS (stable inputs, libpng ABI, zlib ABI)'
 }
 finally {
     if ($null -eq $previousOutput) {
