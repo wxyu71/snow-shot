@@ -155,6 +155,29 @@
       }
     },
     {
+      "name": "snow-shot-msvc-cached-test",
+      "displayName": "Experimental Ninja MSVC cached native acceptance",
+      "inherits": "snow-shot-msvc-test",
+      "generator": "Ninja Multi-Config",
+      "architecture": {
+        "value": "x64",
+        "strategy": "external"
+      },
+      "toolset": {
+        "value": "host=x64",
+        "strategy": "external"
+      },
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "cl",
+        "CMAKE_CXX_COMPILER": "cl",
+        "CMAKE_C_COMPILER_LAUNCHER": "sccache",
+        "CMAKE_CXX_COMPILER_LAUNCHER": "sccache",
+        "CMAKE_CXX_FLAGS_INIT": "/external:env:INCLUDE /external:W0",
+        "CMAKE_MSVC_DEBUG_INFORMATION_FORMAT": "Embedded"
+      }
+    },
+    {
       "name": "macos-base",
       "hidden": true,
       "generator": "Ninja",
@@ -515,6 +538,14 @@
       ]
     },
     {
+      "name": "build-snow-shot-msvc-cached-test",
+      "configurePreset": "snow-shot-msvc-cached-test",
+      "configuration": "Release",
+      "targets": [
+        "snow-shot-community-tests"
+      ]
+    },
+    {
       "name": "build-snow-shot-macos-arm64-debug",
       "configurePreset": "snow-shot-macos-arm64-debug",
       "targets": [
@@ -632,6 +663,11 @@
           "label": "^community-fast$"
         }
       }
+    },
+    {
+      "name": "test-snow-shot-msvc-cached-community",
+      "inherits": "test-snow-shot-msvc-community",
+      "configurePreset": "snow-shot-msvc-cached-test"
     },
     {
       "name": "test-windows-msvc-debug",
