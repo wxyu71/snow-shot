@@ -5,6 +5,7 @@
 #include "snow_shot/presentation/apppermissionservice.h"
 #include "widgets/alert.h"
 #include "snow_shot/presentation/components/globalmouserow.h"
+#include "snow_shot/presentation/components/mouseoperationrow.h"
 #include "snow_shot/presentation/components/sectionheaderwidget.h"
 #include "snow_shot/presentation/components/settingscustomwidget.h"
 #include "snow_shot/presentation/components/formfields.h"
@@ -106,6 +107,7 @@ permissionForRenderer(settings::SettingsCustomRenderer renderer) {
     case Renderer::RecordingToolbarEditor:
     case Renderer::PinnedToolbarEditor:
     case Renderer::FloatingToolbarEditor:
+    case Renderer::RadialMenuEditor:
     case Renderer::TrayMenuOptions:
         return std::nullopt;
     }
@@ -125,6 +127,7 @@ class SettingsPageWidget::Impl {
         QLabel* description = nullptr;
         settings::SettingsFormField* formField = nullptr;
         ShortcutKeyRow* shortcutControl = nullptr;
+        MouseOperationRow* mouseOperationControl = nullptr;
         GlobalMouseRow* globalMouseControl = nullptr;
         adqt::widgets::AdButton* actionControl = nullptr;
         adqt::widgets::AdButton* permissionControl = nullptr;
@@ -524,6 +527,7 @@ class SettingsPageWidget::Impl {
                             [this, action = payload.shortcutAction](const auto& shortcut) {
                                 return runtimeSession.validateShortcut(action, shortcut);
                             };
+                        configureShortcutConflictActions(config);
                         config.suspendGlobalShortcuts = [this]() {
                             return runtimeSession.suspendGlobalShortcuts();
                         };
@@ -588,6 +592,7 @@ class SettingsPageWidget::Impl {
                             return runtimeSession.validateLocalShortcut(scope, shortcutId,
                                                                         shortcut);
                         };
+                        configureShortcutConflictActions(config);
                         config.showRegistrationStatus = false;
                         config.validationScope =
                             payload.scope == settings::SettingsLocalShortcutScope::Screenshot
@@ -619,6 +624,16 @@ class SettingsPageWidget::Impl {
                                     syncValues();
                                 }
                             });
+                    } else if constexpr (std::is_same_v<
+                                             Payload, settings::SettingsMouseOperationDefinition>) {
+                        auto* control = new MouseOperationRow(payload.action, runtimeSession,
+                                                              colorScheme, list);
+                        control->setObjectName(settings::generatedObjectName(
+                            QStringLiteral("settings-item"), definition.id));
+                        runtime.mouseOperationControl = control;
+                        runtime.focusTarget = control;
+                        runtime.anchor = control;
+                        addItemWidget(control);
                     } else if constexpr (std::is_same_v<
                                              Payload,
                                              settings::SettingsGlobalMouseActionDefinition>) {
@@ -996,6 +1011,17 @@ class SettingsPageWidget::Impl {
         }
     }
 
+    void configureShortcutConflictActions(ShortcutKeyRowConfig& config) {
+        config.conflictTitle = [this](const auto& owner) {
+            const auto* field = runtimeSession.shortcutConflictField(owner);
+            return field && field->definition ? field->definition->title.translated() : QString();
+        };
+        config.clearConflict = [this](const auto& owner, const auto& shortcut) {
+            const auto* field = runtimeSession.shortcutConflictField(owner);
+            return field && runtimeSession.clearBinding(field->id, shortcut);
+        };
+    }
+
     void syncField(RuntimeItem& runtime,
                    const settings::SettingsFieldState* providedState = nullptr) {
         if (runtime.formField != nullptr) {
@@ -1061,6 +1087,8 @@ class SettingsPageWidget::Impl {
                     runtime.shortcutControl->setEnabled(fieldEnabled);
                 }
             }
+            if (runtime.mouseOperationControl)
+                runtime.mouseOperationControl->refresh();
             if (runtime.globalMouseControl != nullptr) {
                 const auto* definition = std::get_if<settings::SettingsGlobalMouseActionDefinition>(
                     &runtime.definition->payload);
@@ -1320,6 +1348,8 @@ class SettingsPageWidget::Impl {
             if (runtime.shortcutControl != nullptr && !initializing) {
                 runtime.shortcutControl->applyTheme(scheme);
             }
+            if (runtime.mouseOperationControl && !initializing)
+                runtime.mouseOperationControl->applyTheme(scheme);
             if (runtime.globalMouseControl != nullptr && !initializing) {
                 runtime.globalMouseControl->applyTheme(scheme);
             }

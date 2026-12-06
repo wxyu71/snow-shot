@@ -19,12 +19,10 @@
     "SystemTrayController",
     "TitleBarWidget",
     "snow_shot::app::ApplicationController",
-    "snow_shot::presentation::SystemTrayController"
+    "snow_shot::presentation::SystemTrayController",
+    "snow_shot::presentation::RadialMenuPopup"
   ],
   "settings": [
-    "AccountPageWidget",
-    "AccountSessionService",
-    "snow_shot::app::AccountSessionService",
     "AdministratorLaunch",
     "AutoStartRegistration",
     "AppPermissions",
@@ -52,7 +50,11 @@
     "snow_shot::presentation::GlobalMouseManager",
     "snow_shot::storage::ApplicationStorage",
     "snow_shot::storage::ConfigurationArchive",
-    "snow_shot::storage::ConfigurationStore"
+    "snow_shot::storage::ConfigurationStore",
+    "CloudOcrSettingsWidget",
+    "MouseOperationRow",
+    "MouseOperations",
+    "RadialMenuEditor"
   ],
   "capture": [
     "DirectCaptureController",
@@ -114,7 +116,8 @@
     "ScreenshotRecognitionWindow",
     "ScreenshotRecognitionSessionController",
     "ScreenshotTableConversionController",
-    "ScreenshotTableEditor"
+    "ScreenshotTableEditor",
+    "BaiduPaddleOcrClient"
   ],
   "translation": [
     "FreeTranslation",

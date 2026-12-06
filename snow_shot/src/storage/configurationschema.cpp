@@ -1,10 +1,12 @@
 #include "snow_shot/globalmouseactivationkeys.h"
+#include "snow_shot/mouseoperations.h"
 #include "snow_shot/storage/configurationschema.h"
 #include "snow_shot/storage/exporttasks.h"
 #include "snow_shot/ocrtextoptions.h"
 #include "snow_shot/proxyconfiguration.h"
 #include "snow_shot/selectiontransitionanimation.h"
 #include "snow_shot/storage/floatingtoolbarsettings.h"
+#include "snow_shot/storage/radialmenusettings.h"
 #include "snow_shot/app/edition.h"
 #include "snow_shot/clouduploadconfiguration.h"
 #if SNOW_SHOT_ENABLE_API_CONFIGURATION
@@ -18,7 +20,9 @@
 #include "snow_shot/storage/capturehistorytypes.h"
 #include "snow_shot/storage/persistedselectioncodec.h"
 #include "snow_shot/storage/recordingareahistory.h"
+#include "snow_shot/storage/settingsadapters.h"
 #include "snow_shot/shortcuts/shortcutbinding.h"
+#include "snow_shot/shortcuts/localshortcutcontext.h"
 #include "snow_shot/shortcuts/menuaccesskey.h"
 #include "snow_shot/shortcuts/screenshotregiontypeshortcut.h"
 #include "snow_draw_engine.h"
@@ -120,6 +124,7 @@ enum class SchemaDefaultKind : quint8 {
 enum class SchemaDefaultFactory : quint8 {
     CloudUpload,
     FloatingToolbar,
+    RadialMenu,
     MoviesDirectory,
     PicturesDirectory,
     DrawingToolbar,
@@ -466,7 +471,7 @@ constexpr SchemaString kFloatingToolbarDropBehaviors[] = {u"pin_to_screen", u"im
                                                           u"image_splitting", u"image_editing"};
 constexpr SchemaAllowedValues kFloatingToolbarDropBehaviorValues = {
     kFloatingToolbarDropBehaviors, std::size(kFloatingToolbarDropBehaviors)};
-constexpr int kConfigurationSchemaVersion = 9;
+constexpr int kConfigurationSchemaVersion = 13;
 constexpr ConfigurationIntegerRange kSchemaRange1{kConfigurationSchemaVersion,
                                                   kConfigurationSchemaVersion, 1};
 constexpr SchemaString kSchemaStrings4[] = {u"system", u"light", u"dark"};
@@ -497,8 +502,6 @@ constexpr SchemaString kSchemaStrings12[] = {u"none", u"system", u"manual"};
 constexpr SchemaAllowedValues kSchemaAllowed10 = {kSchemaStrings12, std::size(kSchemaStrings12)};
 constexpr SchemaString kSchemaStrings13[] = {u"extra_small", u"small", u"medium"};
 constexpr SchemaAllowedValues kSchemaAllowed11 = {kSchemaStrings13, std::size(kSchemaStrings13)};
-constexpr SchemaString kSchemaStrings14[] = {u"max", u"min"};
-constexpr SchemaAllowedValues kSchemaAllowed12 = {kSchemaStrings14, std::size(kSchemaStrings14)};
 constexpr SchemaString kSchemaStrings15[] = {u"accuracy_first", u"speed_first"};
 constexpr SchemaAllowedValues kSchemaAllowed13 = {kSchemaStrings15, std::size(kSchemaStrings15)};
 constexpr SchemaString kSchemaStrings16[] = {u"auto", u"ar", u"de", u"en",      u"es",     u"fr",
@@ -529,6 +532,11 @@ constexpr SchemaString kDefaultShutterSoundTargets[] = {u"direct_capture"};
 constexpr SchemaString kShutterSoundTargets[] = {u"direct_capture", u"normal_screenshot"};
 constexpr SchemaAllowedValues kShutterSoundTargetsAllowed = {kShutterSoundTargets,
                                                              std::size(kShutterSoundTargets)};
+constexpr SchemaString kMenuDefaults[] = {u"pin_to_screen"};
+constexpr SchemaString kMenuActions[] = {u"pin_to_screen", u"pin_to_screen_and_annotate",
+                                         u"stitch_images", u"split_images",
+                                         u"edit_images",   u"compress_images"};
+constexpr SchemaAllowedValues kAllowedMenuActions{kMenuActions, std::size(kMenuActions)};
 constexpr SchemaString kDefaultFullscreenDisableScope[] = {u"global_shortcuts"};
 constexpr SchemaString kFullscreenDisableScopeValues[] = {u"global_shortcuts", u"global_mouse"};
 constexpr SchemaAllowedValues kFullscreenDisableScopeAllowed = {
@@ -738,6 +746,7 @@ constexpr SchemaString kSchemaStrings119[] = {u"quick.screenshot",
                                               u"quick.screen-record",
                                               u"quick.screen-record-copy",
                                               u"quick.open-screen-recording-folder",
+                                              u"quick.radial-menu",
                                               u"quick.global-canvas",
                                               u"quick.stitch-selected-images",
                                               u"quick.split-selected-images",
@@ -775,6 +784,7 @@ constexpr SchemaString kSchemaStrings120[] = {u"quick.screenshot",
                                               u"quick.screen-record",
                                               u"quick.screen-record-copy",
                                               u"quick.open-screen-recording-folder",
+                                              u"quick.radial-menu",
                                               u"quick.global-canvas",
                                               u"quick.stitch-selected-images",
                                               u"quick.split-selected-images",
@@ -829,7 +839,7 @@ constexpr SchemaString kSchemaStrings129[] = {u"png", u"jpeg", u"bmp",  u"webp",
 constexpr SchemaAllowedValues kSchemaAllowed60 = {kSchemaStrings129, std::size(kSchemaStrings129)};
 constexpr SchemaString kSchemaStrings130[] = {u"system", u"snow_shot"};
 constexpr SchemaAllowedValues kSchemaAllowed61 = {kSchemaStrings130, std::size(kSchemaStrings130)};
-constexpr SchemaString kSchemaStrings131[] = {u"vertical", u"horizontal", u"custom"};
+constexpr SchemaString kSchemaStrings131[] = {u"vertical", u"horizontal", u"free", u"custom"};
 constexpr SchemaAllowedValues kSchemaAllowed62 = {kSchemaStrings131, std::size(kSchemaStrings131)};
 constexpr ConfigurationIntegerRange kSchemaRange22{1, std::numeric_limits<int>::max(), 1};
 constexpr SchemaString kSchemaStrings132[] = {u"original", u"uniform"};
@@ -889,6 +899,8 @@ constexpr SchemaEntryDescriptor kEntryDescriptors[] = {
     {u"floating_toolbar/placement", emptyObjectDefault(), ConfigurationValueKind::Structured},
     {u"floating_toolbar/layout", factoryDefault(SchemaDefaultFactory::FloatingToolbar),
      ConfigurationValueKind::Structured},
+    {u"radial_menu/layout", factoryDefault(SchemaDefaultFactory::RadialMenu),
+     ConfigurationValueKind::Structured},
 #if SNOW_SHOT_ENABLE_API_CONFIGURATION
     {u"api_configuration/server_url", stringDefault({}), ConfigurationValueKind::String},
 #endif
@@ -936,16 +948,16 @@ constexpr SchemaEntryDescriptor kEntryDescriptors[] = {
     {u"system/auto_start_at_boot", booleanDefault(false), ConfigurationValueKind::Boolean},
     {u"system/context_menu_mode", stringDefault(u"image_files"), ConfigurationValueKind::String,
      nullptr, &kSchemaAllowed7},
-    {u"system/annotation_mode_when_opening_for_editing", booleanDefault(true),
-     ConfigurationValueKind::Boolean},
+    {u"system/context_menu_options", stringsDefault(kMenuDefaults),
+     ConfigurationValueKind::StringList, nullptr, &kAllowedMenuActions},
     {u"system/launch_as_administrator", booleanDefault(false), ConfigurationValueKind::Boolean},
     {u"mcp/enabled", booleanDefault(false), ConfigurationValueKind::Boolean},
 #ifdef Q_OS_MACOS
     {u"updates/mode", stringDefault(u"next_launch"), ConfigurationValueKind::String, nullptr,
      &kSchemaAllowed8},
 #else
-    // Community has no trusted signed-update manifest; install Windows releases manually.
-    // Keep the Rust updater's cryptographic signature verification fail-closed.
+    // Community update checks default to manual. The Rust updater must still
+    // verify the independently trusted signed release before applying a payload.
     {u"updates/mode", stringDefault(u"manual"), ConfigurationValueKind::String, nullptr,
      &kSchemaAllowed9},
 #endif
@@ -959,8 +971,6 @@ constexpr SchemaEntryDescriptor kEntryDescriptors[] = {
      ConfigurationValueKind::Boolean},
     {u"text_recognition/model_type", stringDefault(u"small"), ConfigurationValueKind::String,
      nullptr, &kSchemaAllowed11},
-    {u"text_recognition/detector_resize_policy", stringDefault(u"max"),
-     ConfigurationValueKind::String, nullptr, &kSchemaAllowed12},
     {u"text_recognition/text_detection_processing", stringDefault(u"accuracy_first"),
      ConfigurationValueKind::String, nullptr, &kSchemaAllowed13},
 #if SNOW_SHOT_ENABLE_TEXT_TRANSLATION
@@ -1003,7 +1013,7 @@ constexpr SchemaEntryDescriptor kEntryDescriptors[] = {
 #if SNOW_SHOT_ENABLE_TEXT_TRANSLATION
     {u"screenshot_translation/original_image_translation", booleanDefault(true),
      ConfigurationValueKind::Boolean},
-    {u"screenshot_translation/copy_translation_results_as_image", booleanDefault(false),
+    {u"screenshot_translation/copy_translation_results_as_image", booleanDefault(true),
      ConfigurationValueKind::Boolean},
 #endif
 #if SNOW_SHOT_ENABLE_TEXT_TRANSLATION
@@ -1056,6 +1066,8 @@ constexpr SchemaEntryDescriptor kEntryDescriptors[] = {
      nullptr, nullptr, 2},
     {u"global_shortcuts/screenshot_quick_save", emptyArrayDefault(),
      ConfigurationValueKind::StringList, nullptr, nullptr, 2},
+    {u"global_shortcuts/screenshot_pin_window_to_screen", emptyArrayDefault(),
+     ConfigurationValueKind::StringList, nullptr, nullptr, 2},
     {u"global_shortcuts/screenshot_full_screen", emptyArrayDefault(),
      ConfigurationValueKind::StringList, nullptr, nullptr, 2},
     {u"global_shortcuts/screenshot_focused_window", emptyArrayDefault(),
@@ -1072,6 +1084,8 @@ constexpr SchemaEntryDescriptor kEntryDescriptors[] = {
      ConfigurationValueKind::StringList, nullptr, nullptr, 2},
     {u"global_shortcuts/switch_window_group", emptyArrayDefault(),
      ConfigurationValueKind::StringList, nullptr, nullptr, 2},
+    {u"global_shortcuts/radial_menu", emptyArrayDefault(), ConfigurationValueKind::StringList,
+     nullptr, nullptr, 2},
     {u"global_shortcuts/global_canvas", emptyArrayDefault(), ConfigurationValueKind::StringList,
      nullptr, nullptr, 2},
     {u"global_shortcuts/stitch_selected_images", emptyArrayDefault(),
@@ -1113,6 +1127,7 @@ constexpr SchemaEntryDescriptor kEntryDescriptors[] = {
     {u"global_shortcuts/fullscreen_disable_scope", stringsDefault(kDefaultFullscreenDisableScope),
      ConfigurationValueKind::StringList, nullptr, &kFullscreenDisableScopeAllowed},
 
+    {u"global_mouse/screenshot", emptyObjectDefault(), ConfigurationValueKind::Structured},
 #ifdef Q_OS_MACOS
     {u"global_mouse/screenshot_copy", emptyObjectDefault(), ConfigurationValueKind::Structured},
 #else
@@ -1143,6 +1158,7 @@ constexpr SchemaEntryDescriptor kEntryDescriptors[] = {
      ConfigurationValueKind::Structured},
     {u"global_mouse/screenshot_save", emptyObjectDefault(), ConfigurationValueKind::Structured},
     {u"global_mouse/screen_recording", emptyObjectDefault(), ConfigurationValueKind::Structured},
+    {u"global_mouse/radial_menu", emptyObjectDefault(), ConfigurationValueKind::Structured},
     {u"screen_recording/area_history", emptyArrayDefault(), ConfigurationValueKind::Structured},
     {u"screen_recording/enable_microphone", booleanDefault(false), ConfigurationValueKind::Boolean},
     {u"screen_recording/enable_system_audio", booleanDefault(true),
@@ -1277,6 +1293,12 @@ constexpr SchemaEntryDescriptor kEntryDescriptors[] = {
     {u"drawing/pen_filter_style", emptyObjectDefault(), ConfigurationValueKind::Structured},
     {u"drawing/brush_eraser_style", emptyObjectDefault(), ConfigurationValueKind::Structured},
     {u"drawing/text_style", emptyObjectDefault(), ConfigurationValueKind::Structured},
+    {u"drawing/serial_number_text_style", emptyObjectDefault(), ConfigurationValueKind::Structured},
+    {u"drawing/speech_bubble_text_style", emptyObjectDefault(), ConfigurationValueKind::Structured},
+    {u"drawing/shape_text_style", emptyObjectDefault(), ConfigurationValueKind::Structured},
+    {u"drawing/arrow_text_style", emptyObjectDefault(), ConfigurationValueKind::Structured},
+    {u"drawing/serial_number_arrow_style", emptyObjectDefault(),
+     ConfigurationValueKind::Structured},
     {u"drawing/serial_number_style", emptyObjectDefault(), ConfigurationValueKind::Structured},
     {u"drawing/watermark_style", emptyObjectDefault(), ConfigurationValueKind::Structured},
     {u"drawing/watermark_content", objectDefault(kSchemaProperties3),
@@ -1378,6 +1400,8 @@ constexpr SchemaEntryDescriptor kEntryDescriptors[] = {
      ConfigurationValueKind::StringList, nullptr, nullptr, 2},
     {u"screenshot_shortcuts/text_recognition", stringsDefault(kSchemaStrings69),
      ConfigurationValueKind::StringList, nullptr, nullptr, 2},
+    {u"screenshot_shortcuts/text_recognition_copy", emptyArrayDefault(),
+     ConfigurationValueKind::StringList, nullptr, nullptr, 2},
 #if SNOW_SHOT_ENABLE_TEXT_TRANSLATION
     {u"screenshot_shortcuts/text_translation", stringsDefault(kSchemaStrings70),
      ConfigurationValueKind::StringList, nullptr, nullptr, 2},
@@ -1402,7 +1426,17 @@ constexpr SchemaEntryDescriptor kEntryDescriptors[] = {
      ConfigurationValueKind::StringList, nullptr, nullptr, 2},
     {u"screenshot_shortcuts/redo", stringsDefault(kSchemaStrings80),
      ConfigurationValueKind::StringList, nullptr, nullptr, 2},
-    {u"context_menu_shortcuts/edit_with_snow_shot", emptyArrayDefault(),
+    {u"context_menu_shortcuts/pin_to_screen", emptyArrayDefault(),
+     ConfigurationValueKind::ShortcutList, nullptr, nullptr, 1},
+    {u"context_menu_shortcuts/pin_to_screen_and_annotate", emptyArrayDefault(),
+     ConfigurationValueKind::ShortcutList, nullptr, nullptr, 1},
+    {u"context_menu_shortcuts/stitch_images", emptyArrayDefault(),
+     ConfigurationValueKind::ShortcutList, nullptr, nullptr, 1},
+    {u"context_menu_shortcuts/split_images", emptyArrayDefault(),
+     ConfigurationValueKind::ShortcutList, nullptr, nullptr, 1},
+    {u"context_menu_shortcuts/edit_images", emptyArrayDefault(),
+     ConfigurationValueKind::ShortcutList, nullptr, nullptr, 1},
+    {u"context_menu_shortcuts/compress_images", emptyArrayDefault(),
      ConfigurationValueKind::ShortcutList, nullptr, nullptr, 1},
     {u"screen_recording_shortcuts/previous_recording_area", stringsDefault(kSchemaStrings59),
      ConfigurationValueKind::StringList, nullptr, nullptr, 2},
@@ -1422,6 +1456,20 @@ constexpr SchemaEntryDescriptor kEntryDescriptors[] = {
      ConfigurationValueKind::StringList, nullptr, nullptr, 2},
     {u"pin_to_screen_shortcuts/print", stringsDefault(kSchemaStrings73),
      ConfigurationValueKind::StringList, nullptr, nullptr, 2},
+    {u"pin_to_screen_shortcuts/split_image", emptyArrayDefault(),
+     ConfigurationValueKind::StringList, nullptr, nullptr, 2},
+    {u"pin_to_screen_shortcuts/image_editing", emptyArrayDefault(),
+     ConfigurationValueKind::StringList, nullptr, nullptr, 2},
+    {u"pin_to_screen_shortcuts/image_compression", emptyArrayDefault(),
+     ConfigurationValueKind::StringList, nullptr, nullptr, 2},
+    {u"pin_to_screen_shortcuts/show_all_windows", emptyArrayDefault(),
+     ConfigurationValueKind::StringList, nullptr, nullptr, 2},
+    {u"pin_to_screen_shortcuts/hide_other_windows", emptyArrayDefault(),
+     ConfigurationValueKind::StringList, nullptr, nullptr, 2},
+    {u"pin_to_screen_shortcuts/close_other_windows", emptyArrayDefault(),
+     ConfigurationValueKind::StringList, nullptr, nullptr, 2},
+    {u"pin_to_screen_shortcuts/close_all_windows", emptyArrayDefault(),
+     ConfigurationValueKind::StringList, nullptr, nullptr, 2},
     {u"pin_to_screen_shortcuts/batch_select_all", stringsDefault(kSchemaStrings84),
      ConfigurationValueKind::StringList, nullptr, nullptr, 2},
     {u"pin_to_screen_shortcuts/batch_image_stitching", stringsDefault(kSchemaStrings85),
@@ -1431,8 +1479,6 @@ constexpr SchemaEntryDescriptor kEntryDescriptors[] = {
     {u"pin_to_screen_shortcuts/batch_save_as_file", stringsDefault(kSchemaStrings87),
      ConfigurationValueKind::StringList, nullptr, nullptr, 2},
     {u"pin_to_screen_shortcuts/save_as_file", stringsDefault(kSchemaStrings74),
-     ConfigurationValueKind::StringList, nullptr, nullptr, 2},
-    {u"pin_to_screen_shortcuts/show_text_recognition_results", stringsDefault(kSchemaStrings69),
      ConfigurationValueKind::StringList, nullptr, nullptr, 2},
     {u"pin_to_screen_shortcuts/drawing_mode", stringsDefault(kSchemaStrings53),
      ConfigurationValueKind::StringList, nullptr, nullptr, 2},
@@ -1554,6 +1600,8 @@ constexpr SchemaEntryDescriptor kEntryDescriptors[] = {
     {u"screenshot_ui/cursor_guide_line_color", stringDefault(u"#000000FF"),
      ConfigurationValueKind::String},
     {u"screenshot_ui/selection_center_guide_line_color", stringDefault(u"#4096FFFF"),
+     ConfigurationValueKind::String},
+    {u"screenshot_ui/selection_grid_guide_line_color", stringDefault(u"#4096FF00"),
      ConfigurationValueKind::String},
     {u"screenshot_ui/monitor_center_guide_line_color", stringDefault(u"#FF0000FF"),
      ConfigurationValueKind::String},
@@ -1782,6 +1830,8 @@ QJsonValue materializeFactory(SchemaDefaultFactory factory) {
         return QJsonObject{
             {QStringLiteral("positions"), jsonArray(defaultFloatingToolbarLayout().positions)},
             {QStringLiteral("hidden"), jsonArray(defaultFloatingToolbarLayout().hidden)}};
+    case SchemaDefaultFactory::RadialMenu:
+        return radialMenuLayoutToJson(defaultRadialMenuLayout());
     case SchemaDefaultFactory::MoviesDirectory:
         return defaultOutputDirectory(QStandardPaths::MoviesLocation);
     case SchemaDefaultFactory::PicturesDirectory:
@@ -1898,9 +1948,19 @@ QVector<ConfigurationSchemaEntry> buildEntries() {
     result.reserve(static_cast<qsizetype>(std::size(kEntryDescriptors) + exportTaskRows.size()));
     for (const SchemaEntryDescriptor& descriptor : kEntryDescriptors)
         result.push_back(materializeEntry(descriptor));
-    for (const auto& row : exportTaskRows)
+    for (const auto& row : exportTaskRows) {
         result.push_back({row.key.toString(), QJsonArray{}, ConfigurationValueKind::StringList,
                           std::nullopt, exportTaskIds(row.allowed)});
+        const auto scopedKey = exportTaskScopedKey(row.trigger);
+        if (!scopedKey.isEmpty())
+            result.push_back({scopedKey, QJsonArray{}, ConfigurationValueKind::StringList,
+                              std::nullopt, exportTaskScopedOptionIds(row.trigger)});
+    }
+    for (const auto& action : mouse::definitions()) {
+        if (action.action != mouse::Action::Back)
+            result.push_back(
+                {action.key(), mouse::encode(action.factory), ConfigurationValueKind::Structured});
+    }
     for (ConfigurationSchemaEntry& entry : result) {
         if (!shortcutConfigurationKey(entry.key) ||
             entry.valueKind != ConfigurationValueKind::StringList) {
@@ -2023,16 +2083,20 @@ ConfigurationNormalization normalizeLanguage(const QJsonValue& value) {
     return {normalized, true, normalized != value.toString()};
 }
 
-ConfigurationNormalization normalizeShortcuts(const QJsonValue& value, int maximumItems,
-                                              bool allowModifierOnlyShift,
-                                              bool allowModifierOnlyAlt,
-                                              snow_shot::shortcuts::ShortcutPolicy policy) {
+ConfigurationNormalization normalizeShortcuts(const QString& key, const QJsonValue& value,
+                                              int maximumItems) {
     bool changed = false;
     bool valid = false;
-    const auto bindings = snow_shot::shortcuts::shortcutBindingsFromJson(
-        value, allowModifierOnlyShift, maximumItems, &valid, &changed, allowModifierOnlyAlt,
-        policy);
-    return {snow_shot::shortcuts::shortcutBindingsToJson(bindings), valid, changed};
+    const auto policy = key.startsWith(QStringLiteral("global_shortcuts/"))
+                            ? shortcuts::ShortcutPolicy::Native
+                            : shortcuts::ShortcutPolicy::Application;
+    const auto bindings = shortcuts::shortcutBindingsFromJson(
+        value, ConfigurationSchema::allowsModifierOnlyShift(key), maximumItems, &valid, &changed,
+        key == QStringLiteral("screenshot_shortcuts/toggle_guides"), policy);
+    if (key.startsWith(QStringLiteral("pin_to_screen_shortcuts/")) &&
+        std::ranges::any_of(bindings, PinToScreenShortcutSettings::isReservedShortcut))
+        return {};
+    return {shortcuts::shortcutBindingsToJson(bindings), valid, changed};
 }
 
 ConfigurationNormalization normalizeAllowedStringList(const ConfigurationSchemaEntry& schemaEntry,
@@ -2220,6 +2284,7 @@ bool isRgbaColorKey(const QString& key) {
            key == QStringLiteral("screenshot_ui/selection_mask_color") ||
            key == QStringLiteral("screenshot_ui/cursor_guide_line_color") ||
            key == QStringLiteral("screenshot_ui/selection_center_guide_line_color") ||
+           key == QStringLiteral("screenshot_ui/selection_grid_guide_line_color") ||
            key == QStringLiteral("screenshot_ui/monitor_center_guide_line_color") ||
            key == QStringLiteral("screenshot_ui/color_picker_center_guide_line_color") ||
            key == QStringLiteral("pin_to_screen/border_color") ||
@@ -2791,7 +2856,14 @@ ConfigurationNormalization ConfigurationSchema::normalize(const QString& key,
     if (schemaEntry == nullptr) {
         return {};
     }
-    if (key == QStringLiteral("context_menu_shortcuts/edit_with_snow_shot")) {
+    if (const auto* action = mouse::forKey(key)) {
+        const auto binding = mouse::decode(value);
+        if (!binding || !mouse::allowed(*action, *binding))
+            return {};
+        const auto normalized = mouse::encode(*binding);
+        return {normalized, true, normalized != value};
+    }
+    if (key.startsWith(u"context_menu_shortcuts/")) {
         if (!value.isArray() || value.toArray().size() > 1)
             return {};
         QJsonArray normalized;
@@ -2919,6 +2991,12 @@ ConfigurationNormalization ConfigurationSchema::normalize(const QString& key,
             {QStringLiteral("y"), y}};
         return {result, true, result != input};
     }
+    if (key == radialMenuLayoutKey()) {
+        if (!value.isArray())
+            return {};
+        const auto layout = radialMenuLayoutToJson(radialMenuLayoutFromJson(value.toArray()));
+        return {layout, true, layout != value};
+    }
     if (key == QStringLiteral("floating_toolbar/layout")) {
         return normalizeToolbarLayout(value, floatingToolbarItemIds(),
                                       defaultFloatingToolbarLayout().positions, false,
@@ -3044,12 +3122,7 @@ ConfigurationNormalization ConfigurationSchema::normalize(const QString& key,
     case ConfigurationValueKind::StringList:
         return normalizeAllowedStringList(*schemaEntry, value);
     case ConfigurationValueKind::ShortcutList:
-        return normalizeShortcuts(value, schemaEntry->maximumListItems,
-                                  allowsModifierOnlyShift(key),
-                                  key == QStringLiteral("screenshot_shortcuts/toggle_guides"),
-                                  key.startsWith(QStringLiteral("global_shortcuts/"))
-                                      ? shortcuts::ShortcutPolicy::Native
-                                      : shortcuts::ShortcutPolicy::Application);
+        return normalizeShortcuts(key, value, schemaEntry->maximumListItems);
     case ConfigurationValueKind::Structured:
         return exactType(value, QJsonValue::Object);
     }
@@ -3073,8 +3146,106 @@ bool ConfigurationSchema::parseIntegerVersion(const QJsonValue& value, int* vers
     return true;
 }
 
-QMap<QString, QJsonValue>
-ConfigurationSchema::migrateLegacyValues(QMap<QString, QJsonValue> values) {
+namespace {
+void migratePinnedOcrShortcut(QMap<QString, QJsonValue>& values) {
+    const auto legacy =
+        values.take(QStringLiteral("pin_to_screen_shortcuts/show_text_recognition_results"));
+    if (!legacy.isArray())
+        return;
+
+    const QString key = QStringLiteral("screenshot_shortcuts/text_recognition");
+    const auto factory = ConfigurationSchema::defaultValue(key);
+    const auto configured = ConfigurationSchema::normalize(key, values.value(key));
+    if (configured.valid && configured.value != factory)
+        return;
+
+    const auto normalizedLegacy = ConfigurationSchema::normalize(key, legacy).value;
+    if (normalizedLegacy == factory || normalizedLegacy.toArray().isEmpty())
+        return;
+
+    QMap<QString, QJsonValue> otherShortcuts;
+    for (const auto& entry : ConfigurationSchema::entries()) {
+        if (entry.valueKind != ConfigurationValueKind::ShortcutList || entry.key == key ||
+            !shortcuts::localShortcutKeysMayConflict(key, entry.key))
+            continue;
+        const auto stored = ConfigurationSchema::normalize(entry.key, values.value(entry.key));
+        otherShortcuts.insert(entry.key, stored.valid ? stored.value : entry.defaultValue);
+    }
+    QJsonArray migrated;
+    for (const auto& binding : normalizedLegacy.toArray()) {
+        auto proposed = migrated;
+        proposed.append(binding);
+        if (localShortcutChangesValid(otherShortcuts, {{key, proposed}}))
+            migrated = std::move(proposed);
+    }
+    if (!migrated.isEmpty())
+        values.insert(key, migrated);
+}
+
+void repairOcrCopyShortcut(QMap<QString, QJsonValue>& values) {
+    const QString key = QStringLiteral("screenshot_shortcuts/text_recognition_copy");
+    auto bindings = shortcuts::shortcutBindingsFromJson(values.value(key), true);
+    if (bindings.removeIf([](const auto& binding) {
+            return ScreenshotShortcutSettings::isReservedShortcut(
+                binding, QStringLiteral("text_recognition_copy"));
+        }) > 0)
+        values.insert(key, shortcuts::shortcutBindingsToJson(bindings));
+}
+} // namespace
+
+QMap<QString, QJsonValue> ConfigurationSchema::migrateLegacyValues(QMap<QString, QJsonValue> values,
+                                                                   int version,
+                                                                   const QString& defaultScope) {
+    if (version > 0 && version < 13) {
+        const auto text = values.value(QStringLiteral("drawing/text_style")).toObject();
+        auto centered = text;
+        // Missing alignments take the scenario's factory alignment.
+        centered.remove(QStringLiteral("horizontal_align"));
+        centered.remove(QStringLiteral("vertical_align"));
+        const auto seed = [&](const QString& key, const QJsonObject& style) {
+            if (!values.contains(key))
+                values.insert(key, style);
+        };
+        if (values.value(QStringLiteral("drawing/text_style")).isObject()) {
+            seed(QStringLiteral("drawing/serial_number_text_style"), text);
+            seed(QStringLiteral("drawing/shape_text_style"), text);
+            seed(QStringLiteral("drawing/speech_bubble_text_style"), centered);
+            seed(QStringLiteral("drawing/arrow_text_style"), centered);
+        }
+        if (values.value(QStringLiteral("drawing/arrow_style")).isObject())
+            seed(QStringLiteral("drawing/serial_number_arrow_style"),
+                 values.value(QStringLiteral("drawing/arrow_style")).toObject());
+    }
+    if (version > 0 && version < 12) {
+        const QString modeKey = QStringLiteral("system/context_menu_mode");
+        const auto mode = normalize(modeKey, values.value(modeKey));
+        const QString scope = mode.valid ? mode.value.toString() : defaultScope;
+        const bool annotate =
+            values.take(QStringLiteral("system/annotation_mode_when_opening_for_editing"))
+                .toBool(true);
+        const QString action = annotate ? QStringLiteral("pin_to_screen_and_annotate")
+                                        : QStringLiteral("pin_to_screen");
+        const QString options = QStringLiteral("system/context_menu_options");
+        if (!values.contains(options))
+            values.insert(options, scope == u"disabled" ? QJsonArray{} : QJsonArray{action});
+        const auto oldKey = QStringLiteral("context_menu_shortcuts/edit_with_snow_shot");
+        const auto newKey = QStringLiteral("context_menu_shortcuts/") + action;
+        if (values.contains(oldKey) && !values.contains(newKey))
+            values.insert(newKey, values.value(oldKey));
+        values.remove(oldKey);
+    }
+    const QString pinnedPrefix = QStringLiteral("pin_to_screen_shortcuts/");
+    for (auto it = values.lowerBound(pinnedPrefix);
+         it != values.end() && it.key().startsWith(pinnedPrefix); ++it) {
+        if (!contains(it.key()))
+            continue;
+        auto bindings = shortcuts::shortcutBindingsFromJson(it.value(), false);
+        if (bindings.removeIf(PinToScreenShortcutSettings::isReservedShortcut) > 0)
+            it.value() = shortcuts::shortcutBindingsToJson(bindings);
+    }
+    repairOcrCopyShortcut(values);
+    migratePinnedOcrShortcut(values);
+    mouse::migrate(values);
     const QString shutterKey = QStringLiteral("screenshot/shutter_sound_notification");
     const auto directSound = values.value(shutterKey);
     const auto normalSound =
@@ -3154,6 +3325,15 @@ ConfigurationSchema::migrateLegacyValues(QMap<QString, QJsonValue> values) {
         if (pinCopy.toBool())
             pin |= ExportTask::CopyImage;
         migrate(ExportTrigger::ScreenshotPin, pin);
+    }
+    for (const auto& row : exportTaskRows) {
+        const auto key = row.key.toString();
+        const auto scopedKey = exportTaskScopedKey(row.trigger);
+        if (scopedKey.isEmpty() || !values.contains(key) || values.contains(scopedKey))
+            continue;
+        const auto scoped = normalize(scopedKey, values.value(key)).value;
+        if (!scoped.toArray().isEmpty())
+            values.insert(scopedKey, scoped);
     }
     return values;
 }

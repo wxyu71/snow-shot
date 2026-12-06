@@ -77,6 +77,17 @@ class CommunityToolbarPolicyTests final : public QObject {
         }
         expectedHidden = retainEnabled(original.value(QStringLiteral("hidden")).toArray());
 
+        // The frozen baseline is Windows Full, but the fast native suite also
+        // runs on Linux. Pinning a window directly is supported only on
+        // Windows and macOS. Keep this explicit exception separate from the
+        // Community-disabled actions; compare all remaining IDs in order.
+        const QString pinWindow =
+            QStringLiteral("global_shortcuts/screenshot_pin_window_to_screen");
+        QCOMPARE(expectedHidden.count(pinWindow), 1);
+#if !defined(Q_OS_WIN) && !defined(Q_OS_MACOS)
+        QCOMPARE(expectedHidden.removeAll(pinWindow), 1);
+#endif
+
         QSet<QString> expectedRemoved;
         expectedRemoved.insert(QStringLiteral("latex-recognition"));
         expectedRemoved.insert(QStringLiteral("barcode-recognition"));

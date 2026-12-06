@@ -216,6 +216,47 @@ void imageTransfersConvertDirectlyWithoutPublishingReady() {
         !transport_detail::copyImageToTransferSlot(fixture, slot.data(), kSlotHeaderBytes - 1, 7),
         "OCR mappings shorter than a header must reject staging");
 }
+
+#ifdef Q_OS_MACOS
+void allocatorPolicyAppliesOnlyToTheOcrChild() {
+    const auto setting = QStringLiteral("MallocLargeCache");
+    const auto parent = QProcessEnvironment::systemEnvironment();
+    const auto check = [&](const QString& overrideValue, const QByteArray& expectedValue) {
+        QProcessEnvironment environment;
+        environment.insert(QStringLiteral("SNOW_TEST_OCR_ENVIRONMENT"), QStringLiteral("kept"));
+        if (!overrideValue.isNull())
+            environment.insert(setting, overrideValue);
+
+        QObject receiver;
+        QByteArray output;
+        bool finished = false;
+        snow_shot::ocr::ScreenshotOcrTransport transport(
+            &receiver,
+            {[](qint64) {}, [&](QByteArray chunk) { output += chunk; }, [](QByteArray) {},
+             [&](int code, QProcess::ExitStatus status) {
+                 require(code == 0 && status == QProcess::NormalExit,
+                         "the child environment probe must exit successfully");
+                 finished = true;
+             },
+             [](QString, QString) { require(false, "the child environment probe must launch"); }});
+        ScreenshotOcrResolvedAssets assets;
+        assets.processPath = QStringLiteral("/usr/bin/env");
+        assets.runtimeDirectory = QDir::tempPath();
+        transport.start(assets, environment);
+        require(waitUntil([&] { return finished; }), "the child environment probe must finish");
+
+        const auto variables = output.split('\n');
+        require(variables.contains("MallocLargeCache=" + expectedValue) &&
+                    variables.contains("SNOW_TEST_OCR_ENVIRONMENT=kept"),
+                "OCR launch must supply its allocator default while preserving explicit values");
+        require(QProcessEnvironment::systemEnvironment() == parent,
+                "OCR launch must leave the parent environment unchanged");
+    };
+    check({}, "0");
+    check(QStringLiteral("1"), "1");
+    check(QStringLiteral(""), "");
+}
+#endif
 } // namespace
 
 // A real subprocess with the OCR wire handshake, but no model or inference timing.
@@ -309,7 +350,7 @@ int runOcrLifecycleChild() {
             QDataStream output(&ready, QIODevice::WriteOnly);
             output.setByteOrder(QDataStream::LittleEndian);
             output << quint8(1) << quint32(0) << quint32(5);
-            output.writeRawData("1.4.0", 5);
+            output.writeRawData("1.5.3", 5);
             output << quint32(8);
             reply(2, 0, ready);
         } else if (kind == 19) {
@@ -436,6 +477,9 @@ int runOcrLifecycleChild() {
 
 void ocrProcessLifecycleTests() {
     imageTransfersConvertDirectlyWithoutPublishingReady();
+#ifdef Q_OS_MACOS
+    allocatorPolicyAppliesOnlyToTheOcrChild();
+#endif
     require(!ScreenshotOcrRuntimeConfiguration{}.hardwareAcceleration &&
                 !ScreenshotOcrRecognitionService::Options{}.hardwareAcceleration,
             "hardware acceleration must default off in runtime and initial options");
@@ -816,45 +860,34 @@ void ocrProcessLifecycleTests() {
         require(detachIndex >= 0 && detachIndex < lastPrepare &&
                     countEvent("release") == initialReleases,
                 "hot reset must detach the image mapping and preserve compiled models");
-        require(
-            before.at(lastPrepare).startsWith("prepare 0000"),
-            "default warm session must request max-side detection and accuracy-first processing");
-        configuration.detectorResizePolicy = ScreenshotOcrDetectorResizePolicy::Min;
+        require(before.at(lastPrepare).startsWith("prepare 0000"),
+                "default warm session must send the reserved byte and accuracy-first processing");
+        configuration.textDetectionProcessing = ScreenshotOcrTextDetectionProcessing::SpeedFirst;
         service.setRuntimeConfiguration(configuration);
         require(waitUntil([&] { return countEvent("prepare ") == initialLoads + 3; }),
-                "detector scaling change must rebuild idle warm-up");
+                "processing change must rebuild the idle warm session");
+        require(countEvent("release") == initialReleases + 1,
+                "configuration changes must release the previous model session before loading");
         QByteArray latestPrepare;
         for (const auto& event : events()) {
             if (event.startsWith("prepare "))
                 latestPrepare = event;
         }
-        require(latestPrepare.startsWith("prepare 0100") && service.processId() == warmedPid,
-                "the min-side detector policy must reach the existing worker process");
-        require(countEvent("release") == initialReleases + 1,
-                "configuration changes must release the previous model session before loading");
-        configuration.textDetectionProcessing = ScreenshotOcrTextDetectionProcessing::SpeedFirst;
-        service.setRuntimeConfiguration(configuration);
-        require(waitUntil([&] { return countEvent("prepare ") == initialLoads + 4; }),
-                "processing change must rebuild the idle warm session");
-        for (const auto& event : events()) {
-            if (event.startsWith("prepare "))
-                latestPrepare = event;
-        }
-        require(latestPrepare.startsWith("prepare 0101") && service.processId() == warmedPid,
-                "speed-first processing must reach the existing worker without changing detection");
+        require(latestPrepare.startsWith("prepare 0001") && service.processId() == warmedPid,
+                "speed-first processing must reach the existing worker");
         service.setTextDetectionProcessing(ScreenshotOcrTextDetectionProcessing::SpeedFirst);
         QCoreApplication::processEvents();
-        require(countEvent("prepare ") == initialLoads + 4,
+        require(countEvent("prepare ") == initialLoads + 3,
                 "reapplying the selected processing mode must preserve the existing warm session");
         configuration.textDetectionProcessing = ScreenshotOcrTextDetectionProcessing::AccuracyFirst;
         service.setTextDetectionProcessing(configuration.textDetectionProcessing);
-        require(waitUntil([&] { return countEvent("prepare ") == initialLoads + 5; }),
+        require(waitUntil([&] { return countEvent("prepare ") == initialLoads + 4; }),
                 "restoring accuracy first must rebuild the warm session");
         for (const auto& event : events()) {
             if (event.startsWith("prepare "))
                 latestPrepare = event;
         }
-        require(latestPrepare.startsWith("prepare 0100") && service.processId() == warmedPid,
+        require(latestPrepare.startsWith("prepare 0000") && service.processId() == warmedPid,
                 "accuracy-first processing must be restored without replacing the worker");
         configuration.modelHotStart = false;
         const int released = countEvent("release");

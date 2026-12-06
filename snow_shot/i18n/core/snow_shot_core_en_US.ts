@@ -93,8 +93,6 @@ so every moment on screen can be expressed clearly and shared easily</translatio
             <source>Current version: %1</source>
             <translation>Current version: %1</translation>
         </message>
-        
-        
         <message>
             <source>Download update</source>
             <translation>Download update</translation>
@@ -143,7 +141,6 @@ so every moment on screen can be expressed clearly and shared easily</translatio
             <source>Make the next experience better</source>
             <translation>Make the next experience better</translation>
         </message>
-        
         <message>
             <source>Open Microsoft Store</source>
             <translation>Open Microsoft Store</translation>
@@ -164,7 +161,6 @@ so every moment on screen can be expressed clearly and shared easily</translatio
             <source>Privacy policy</source>
             <translation>Privacy policy</translation>
         </message>
-        
         <message>
             <source>Ready to install %1</source>
             <translation>Ready to install %1</translation>
@@ -556,6 +552,10 @@ so every moment on screen can be expressed clearly and shared easily</translatio
             <translation>%1 is already assigned to another shortcut, try another key</translation>
         </message>
         <message>
+            <source>%1 is assigned to %2</source>
+            <translation>%1 is assigned to %2</translation>
+        </message>
+        <message>
             <source>Add key configuration</source>
             <translation>Add key configuration</translation>
         </message>
@@ -592,6 +592,14 @@ so every moment on screen can be expressed clearly and shared easily</translatio
             <translation>Please press a key</translation>
         </message>
         <message>
+            <source>Tap Control to focus Unregister</source>
+            <translation>Tap Control to focus Unregister</translation>
+        </message>
+        <message>
+            <source>The conflicting binding could not be cleared</source>
+            <translation>The conflicting binding could not be cleared</translation>
+        </message>
+        <message>
             <source>This key cannot be registered as a global shortcut, try another key</source>
             <translation>This key cannot be registered as a global shortcut, try another key</translation>
         </message>
@@ -626,6 +634,10 @@ so every moment on screen can be expressed clearly and shared easily</translatio
         <message>
             <source>This key is already assigned to another shortcut, try another key</source>
             <translation>This key is already assigned to another shortcut, try another key</translation>
+        </message>
+        <message>
+            <source>Unregister</source>
+            <translation>Unregister</translation>
         </message>
         <message>
             <source>Unsupported key</source>
@@ -767,9 +779,6 @@ so every moment on screen can be expressed clearly and shared easily</translatio
             <source>No translation services are available</source>
             <translation>No translation services are available</translation>
         </message>
-        
-        
-        
         <message>
             <source>Table recognition failed</source>
             <translation>Table recognition failed</translation>
@@ -838,7 +847,6 @@ so every moment on screen can be expressed clearly and shared easily</translatio
             <source>The translation response is too large</source>
             <translation>The translation response is too large</translation>
         </message>
-        
         <message>
             <source>This service does not support the selected language combination</source>
             <translation>This service does not support the selected language combination</translation>
@@ -863,10 +871,6 @@ so every moment on screen can be expressed clearly and shared easily</translatio
             <source>Translation stream ended unexpectedly</source>
             <translation>Translation stream ended unexpectedly</translation>
         </message>
-        
-        
-        
-        
         <message>
             <source>Your daily free allowance is exhausted. Try again after it resets</source>
             <translation>Your daily free allowance is exhausted. Try again after it resets</translation>
@@ -925,10 +929,6 @@ so every moment on screen can be expressed clearly and shared easily</translatio
             <translation>An update is ready. Open About to restart and update Snow Shot</translation>
         </message>
         <message>
-            <source>Could not open the selected file: %1</source>
-            <translation>Could not open the selected file: %1</translation>
-        </message>
-        <message>
             <source>Could not pin selected files to screen</source>
             <translation>Could not pin selected files to screen</translation>
         </message>
@@ -955,6 +955,17 @@ so every moment on screen can be expressed clearly and shared easily</translatio
         <message>
             <source>Your settings could not be saved. Please retry before updating</source>
             <translation>Your settings could not be saved. Please retry before updating</translation>
+        </message>
+    </context>
+    <context>
+        <name>snow_shot::presentation::RadialMenuPopup</name>
+        <message>
+            <source>Cancel</source>
+            <translation>Cancel</translation>
+        </message>
+        <message>
+            <source>Wheel menu</source>
+            <translation>Wheel menu</translation>
         </message>
     </context>
     <context>

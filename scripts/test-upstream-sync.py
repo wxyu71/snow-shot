@@ -48,6 +48,16 @@ class ClassifierTests(unittest.TestCase):
             self.assertIn(path, self.policy["deleted_files"])
             self.assertEqual(self.decision([path])["mode"], "review")
 
+    def test_review_marker_has_no_draft_exception(self):
+        policy = self.policy
+        marker = ".github/upstream-review-pending.md"
+        self.assertIn(marker, policy["deleted_files"])
+        workflow = (ROOT / ".github/workflows/community-windows-x64.yml").read_text(encoding="utf-8")
+        self.assertNotIn("--review-only", workflow)
+        self.assertNotIn("UPSTREAM_DRAFT_REVIEW", workflow)
+        self.assertIn('[[ ! -e .github/upstream-review-pending.md ]]', workflow)
+        self.assertFalse(hasattr(sync, "is_dedicated_draft_review"))
+
     def test_publish_rejects_main_and_report_branches(self):
         with patch.object(sync, "run") as runner:
             for branch in ("main", "automation/upstream-review", "other-feature"):
@@ -85,8 +95,26 @@ class ClassifierTests(unittest.TestCase):
             sync.parse_metadata("GitHub text without bot section")
 
 
-    def test_community_updater_has_no_trusted_remote_signer(self):
-        sync.assert_community_update_signers_disabled()
+    def test_community_updater_trusts_its_pinned_release_signer(self):
+        sync.assert_community_update_signer_trust()
+        document = json.loads(sync.COMMUNITY_UPDATE_KEYS.read_text(encoding="utf-8"))
+        self.assertEqual([key["id"] for key in document["keys"]], ["community-release-v1"])
+
+    def test_community_updater_rejects_foreign_and_additional_signers(self):
+        document = json.loads(sync.COMMUNITY_UPDATE_KEYS.read_text(encoding="utf-8"))
+        pinned = document["keys"][0]
+        cases = [
+            [{**pinned, "id": "upstream-release"}],
+            [pinned, {**pinned, "id": "community-release-v2"}],
+        ]
+        for keys in cases:
+            with self.subTest(key_count=len(keys), key_ids=[key["id"] for key in keys]):
+                with tempfile.TemporaryDirectory() as temp:
+                    path = pathlib.Path(temp) / "update-trusted-keys.json"
+                    path.write_text(json.dumps({"keys": keys}), encoding="utf-8")
+                    with patch.object(sync, "COMMUNITY_UPDATE_KEYS", path):
+                        with self.assertRaisesRegex(SystemExit, "signer"):
+                            sync.assert_community_update_signer_trust()
 
     def test_external_source_dependency_parser_rejects_mutable_refs(self):
         pinned = {
@@ -173,6 +201,33 @@ class GitIntegrationTests(unittest.TestCase):
         self.sh("git", "add", "-A")
         self.sh("git", "commit", "-m", message)
         return self.sh("git", "rev-parse", "HEAD")
+
+    def test_latest_script_diff_does_not_reclassify_inherited_merge_warnings(self):
+        args = ("git", "diff-tree", "-c", "-r", "--no-commit-id", "--name-only",
+                "--no-renames", "--diff-filter=ACMR")
+        self.sh("git", "switch", "upstream")
+        upstream = self.commit("scripts/inherited.ps1", "Write-Host 'old'\n", "upstream script")
+        self.assertEqual(self.sh(*args, upstream, "--", "scripts"), "scripts/inherited.ps1")
+        self.sh("git", "switch", "main")
+        self.commit("local.txt", "Community\n", "local change")
+        self.sh("git", "merge", "--no-ff", "--no-edit", upstream)
+        self.assertEqual(self.sh(*args, "HEAD", "--", "scripts"), "")
+        self.assertEqual(self.sh("git", "diff", "--name-only", "HEAD^", "HEAD", "--", "scripts"),
+                         "scripts/inherited.ps1")
+
+    def test_latest_script_diff_includes_new_merge_resolution(self):
+        args = ("git", "diff-tree", "-c", "-r", "--no-commit-id", "--name-only",
+                "--no-renames", "--diff-filter=ACMR")
+        self.commit("scripts/conflict.ps1", "base\n", "common script")
+        self.sh("git", "branch", "-f", "upstream")
+        self.sh("git", "switch", "upstream")
+        upstream = self.commit("scripts/conflict.ps1", "upstream\n", "upstream edit")
+        self.sh("git", "switch", "main")
+        self.commit("scripts/conflict.ps1", "community\n", "community edit")
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.sh("git", "merge", "--no-ff", "--no-edit", upstream)
+        self.commit("scripts/conflict.ps1", "resolved\n", "resolve script conflict")
+        self.assertEqual(self.sh(*args, "HEAD", "--", "scripts"), "scripts/conflict.ps1")
 
     def test_clean_merge_preserves_main_and_upstream_parents(self):
         self.sh("git", "switch", "upstream")

@@ -1,6 +1,8 @@
 #ifndef SNOW_SHOT_PRESENTATION_SCREENSHOTOCRCONTROLLER_H
 #define SNOW_SHOT_PRESENTATION_SCREENSHOTOCRCONTROLLER_H
 
+#include "snow_shot/presentation/screenshotrecognitioncopy.h"
+#include "snow_shot/presentation/screenshotclipboardservice.h"
 #include "snow_shot/presentation/screenshotinteractionstate.h"
 #include "snow_shot/presentation/screenshotselectiongeometry.h"
 #include "snow_shot/presentation/screenshotmessageservice.h"
@@ -33,6 +35,10 @@ class ScreenshotSelectionModel;
 class SnowCanvasWidget;
 class QWidget;
 class QUrl;
+class QScreen;
+namespace snow_shot::network {
+class BaiduPaddleOcrClient;
+}
 class QTextDocument;
 struct ScreenshotCaptureState;
 struct ScreenshotTableCommandState;
@@ -63,6 +69,10 @@ struct ScreenshotOcrControllerContext {
     snow_shot::presentation::WindowShortcutManager* shortcutManager = nullptr;
     // Empty keeps text backgrounds enabled for interactive recognition.
     std::function<bool()> shouldRenderTextBackground{};
+    std::function<bool()> requestCancelViaShortcut{};
+    // Accept the prepared payload and finish the capture before publishing it.
+    std::function<bool(std::unique_ptr<QMimeData>, ScreenshotClipboardService::PublicationId, bool)>
+        commitCaptureCopy{};
 };
 
 class ScreenshotOcrController final : public QObject {
@@ -84,6 +94,12 @@ class ScreenshotOcrController final : public QObject {
     void activateLatex();
     void setRecognitionModel(const QString& selection);
     void activateImageConversion(SnowShotImageConversionFormat format);
+    // Explicit interactive Online OCR transfers the selected image out of the capture session.
+    // Returns false only when the caller should use the ordinary conversion workflow.
+    [[nodiscard]] bool startBackgroundOnlineOcr();
+    [[nodiscard]] bool startBackgroundOnlineOcrImage(QImage source, quint64 publication,
+                                                     bool closeCapture);
+    [[nodiscard]] bool backgroundOnlineOcrBusy() const;
     // Retires the recognition input surface while retaining completed results in the cache.
     void deactivate();
     // Keeps the window alive as the mouse event receiver until the resize gesture finishes.
@@ -97,9 +113,10 @@ class ScreenshotOcrController final : public QObject {
     [[nodiscard]] bool tableModeActive() const;
     [[nodiscard]] bool qrModeActive() const;
     [[nodiscard]] bool latexModeActive() const;
-    [[nodiscard]] bool copyRecognitionToClipboard(bool endCapture = true,
-                                                  bool copyFullTextResult = false,
-                                                  std::function<void(QImage)> copyImage = {});
+    [[nodiscard]] bool copyRecognitionToClipboard(ScreenshotRecognitionCopy intent);
+    [[nodiscard]] bool
+    copyRecognitionAndEndCapture(ScreenshotRecognitionCopy intent, bool userInitiated = true,
+                                 ScreenshotClipboardService::PublicationId publication = 0);
     void scheduleCopyRecognitionAndEndCapture();
     void mergeTableSelection();
     void splitTableSelection();
@@ -155,6 +172,7 @@ class ScreenshotOcrController final : public QObject {
         bool selectionBorderVisible = true;
     };
     void activateMode(Mode mode, bool textTranslation = false, bool copyAndEndCapture = false);
+    void finishExplicitCopy(quint64 publication);
     void handleQrLinkActivated(const QUrl& url);
     void updateOverlays() const;
     void
@@ -164,6 +182,9 @@ class ScreenshotOcrController final : public QObject {
     void deactivateImpl(bool preserveRecognitionWindow);
     void restorePreviousToolAfterFailure();
     void showStatus(const QString& message, bool error) const;
+    enum class BackgroundMessageKind { Info, Success, Warning, Error };
+    void showBackgroundOcrMessage(const QString& message, BackgroundMessageKind kind,
+                                  QScreen* screen);
     [[nodiscard]] bool ensureRecognitionWindow();
     void updateRecognitionWindowGeometry();
     void destroyRecognitionWindow();
@@ -176,6 +197,9 @@ class ScreenshotOcrController final : public QObject {
     std::unique_ptr<ScreenshotMessageService> m_messages;
     std::unique_ptr<ScreenshotRecognitionSessionController> m_session;
     QPointer<ScreenshotRecognitionWindow> m_recognitionWindow;
+    // Deliberately not owned by m_session: cancelCapture() must not cancel Online OCR.
+    QPointer<snow_shot::network::BaiduPaddleOcrClient> m_backgroundOcr;
+    QPointer<QWidget> m_backgroundMessageHost;
     QString m_surfaceKey;
     QString m_importedTargetKey;
     std::shared_ptr<QTextDocument> m_importedFormattedDocument;
@@ -186,7 +210,7 @@ class ScreenshotOcrController final : public QObject {
     std::shared_ptr<ScreenshotOcrPresentation> m_backgroundPresentation;
     Mode m_mode = Mode::Text;
     bool m_active = false;
-    bool m_copyAndEndCapture = false;
+    quint64 m_explicitCopyPublication = 0;
     quint64 m_activationId = 0;
 };
 

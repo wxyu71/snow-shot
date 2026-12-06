@@ -87,6 +87,10 @@
             <translation>更多操作</translation>
         </message>
         <message>
+            <source>Online OCR</source>
+            <translation>線上辨識</translation>
+        </message>
+        <message>
             <source>Pin this screenshot to the screen</source>
             <translation>將此截圖固定到螢幕</translation>
         </message>
@@ -111,6 +115,10 @@
             <translation>截圖顯示器</translation>
         </message>
         <message>
+            <source>Screenshot history is unavailable</source>
+            <translation>截圖歷史無法使用</translation>
+        </message>
+        <message>
             <source>Screenshot result</source>
             <translation>截圖結果</translation>
         </message>
@@ -125,6 +133,10 @@
         <message>
             <source>This screenshot cannot be pinned</source>
             <translation>此截圖無法固定到螢幕</translation>
+        </message>
+        <message>
+            <source>Unable to read the history screenshot</source>
+            <translation>無法讀取歷史截圖</translation>
         </message>
     </context>
     <context>
@@ -169,10 +181,6 @@
             <translation>無法讀取選取的影像檔案，請重試</translation>
         </message>
         <message>
-            <source>No available output filename was found</source>
-            <translation>找不到可用的輸出檔名</translation>
-        </message>
-        <message>
             <source>The editing content could not be prepared for export</source>
             <translation>無法準備要匯出的編輯內容</translation>
         </message>
@@ -191,10 +199,6 @@
         <message>
             <source>The image is too large or there is not enough memory to load it</source>
             <translation>影像過大，或記憶體不足，無法載入</translation>
-        </message>
-        <message>
-            <source>The save directory is not available</source>
-            <translation>儲存目錄無法使用</translation>
         </message>
     </context>
     <context>
@@ -694,6 +698,10 @@
             <translation>將影像檔案拖曳至此處，或選擇「新增影像」</translation>
         </message>
         <message>
+            <source>Drag to move an image. Hold %1 to snap to other images. Drag a handle to resize around the center.</source>
+            <translation>拖曳影像可移動它。按住 %1 可吸附到其他影像。拖曳控制點可圍繞中心縮放。</translation>
+        </message>
+        <message>
             <source>Drop images to stitch</source>
             <translation>放開滑鼠，將影像加入影像拼接</translation>
         </message>
@@ -708,6 +716,10 @@
         <message>
             <source>Flip vertically</source>
             <translation>垂直翻轉</translation>
+        </message>
+        <message>
+            <source>Free</source>
+            <translation>自由</translation>
         </message>
         <message>
             <source>Gray</source>
@@ -788,6 +800,14 @@
         <message>
             <source>Percentage</source>
             <translation>百分比</translation>
+        </message>
+        <message>
+            <source>Percentage of the first image’s original height after rotation</source>
+            <translation>第一張影像旋轉後原始高度的百分比</translation>
+        </message>
+        <message>
+            <source>Percentage of the greatest original image height after rotation</source>
+            <translation>所有影像旋轉後最大原始高度的百分比</translation>
         </message>
         <message>
             <source>Percentage of the grid cell width</source>
@@ -1954,6 +1974,10 @@ Files:
             <translation>取消</translation>
         </message>
         <message>
+            <source>Cancel crop</source>
+            <translation>取消裁剪</translation>
+        </message>
+        <message>
             <source>Checkerboard</source>
             <translation>棋盤格</translation>
         </message>
@@ -2338,6 +2362,10 @@ Files:
             <translation>無法開始儲存已固定到螢幕的影像</translation>
         </message>
         <message>
+            <source>The pinned window could not be saved to history</source>
+            <translation>無法將固定到螢幕視窗儲存至歷史記錄</translation>
+        </message>
+        <message>
             <source>The window changed while preparing the image. Please try again</source>
             <translation>準備影像時視窗發生變更，請重試</translation>
         </message>
@@ -2486,10 +2514,6 @@ Files:
         <message>
             <source>Save as file</source>
             <translation>儲存為檔案</translation>
-        </message>
-        <message>
-            <source>Text files (*.txt)</source>
-            <translation>文字檔案 (*.txt)</translation>
         </message>
         <message>
             <source>The image could not be loaded</source>

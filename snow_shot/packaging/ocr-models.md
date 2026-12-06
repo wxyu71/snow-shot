@@ -1,7 +1,7 @@
 # OCR runtime and V6 models
 
 Snow Shot uses CPU inference and optional GPU acceleration through the `simd-paddle-ocr-rs` Git submodule.
-Runtime **1.4.0** uses protocol **8**. Initialize submodules before building;
+Runtime **1.5.3** uses protocol **8**. Initialize submodules before building;
 the worker alone uses the library's pinned `nightly-2026-09-08` compiler.
 Other Rust packages keep their existing toolchain. The runtime takes verified
 local model paths, borrows child-owned BGR pixels, and returns owned text,
@@ -26,10 +26,14 @@ manifest, file types and sizes, and completion markers. User-writable cached run
 files are re-hashed before every activation because they contain executable code;
 bundled runtime validation continues to rely on the application package trust boundary.
 
-The default maximum-side detector policy selects limits of 960, 1500, or 2000
-according to the screenshot's longest side. Minimum-side mode uses 736. Accuracy
-First uses a recognition-width floor of 320; Speed First uses 48. Widths align to
-32 pixels. Recognition text and confidence can differ from the previous runtime.
+Text detection uses the pixels supplied to the worker. Each axis is padded on
+the right or bottom to a multiple of 32 with the average color of the four
+source corners. If the padded shape exceeds 8192 pixels on its longest edge or
+16,777,216 pixels in area, the detector first resizes proportionally. Both
+processing modes map detection boxes back to source pixels and crop those
+pixels for recognition. Accuracy First uses a
+recognition-width floor of 320. Speed First uses 48. Widths align to 32 pixels.
+Recognition text and confidence can differ from the previous runtime.
 The recognizer uses the model's Softmax probabilities for confidence. Empty
 lines and confidence below 0.5 are filtered. Residency defaults on in Full and off
 in Mini, but it is a post-use optimization: loading the setting at application
@@ -46,9 +50,9 @@ changing the preference; enabling it never enables residency or hot start.
 Windows builds require Python, CMake, and the C++ compiler for build-time
 shaderc compilation; deployed apps need no Vulkan SDK or shader compiler.
 
-Protocol 7 adds an acceleration preference to `PrepareSession`, plus separate
-configuration and asynchronous readiness messages. Image transfer and recognition
-result layouts are unchanged. Both sides explicitly reject older workers. See
+Protocol 8 uses a reserved resize byte and an acceleration preference in
+`PrepareSession`, plus separate configuration and asynchronous readiness messages.
+The host checks the exact worker version during the handshake. See
 [`PROTOCOL.md`](../../snow-crates/crates/snow-ocr-process/PROTOCOL.md).
 
 Recognition and callback delivery are FIFO across interactive and prefetch work.
@@ -77,7 +81,7 @@ Windows x64 and ARM64 ZIPs contain exactly the versioned worker executable and
 `runtime-manifest.json`. There are no inference DLLs. The trusted descriptors in
 this directory are generated from the actual built bytes, including archive and
 entry hashes. Preparation creates local artifacts; publication is a release step.
-Keep all earlier published archives unchanged. Publish the exact pinned 1.4.0
+Keep all earlier published archives unchanged. Publish the exact pinned 1.5.3
 archives before distributing this application revision.
 
 ```powershell
@@ -118,10 +122,10 @@ Supply verified models as `<model-root>/<cache-id>/<filename>` for real inferenc
 $env:SNOW_TEST_OCR_TEXT_FIXTURE = (Resolve-Path snow_shot/tests/baselines/ocr-model-versions.png).Path
 $test = 'build/windows-msvc-debug/snow_shot/test-bin/Debug/snow-shot-ocr-recognition-service-tests.exe'
 $modelRoot = (Resolve-Path build/ocr-versioned-models).Path
-$worker = (Resolve-Path artifacts/snow-ocr-runtime-1.4.0/snow-ocr-process-1.4.0-windows-x64.exe).Path
+$worker = (Resolve-Path artifacts/snow-ocr-runtime-1.5.3/snow-ocr-process-1.5.3-windows-x64.exe).Path
 & $test "--model-root=$modelRoot" "--worker=$worker"
 & $test "--model-root=$modelRoot" "--worker=$worker" --resident-models
-& $test "--downloaded-runtime=$((Resolve-Path artifacts/snow-ocr-runtime-1.4.0-windows-x64.zip).Path)"
+& $test "--downloaded-runtime=$((Resolve-Path artifacts/snow-ocr-runtime-1.5.3-windows-x64.zip).Path)"
 ```
 
 The downloaded-runtime check copies the prepared archive and models through the
@@ -132,6 +136,27 @@ cancellation, session replacement,
 and hot start. `--validate-model-set <detector> <recognizer> <dictionary>` checks
 initialization independently. Performance measurements require a performance
 preset; do not use Debug or packaging presets for benchmarks.
+
+## Detector sizing validation
+
+Build the validation worker with the Release performance preset. Use the
+worker path from the configured Cargo target directory. The corpus script uses
+Python with Pillow and the Windows Segoe UI and Microsoft YaHei fonts.
+
+~~~powershell
+cmake --build --preset build-windows-msvc-performance --target snow_ocr_process_build
+python scripts/test-snow-shot-ocr-detection-sizing.py --output build/ocr-sizing `
+  --worker build/windows-msvc-performance/cargo/x86_64-pc-windows-msvc/release/snow-ocr-process.exe `
+  --models artifacts/ocr-models-ppocrv6-small-463ea9f
+~~~
+
+The comparison uses authored screenshot fixtures and reference transcriptions.
+It writes the frozen source images and annotations, per-request timings, peak
+host and GPU memory, per-height quality counts, and missed-line details to the
+output directory. Use the same worker and fixture set for both policies.
+Set the OCR text fixture and run `--downloaded-runtime` once with an empty cache
+and again with `SNOW_TEST_OCR_PREVIOUS_RUNTIME` pointing to an extracted 1.5.1
+worker next to its runtime manifest to exercise the upgrade path.
 
 ## On-demand paragraphs
 

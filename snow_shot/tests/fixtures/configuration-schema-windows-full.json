@@ -188,7 +188,26 @@
           "global-canvas",
           "stitch-selected-images",
           "split-selected-images",
-          "edit-selected-images"
+          "edit-selected-images",
+          "global_shortcuts/screenshot_copy",
+          "global_shortcuts/screenshot_full_screen",
+          "global_shortcuts/screenshot_focused_window",
+          "global_shortcuts/screen_record_copy",
+          "global_shortcuts/open_screen_recording_folder",
+          "global_shortcuts/pin_clipboard_content",
+          "global_shortcuts/translate_selected_text",
+          "global_shortcuts/pin_selected_files",
+          "global_shortcuts/restore_last_closed_windows",
+          "global_shortcuts/toggle_global_hotkeys",
+          "global_shortcuts/toggle_disable_on_focused_fullscreen_window",
+          "global_shortcuts/open_pin_to_screen_management",
+          "global_shortcuts/switch_window_group",
+          "global_shortcuts/screenshot_quick_save",
+          "global_shortcuts/hide_show_all_windows",
+          "global_shortcuts/screenshot_ocr_copy",
+          "global_shortcuts/toggle_global_mouse",
+          "global_shortcuts/compress_selected_images",
+          "global_shortcuts/screenshot_pin_window_to_screen"
         ],
         "positions": [
           [
@@ -213,6 +232,33 @@
       },
       "integerRange": null,
       "key": "floating_toolbar/layout",
+      "maximumListItems": -1,
+      "valueKind": "Structured"
+    },
+    {
+      "allowedStringValues": [],
+      "defaultJsonType": 4,
+      "defaultStringIsNull": false,
+      "defaultValue": [
+        "global_shortcuts/screenshot",
+        "global_shortcuts/screenshot_delay",
+        "global_shortcuts/screenshot_fixed",
+        "global_shortcuts/screenshot_ocr",
+        "global_shortcuts/screenshot_copy",
+        "global_shortcuts/pin_clipboard_content",
+        "global_shortcuts/restore_last_closed_windows",
+        "global_shortcuts/screen_record",
+        "tray.show-main-window",
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "integerRange": null,
+      "key": "radial_menu/layout",
       "maximumListItems": -1,
       "valueKind": "Structured"
     },
@@ -250,10 +296,10 @@
       "allowedStringValues": [],
       "defaultJsonType": 2,
       "defaultStringIsNull": false,
-      "defaultValue": 9,
+      "defaultValue": 13,
       "integerRange": [
-        9,
-        9,
+        13,
+        13,
         1
       ],
       "key": "storage/schema_version",
@@ -546,14 +592,23 @@
       "valueKind": "String"
     },
     {
-      "allowedStringValues": [],
-      "defaultJsonType": 1,
+      "allowedStringValues": [
+        "pin_to_screen",
+        "pin_to_screen_and_annotate",
+        "stitch_images",
+        "split_images",
+        "edit_images",
+        "compress_images"
+      ],
+      "defaultJsonType": 4,
       "defaultStringIsNull": false,
-      "defaultValue": true,
+      "defaultValue": [
+        "pin_to_screen"
+      ],
       "integerRange": null,
-      "key": "system/annotation_mode_when_opening_for_editing",
+      "key": "system/context_menu_options",
       "maximumListItems": -1,
-      "valueKind": "Boolean"
+      "valueKind": "StringList"
     },
     {
       "allowedStringValues": [],
@@ -655,19 +710,6 @@
       "defaultValue": "small",
       "integerRange": null,
       "key": "text_recognition/model_type",
-      "maximumListItems": -1,
-      "valueKind": "String"
-    },
-    {
-      "allowedStringValues": [
-        "max",
-        "min"
-      ],
-      "defaultJsonType": 3,
-      "defaultStringIsNull": false,
-      "defaultValue": "max",
-      "integerRange": null,
-      "key": "text_recognition/detector_resize_policy",
       "maximumListItems": -1,
       "valueKind": "String"
     },
@@ -864,7 +906,7 @@
       "allowedStringValues": [],
       "defaultJsonType": 1,
       "defaultStringIsNull": false,
-      "defaultValue": false,
+      "defaultValue": true,
       "integerRange": null,
       "key": "screenshot_translation/copy_translation_results_as_image",
       "maximumListItems": -1,
@@ -1129,6 +1171,16 @@
       "defaultStringIsNull": false,
       "defaultValue": [],
       "integerRange": null,
+      "key": "global_shortcuts/screenshot_pin_window_to_screen",
+      "maximumListItems": 2,
+      "valueKind": "ShortcutList"
+    },
+    {
+      "allowedStringValues": [],
+      "defaultJsonType": 4,
+      "defaultStringIsNull": false,
+      "defaultValue": [],
+      "integerRange": null,
       "key": "global_shortcuts/screenshot_full_screen",
       "maximumListItems": 2,
       "valueKind": "ShortcutList"
@@ -1200,6 +1252,16 @@
       "defaultValue": [],
       "integerRange": null,
       "key": "global_shortcuts/switch_window_group",
+      "maximumListItems": 2,
+      "valueKind": "ShortcutList"
+    },
+    {
+      "allowedStringValues": [],
+      "defaultJsonType": 4,
+      "defaultStringIsNull": false,
+      "defaultValue": [],
+      "integerRange": null,
+      "key": "global_shortcuts/radial_menu",
       "maximumListItems": 2,
       "valueKind": "ShortcutList"
     },
@@ -1403,6 +1465,16 @@
       "allowedStringValues": [],
       "defaultJsonType": 5,
       "defaultStringIsNull": false,
+      "defaultValue": {},
+      "integerRange": null,
+      "key": "global_mouse/screenshot",
+      "maximumListItems": -1,
+      "valueKind": "Structured"
+    },
+    {
+      "allowedStringValues": [],
+      "defaultJsonType": 5,
+      "defaultStringIsNull": false,
       "defaultValue": {
         "activation_key": "windows",
         "mouse_button": "left_drag"
@@ -1485,6 +1557,16 @@
       "defaultValue": {},
       "integerRange": null,
       "key": "global_mouse/screen_recording",
+      "maximumListItems": -1,
+      "valueKind": "Structured"
+    },
+    {
+      "allowedStringValues": [],
+      "defaultJsonType": 5,
+      "defaultStringIsNull": false,
+      "defaultValue": {},
+      "integerRange": null,
+      "key": "global_mouse/radial_menu",
       "maximumListItems": -1,
       "valueKind": "Structured"
     },
@@ -2388,6 +2470,56 @@
       "defaultStringIsNull": false,
       "defaultValue": {},
       "integerRange": null,
+      "key": "drawing/serial_number_text_style",
+      "maximumListItems": -1,
+      "valueKind": "Structured"
+    },
+    {
+      "allowedStringValues": [],
+      "defaultJsonType": 5,
+      "defaultStringIsNull": false,
+      "defaultValue": {},
+      "integerRange": null,
+      "key": "drawing/speech_bubble_text_style",
+      "maximumListItems": -1,
+      "valueKind": "Structured"
+    },
+    {
+      "allowedStringValues": [],
+      "defaultJsonType": 5,
+      "defaultStringIsNull": false,
+      "defaultValue": {},
+      "integerRange": null,
+      "key": "drawing/shape_text_style",
+      "maximumListItems": -1,
+      "valueKind": "Structured"
+    },
+    {
+      "allowedStringValues": [],
+      "defaultJsonType": 5,
+      "defaultStringIsNull": false,
+      "defaultValue": {},
+      "integerRange": null,
+      "key": "drawing/arrow_text_style",
+      "maximumListItems": -1,
+      "valueKind": "Structured"
+    },
+    {
+      "allowedStringValues": [],
+      "defaultJsonType": 5,
+      "defaultStringIsNull": false,
+      "defaultValue": {},
+      "integerRange": null,
+      "key": "drawing/serial_number_arrow_style",
+      "maximumListItems": -1,
+      "valueKind": "Structured"
+    },
+    {
+      "allowedStringValues": [],
+      "defaultJsonType": 5,
+      "defaultStringIsNull": false,
+      "defaultValue": {},
+      "integerRange": null,
       "key": "drawing/serial_number_style",
       "maximumListItems": -1,
       "valueKind": "Structured"
@@ -3070,6 +3202,16 @@
       "allowedStringValues": [],
       "defaultJsonType": 4,
       "defaultStringIsNull": false,
+      "defaultValue": [],
+      "integerRange": null,
+      "key": "screenshot_shortcuts/text_recognition_copy",
+      "maximumListItems": 2,
+      "valueKind": "ShortcutList"
+    },
+    {
+      "allowedStringValues": [],
+      "defaultJsonType": 4,
+      "defaultStringIsNull": false,
       "defaultValue": [
         {
           "portable": "Ctrl+T"
@@ -3229,7 +3371,57 @@
       "defaultStringIsNull": false,
       "defaultValue": [],
       "integerRange": null,
-      "key": "context_menu_shortcuts/edit_with_snow_shot",
+      "key": "context_menu_shortcuts/pin_to_screen",
+      "maximumListItems": 1,
+      "valueKind": "ShortcutList"
+    },
+    {
+      "allowedStringValues": [],
+      "defaultJsonType": 4,
+      "defaultStringIsNull": false,
+      "defaultValue": [],
+      "integerRange": null,
+      "key": "context_menu_shortcuts/pin_to_screen_and_annotate",
+      "maximumListItems": 1,
+      "valueKind": "ShortcutList"
+    },
+    {
+      "allowedStringValues": [],
+      "defaultJsonType": 4,
+      "defaultStringIsNull": false,
+      "defaultValue": [],
+      "integerRange": null,
+      "key": "context_menu_shortcuts/stitch_images",
+      "maximumListItems": 1,
+      "valueKind": "ShortcutList"
+    },
+    {
+      "allowedStringValues": [],
+      "defaultJsonType": 4,
+      "defaultStringIsNull": false,
+      "defaultValue": [],
+      "integerRange": null,
+      "key": "context_menu_shortcuts/split_images",
+      "maximumListItems": 1,
+      "valueKind": "ShortcutList"
+    },
+    {
+      "allowedStringValues": [],
+      "defaultJsonType": 4,
+      "defaultStringIsNull": false,
+      "defaultValue": [],
+      "integerRange": null,
+      "key": "context_menu_shortcuts/edit_images",
+      "maximumListItems": 1,
+      "valueKind": "ShortcutList"
+    },
+    {
+      "allowedStringValues": [],
+      "defaultJsonType": 4,
+      "defaultStringIsNull": false,
+      "defaultValue": [],
+      "integerRange": null,
+      "key": "context_menu_shortcuts/compress_images",
       "maximumListItems": 1,
       "valueKind": "ShortcutList"
     },
@@ -3363,6 +3555,76 @@
       "allowedStringValues": [],
       "defaultJsonType": 4,
       "defaultStringIsNull": false,
+      "defaultValue": [],
+      "integerRange": null,
+      "key": "pin_to_screen_shortcuts/split_image",
+      "maximumListItems": 2,
+      "valueKind": "ShortcutList"
+    },
+    {
+      "allowedStringValues": [],
+      "defaultJsonType": 4,
+      "defaultStringIsNull": false,
+      "defaultValue": [],
+      "integerRange": null,
+      "key": "pin_to_screen_shortcuts/image_editing",
+      "maximumListItems": 2,
+      "valueKind": "ShortcutList"
+    },
+    {
+      "allowedStringValues": [],
+      "defaultJsonType": 4,
+      "defaultStringIsNull": false,
+      "defaultValue": [],
+      "integerRange": null,
+      "key": "pin_to_screen_shortcuts/image_compression",
+      "maximumListItems": 2,
+      "valueKind": "ShortcutList"
+    },
+    {
+      "allowedStringValues": [],
+      "defaultJsonType": 4,
+      "defaultStringIsNull": false,
+      "defaultValue": [],
+      "integerRange": null,
+      "key": "pin_to_screen_shortcuts/show_all_windows",
+      "maximumListItems": 2,
+      "valueKind": "ShortcutList"
+    },
+    {
+      "allowedStringValues": [],
+      "defaultJsonType": 4,
+      "defaultStringIsNull": false,
+      "defaultValue": [],
+      "integerRange": null,
+      "key": "pin_to_screen_shortcuts/hide_other_windows",
+      "maximumListItems": 2,
+      "valueKind": "ShortcutList"
+    },
+    {
+      "allowedStringValues": [],
+      "defaultJsonType": 4,
+      "defaultStringIsNull": false,
+      "defaultValue": [],
+      "integerRange": null,
+      "key": "pin_to_screen_shortcuts/close_other_windows",
+      "maximumListItems": 2,
+      "valueKind": "ShortcutList"
+    },
+    {
+      "allowedStringValues": [],
+      "defaultJsonType": 4,
+      "defaultStringIsNull": false,
+      "defaultValue": [],
+      "integerRange": null,
+      "key": "pin_to_screen_shortcuts/close_all_windows",
+      "maximumListItems": 2,
+      "valueKind": "ShortcutList"
+    },
+    {
+      "allowedStringValues": [],
+      "defaultJsonType": 4,
+      "defaultStringIsNull": false,
       "defaultValue": [
         {
           "portable": "Ctrl+Alt+A"
@@ -3426,20 +3688,6 @@
       ],
       "integerRange": null,
       "key": "pin_to_screen_shortcuts/save_as_file",
-      "maximumListItems": 2,
-      "valueKind": "ShortcutList"
-    },
-    {
-      "allowedStringValues": [],
-      "defaultJsonType": 4,
-      "defaultStringIsNull": false,
-      "defaultValue": [
-        {
-          "portable": "Ctrl+D"
-        }
-      ],
-      "integerRange": null,
-      "key": "pin_to_screen_shortcuts/show_text_recognition_results",
       "maximumListItems": 2,
       "valueKind": "ShortcutList"
     },
@@ -4353,6 +4601,16 @@
       "allowedStringValues": [],
       "defaultJsonType": 3,
       "defaultStringIsNull": false,
+      "defaultValue": "#4096FF00",
+      "integerRange": null,
+      "key": "screenshot_ui/selection_grid_guide_line_color",
+      "maximumListItems": -1,
+      "valueKind": "String"
+    },
+    {
+      "allowedStringValues": [],
+      "defaultJsonType": 3,
+      "defaultStringIsNull": false,
       "defaultValue": "#FF0000FF",
       "integerRange": null,
       "key": "screenshot_ui/monitor_center_guide_line_color",
@@ -4858,6 +5116,7 @@
         "quick.screen-record",
         "quick.screen-record-copy",
         "quick.open-screen-recording-folder",
+        "quick.radial-menu",
         "quick.global-canvas",
         "quick.stitch-selected-images",
         "quick.split-selected-images",
@@ -5355,6 +5614,7 @@
       "allowedStringValues": [
         "vertical",
         "horizontal",
+        "free",
         "custom"
       ],
       "defaultJsonType": 3,
@@ -5917,6 +6177,29 @@
     },
     {
       "allowedStringValues": [
+        "auto_save.normal",
+        "auto_save.scrolling",
+        "auto_save.focused_window",
+        "auto_save.current_monitor",
+        "pin_to_screen.normal",
+        "pin_to_screen.scrolling",
+        "pin_to_screen.focused_window",
+        "pin_to_screen.current_monitor",
+        "upload_to_cloud.normal",
+        "upload_to_cloud.scrolling",
+        "upload_to_cloud.focused_window",
+        "upload_to_cloud.current_monitor"
+      ],
+      "defaultJsonType": 4,
+      "defaultStringIsNull": false,
+      "defaultValue": [],
+      "integerRange": null,
+      "key": "export_tasks/screenshot_copy_scoped",
+      "maximumListItems": -1,
+      "valueKind": "StringList"
+    },
+    {
+      "allowedStringValues": [
         "copy_file",
         "pin_to_screen",
         "upload_to_cloud"
@@ -5926,6 +6209,23 @@
       "defaultValue": [],
       "integerRange": null,
       "key": "export_tasks/screenshot_save",
+      "maximumListItems": -1,
+      "valueKind": "StringList"
+    },
+    {
+      "allowedStringValues": [
+        "copy_file.normal",
+        "copy_file.scrolling",
+        "pin_to_screen.normal",
+        "pin_to_screen.scrolling",
+        "upload_to_cloud.normal",
+        "upload_to_cloud.scrolling"
+      ],
+      "defaultJsonType": 4,
+      "defaultStringIsNull": false,
+      "defaultValue": [],
+      "integerRange": null,
+      "key": "export_tasks/screenshot_save_scoped",
       "maximumListItems": -1,
       "valueKind": "StringList"
     },
@@ -5945,6 +6245,23 @@
     },
     {
       "allowedStringValues": [
+        "copy_to_clipboard.normal",
+        "copy_to_clipboard.scrolling",
+        "auto_save.normal",
+        "auto_save.scrolling",
+        "upload_to_cloud.normal",
+        "upload_to_cloud.scrolling"
+      ],
+      "defaultJsonType": 4,
+      "defaultStringIsNull": false,
+      "defaultValue": [],
+      "integerRange": null,
+      "key": "export_tasks/screenshot_pin_scoped",
+      "maximumListItems": -1,
+      "valueKind": "StringList"
+    },
+    {
+      "allowedStringValues": [
         "copy_to_clipboard",
         "pin_to_screen",
         "upload_to_cloud"
@@ -5954,6 +6271,23 @@
       "defaultValue": [],
       "integerRange": null,
       "key": "export_tasks/screenshot_print",
+      "maximumListItems": -1,
+      "valueKind": "StringList"
+    },
+    {
+      "allowedStringValues": [
+        "copy_to_clipboard.normal",
+        "copy_to_clipboard.scrolling",
+        "pin_to_screen.normal",
+        "pin_to_screen.scrolling",
+        "upload_to_cloud.normal",
+        "upload_to_cloud.scrolling"
+      ],
+      "defaultJsonType": 4,
+      "defaultStringIsNull": false,
+      "defaultValue": [],
+      "integerRange": null,
+      "key": "export_tasks/screenshot_print_scoped",
       "maximumListItems": -1,
       "valueKind": "StringList"
     },
@@ -5974,6 +6308,25 @@
     },
     {
       "allowedStringValues": [
+        "copy_to_clipboard.normal",
+        "copy_to_clipboard.scrolling",
+        "auto_save.normal",
+        "auto_save.scrolling",
+        "pin_to_screen.normal",
+        "pin_to_screen.scrolling",
+        "upload_to_cloud.normal",
+        "upload_to_cloud.scrolling"
+      ],
+      "defaultJsonType": 4,
+      "defaultStringIsNull": false,
+      "defaultValue": [],
+      "integerRange": null,
+      "key": "export_tasks/screenshot_airdrop_scoped",
+      "maximumListItems": -1,
+      "valueKind": "StringList"
+    },
+    {
+      "allowedStringValues": [
         "auto_save",
         "pin_to_screen"
       ],
@@ -5982,6 +6335,21 @@
       "defaultValue": [],
       "integerRange": null,
       "key": "export_tasks/screenshot_upload",
+      "maximumListItems": -1,
+      "valueKind": "StringList"
+    },
+    {
+      "allowedStringValues": [
+        "auto_save.normal",
+        "auto_save.scrolling",
+        "pin_to_screen.normal",
+        "pin_to_screen.scrolling"
+      ],
+      "defaultJsonType": 4,
+      "defaultStringIsNull": false,
+      "defaultValue": [],
+      "integerRange": null,
+      "key": "export_tasks/screenshot_upload_scoped",
       "maximumListItems": -1,
       "valueKind": "StringList"
     },
@@ -6049,6 +6417,415 @@
       "key": "export_tasks/pinned_upload",
       "maximumListItems": -1,
       "valueKind": "StringList"
+    },
+    {
+      "allowedStringValues": [],
+      "defaultJsonType": 5,
+      "defaultStringIsNull": false,
+      "defaultValue": {
+        "modifiers": [],
+        "operation": "left_double_click"
+      },
+      "integerRange": null,
+      "key": "screenshot_mouse/copy",
+      "maximumListItems": -1,
+      "valueKind": "Structured"
+    },
+    {
+      "allowedStringValues": [],
+      "defaultJsonType": 5,
+      "defaultStringIsNull": false,
+      "defaultValue": {},
+      "integerRange": null,
+      "key": "screenshot_mouse/save",
+      "maximumListItems": -1,
+      "valueKind": "Structured"
+    },
+    {
+      "allowedStringValues": [],
+      "defaultJsonType": 5,
+      "defaultStringIsNull": false,
+      "defaultValue": {},
+      "integerRange": null,
+      "key": "screenshot_mouse/quick_save",
+      "maximumListItems": -1,
+      "valueKind": "Structured"
+    },
+    {
+      "allowedStringValues": [],
+      "defaultJsonType": 5,
+      "defaultStringIsNull": false,
+      "defaultValue": {
+        "modifiers": [],
+        "operation": "middle_click"
+      },
+      "integerRange": null,
+      "key": "screenshot_mouse/pin",
+      "maximumListItems": -1,
+      "valueKind": "Structured"
+    },
+    {
+      "allowedStringValues": [],
+      "defaultJsonType": 5,
+      "defaultStringIsNull": false,
+      "defaultValue": {},
+      "integerRange": null,
+      "key": "screenshot_mouse/ocr",
+      "maximumListItems": -1,
+      "valueKind": "Structured"
+    },
+    {
+      "allowedStringValues": [],
+      "defaultJsonType": 5,
+      "defaultStringIsNull": false,
+      "defaultValue": {},
+      "integerRange": null,
+      "key": "screenshot_mouse/ocr_copy",
+      "maximumListItems": -1,
+      "valueKind": "Structured"
+    },
+    {
+      "allowedStringValues": [],
+      "defaultJsonType": 5,
+      "defaultStringIsNull": false,
+      "defaultValue": {},
+      "integerRange": null,
+      "key": "screenshot_mouse/cancel",
+      "maximumListItems": -1,
+      "valueKind": "Structured"
+    },
+    {
+      "allowedStringValues": [],
+      "defaultJsonType": 5,
+      "defaultStringIsNull": false,
+      "defaultValue": {
+        "modifiers": [],
+        "operation": "wheel"
+      },
+      "integerRange": null,
+      "key": "pin_to_screen_mouse/zoom",
+      "maximumListItems": -1,
+      "valueKind": "Structured"
+    },
+    {
+      "allowedStringValues": [],
+      "defaultJsonType": 5,
+      "defaultStringIsNull": false,
+      "defaultValue": {
+        "modifiers": [
+          "alt"
+        ],
+        "operation": "wheel"
+      },
+      "integerRange": null,
+      "key": "pin_to_screen_mouse/fine_zoom",
+      "maximumListItems": -1,
+      "valueKind": "Structured"
+    },
+    {
+      "allowedStringValues": [],
+      "defaultJsonType": 5,
+      "defaultStringIsNull": false,
+      "defaultValue": {
+        "modifiers": [
+          "ctrl"
+        ],
+        "operation": "wheel"
+      },
+      "integerRange": null,
+      "key": "pin_to_screen_mouse/opacity",
+      "maximumListItems": -1,
+      "valueKind": "Structured"
+    },
+    {
+      "allowedStringValues": [],
+      "defaultJsonType": 5,
+      "defaultStringIsNull": false,
+      "defaultValue": {},
+      "integerRange": null,
+      "key": "pin_to_screen_mouse/fine_opacity",
+      "maximumListItems": -1,
+      "valueKind": "Structured"
+    },
+    {
+      "allowedStringValues": [],
+      "defaultJsonType": 5,
+      "defaultStringIsNull": false,
+      "defaultValue": {},
+      "integerRange": null,
+      "key": "pin_to_screen_mouse/copy",
+      "maximumListItems": -1,
+      "valueKind": "Structured"
+    },
+    {
+      "allowedStringValues": [],
+      "defaultJsonType": 5,
+      "defaultStringIsNull": false,
+      "defaultValue": {},
+      "integerRange": null,
+      "key": "pin_to_screen_mouse/copy_and_close",
+      "maximumListItems": -1,
+      "valueKind": "Structured"
+    },
+    {
+      "allowedStringValues": [],
+      "defaultJsonType": 5,
+      "defaultStringIsNull": false,
+      "defaultValue": {
+        "modifiers": [
+          "shift"
+        ],
+        "operation": "right_click"
+      },
+      "integerRange": null,
+      "key": "pin_to_screen_mouse/copy_text",
+      "maximumListItems": -1,
+      "valueKind": "Structured"
+    },
+    {
+      "allowedStringValues": [],
+      "defaultJsonType": 5,
+      "defaultStringIsNull": false,
+      "defaultValue": {},
+      "integerRange": null,
+      "key": "pin_to_screen_mouse/save",
+      "maximumListItems": -1,
+      "valueKind": "Structured"
+    },
+    {
+      "allowedStringValues": [],
+      "defaultJsonType": 5,
+      "defaultStringIsNull": false,
+      "defaultValue": {
+        "modifiers": [],
+        "operation": "middle_click"
+      },
+      "integerRange": null,
+      "key": "pin_to_screen_mouse/reset_zoom",
+      "maximumListItems": -1,
+      "valueKind": "Structured"
+    },
+    {
+      "allowedStringValues": [],
+      "defaultJsonType": 5,
+      "defaultStringIsNull": false,
+      "defaultValue": {
+        "modifiers": [],
+        "operation": "left_double_click"
+      },
+      "integerRange": null,
+      "key": "pin_to_screen_mouse/thumbnail_mode",
+      "maximumListItems": -1,
+      "valueKind": "Structured"
+    },
+    {
+      "allowedStringValues": [],
+      "defaultJsonType": 5,
+      "defaultStringIsNull": false,
+      "defaultValue": {},
+      "integerRange": null,
+      "key": "pin_to_screen_mouse/hide_to_top",
+      "maximumListItems": -1,
+      "valueKind": "Structured"
+    },
+    {
+      "allowedStringValues": [],
+      "defaultJsonType": 5,
+      "defaultStringIsNull": false,
+      "defaultValue": {},
+      "integerRange": null,
+      "key": "pin_to_screen_mouse/show_text_recognition_results",
+      "maximumListItems": -1,
+      "valueKind": "Structured"
+    },
+    {
+      "allowedStringValues": [],
+      "defaultJsonType": 5,
+      "defaultStringIsNull": false,
+      "defaultValue": {},
+      "integerRange": null,
+      "key": "pin_to_screen_mouse/close",
+      "maximumListItems": -1,
+      "valueKind": "Structured"
+    },
+    {
+      "allowedStringValues": [],
+      "defaultJsonType": 5,
+      "defaultStringIsNull": false,
+      "defaultValue": {},
+      "integerRange": null,
+      "key": "pin_to_screen_mouse/destroy",
+      "maximumListItems": -1,
+      "valueKind": "Structured"
+    },
+    {
+      "allowedStringValues": [],
+      "defaultJsonType": 5,
+      "defaultStringIsNull": false,
+      "defaultValue": {
+        "modifiers": [],
+        "operation": "right_click"
+      },
+      "integerRange": null,
+      "key": "pin_to_screen_mouse/menu",
+      "maximumListItems": -1,
+      "valueKind": "Structured"
+    },
+    {
+      "allowedStringValues": [],
+      "defaultJsonType": 5,
+      "defaultStringIsNull": false,
+      "defaultValue": {},
+      "integerRange": null,
+      "key": "pin_to_screen_mouse/annotation_mode",
+      "maximumListItems": -1,
+      "valueKind": "Structured"
+    },
+    {
+      "allowedStringValues": [],
+      "defaultJsonType": 5,
+      "defaultStringIsNull": false,
+      "defaultValue": {},
+      "integerRange": null,
+      "key": "pin_to_screen_mouse/toggle_click_through",
+      "maximumListItems": -1,
+      "valueKind": "Structured"
+    },
+    {
+      "allowedStringValues": [],
+      "defaultJsonType": 5,
+      "defaultStringIsNull": false,
+      "defaultValue": {},
+      "integerRange": null,
+      "key": "pin_to_screen_mouse/toggle_lock",
+      "maximumListItems": -1,
+      "valueKind": "Structured"
+    },
+    {
+      "allowedStringValues": [],
+      "defaultJsonType": 5,
+      "defaultStringIsNull": false,
+      "defaultValue": {},
+      "integerRange": null,
+      "key": "pin_to_screen_mouse/show_all_windows",
+      "maximumListItems": -1,
+      "valueKind": "Structured"
+    },
+    {
+      "allowedStringValues": [],
+      "defaultJsonType": 5,
+      "defaultStringIsNull": false,
+      "defaultValue": {},
+      "integerRange": null,
+      "key": "pin_to_screen_mouse/hide_other_windows",
+      "maximumListItems": -1,
+      "valueKind": "Structured"
+    },
+    {
+      "allowedStringValues": [],
+      "defaultJsonType": 5,
+      "defaultStringIsNull": false,
+      "defaultValue": {},
+      "integerRange": null,
+      "key": "pin_to_screen_mouse/close_other_windows",
+      "maximumListItems": -1,
+      "valueKind": "Structured"
+    },
+    {
+      "allowedStringValues": [],
+      "defaultJsonType": 5,
+      "defaultStringIsNull": false,
+      "defaultValue": {},
+      "integerRange": null,
+      "key": "pin_to_screen_mouse/close_all_windows",
+      "maximumListItems": -1,
+      "valueKind": "Structured"
+    },
+    {
+      "allowedStringValues": [],
+      "defaultJsonType": 5,
+      "defaultStringIsNull": false,
+      "defaultValue": {
+        "modifiers": [
+          "ctrl"
+        ],
+        "operation": "left_click"
+      },
+      "integerRange": null,
+      "key": "pin_to_screen_mouse/multi_select",
+      "maximumListItems": -1,
+      "valueKind": "Structured"
+    },
+    {
+      "allowedStringValues": [],
+      "defaultJsonType": 5,
+      "defaultStringIsNull": false,
+      "defaultValue": {
+        "modifiers": [],
+        "operation": "right_drag"
+      },
+      "integerRange": null,
+      "key": "pin_to_screen_mouse/select_crop",
+      "maximumListItems": -1,
+      "valueKind": "Structured"
+    },
+    {
+      "allowedStringValues": [],
+      "defaultJsonType": 5,
+      "defaultStringIsNull": false,
+      "defaultValue": {
+        "modifiers": [
+          "shift"
+        ],
+        "operation": "left_drag"
+      },
+      "integerRange": null,
+      "key": "pin_to_screen_mouse/pan_crop",
+      "maximumListItems": -1,
+      "valueKind": "Structured"
+    },
+    {
+      "allowedStringValues": [],
+      "defaultJsonType": 5,
+      "defaultStringIsNull": false,
+      "defaultValue": {
+        "modifiers": [],
+        "operation": "left_drag"
+      },
+      "integerRange": null,
+      "key": "pin_to_screen_mouse/move_resize",
+      "maximumListItems": -1,
+      "valueKind": "Structured"
+    },
+    {
+      "allowedStringValues": [],
+      "defaultJsonType": 5,
+      "defaultStringIsNull": false,
+      "defaultValue": {
+        "modifiers": [
+          "alt"
+        ],
+        "operation": "left_drag"
+      },
+      "integerRange": null,
+      "key": "pin_to_screen_mouse/force_move",
+      "maximumListItems": -1,
+      "valueKind": "Structured"
+    },
+    {
+      "allowedStringValues": [],
+      "defaultJsonType": 5,
+      "defaultStringIsNull": false,
+      "defaultValue": {
+        "modifiers": [
+          "ctrl"
+        ],
+        "operation": "left_drag"
+      },
+      "integerRange": null,
+      "key": "pin_to_screen_mouse/drag_image",
+      "maximumListItems": -1,
+      "valueKind": "Structured"
     }
   ]
 }

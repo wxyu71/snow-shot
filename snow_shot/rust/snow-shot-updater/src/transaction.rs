@@ -764,9 +764,92 @@ pub fn apply_transaction(
     report_progress(hooks.progress, ProgressPhase::Preparing, 0, 0);
     validate_root(root)?;
     let _lock = acquire_lock(root, "Another update transaction is running")?;
-    let result = apply_locked(root, archive, release, hooks);
+    let result = apply_locked(root, archive, release, hooks, None);
     prune_finished_work(root);
     result
+}
+
+// The manually executed setup EXE can explicitly select a different full
+// installer variant. Remote in-app updates always preserve the installed variant.
+#[cfg(windows)]
+pub fn apply_local_installer(
+    root: &Path,
+    archive: &Path,
+    manifest: &Path,
+    manifest_hash: &str,
+) -> Result<()> {
+    use sha2::{Digest, Sha256};
+    validate_root(root)?;
+    require(platform::registered_target_matches(root)?, "invalid_installation_root",
+            "The installation directory is not registered")?;
+    let bytes = read_limited(manifest, crate::contract::MAX_METADATA_BYTES as u64)?;
+    require(format!("{:x}", Sha256::digest(&bytes)) == manifest_hash,
+            "update_payload_mismatch", "Installer payload manifest checksum mismatch")?;
+    let (release, variant) = parse_local_installer(&bytes)?;
+    // This entry point never elevates itself. The setup process owns explicit
+    // consent and scope. Unlike network updates, this manifest is embedded in
+    // the manually launched EXE, along with its expected digest.
+    no_links(archive)?;
+    let _lock = acquire_lock(root, "Another update transaction is running")?;
+    platform::require_installer_application_closed(root)?;
+    let result = apply_locked(root, archive, &release, TransactionHooks::default(), Some(&variant));
+    prune_finished_work(root);
+    result
+}
+
+#[cfg(any(windows, test))]
+fn parse_local_installer(bytes: &[u8]) -> Result<(UpdateRelease, String)> {
+    let invalid = || UpdateError::new("invalid_installer_payload", "Invalid local installer payload");
+    let value: Value = serde_json::from_slice(bytes).map_err(|_| invalid())?;
+    let object = value.as_object().ok_or_else(invalid)?;
+    let version = value["version"].as_str().ok_or_else(invalid)?;
+    let parsed = crate::contract::parse_version(version)?;
+    let variant = value["variant"].as_str().ok_or_else(invalid)?;
+    let size = value["size"].as_u64().ok_or_else(invalid)?;
+    let sha256 = value["sha256"].as_str().ok_or_else(invalid)?;
+    require(!crate::edition::MINI && crate::edition::PLATFORM == "windows-x64"
+        && object.len() == 8 && value["schema"] == 1
+        && value["product"] == "snow-shot-community" && value["platform"] == "windows-x64"
+        && parsed.build.is_empty() && parsed.pre.as_str().strip_prefix("beta.")
+            .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+        && matches!(variant, "online" | "offline")
+        && size > 0 && size <= crate::contract::MAX_PAYLOAD_BYTES
+        && sha256.len() == 64 && sha256.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)),
+        "invalid_installer_payload", "Invalid local installer payload")?;
+    let files = parse_file_inventory(object.get("files"))?;
+    for required in [crate::edition::APP_PATH, crate::edition::UPDATER_PATH, INSTALLATION_RECORD] {
+        require(files.iter().any(|file| file.path == required),
+                "incomplete_update_archive", "Incomplete update archive")?;
+    }
+    require(!files.iter().any(|file| file.path.eq_ignore_ascii_case(crate::edition::MARKER_PATH)),
+        "invalid_installer_payload", "Invalid local installer payload")?;
+    Ok((UpdateRelease {
+        platform: "windows-x64".to_owned(),
+        version: version.to_owned(),
+        envelope: Vec::new(),
+        packages: vec![UpdatePackage {
+            variant: variant.to_owned(), kind: "update".to_owned(),
+            path: format!("setup/snow-shot_windows-x64-{variant}-update.zip"),
+            size, sha256: sha256.to_owned(), files,
+        }],
+    }, variant.to_owned()))
+}
+
+#[cfg(all(test, not(feature = "mini"), not(target_arch = "aarch64")))]
+#[test]
+fn local_installer_manifest_has_no_portable_or_foreign_payload() {
+    let file = |path: &str| serde_json::json!({"path":path,"size":1,"sha256":"a".repeat(64)});
+    let mut value = serde_json::json!({
+        "schema":1,"product":"snow-shot-community","platform":"windows-x64",
+        "version":"1.6.3-beta.2","variant":"offline","size":3,"sha256":"b".repeat(64),
+        "files":[file(crate::edition::APP_PATH),file(crate::edition::UPDATER_PATH),file(INSTALLATION_RECORD)]
+    });
+    assert_eq!(parse_local_installer(&serde_json::to_vec(&value).unwrap()).unwrap().1, "offline");
+    value["variant"] = serde_json::json!("portable");
+    assert!(parse_local_installer(&serde_json::to_vec(&value).unwrap()).is_err());
+    value["variant"] = serde_json::json!("offline");
+    value["files"][0]["path"] = serde_json::json!("bin/../foreign.exe");
+    assert!(parse_local_installer(&serde_json::to_vec(&value).unwrap()).is_err());
 }
 
 fn apply_locked(
@@ -774,6 +857,7 @@ fn apply_locked(
     archive: &Path,
     release: &UpdateRelease,
     hooks: TransactionHooks<'_>,
+    target_variant: Option<&str>,
 ) -> Result<()> {
     if transaction_pending(root) {
         restore_with_progress(root, hooks.progress)?;
@@ -784,7 +868,10 @@ fn apply_locked(
         "update_not_newer",
         "The update must be newer than the installed release",
     )?;
-    let package = release.update_package(&installed.variant)?;
+    let variant = target_variant.unwrap_or(&installed.variant);
+    require(target_variant.is_none() || matches!(installed.variant.as_str(), "online" | "offline"),
+            "invalid_installer_payload", "Unsupported installed variant")?;
+    let package = release.update_package(variant)?;
     report_progress(hooks.progress, ProgressPhase::Verifying, 0, 0);
     verify_file(archive, package.size, &package.sha256)?;
     report_progress(hooks.progress, ProgressPhase::Preparing, 0, 0);
@@ -813,7 +900,7 @@ fn apply_locked(
     let staged_record = installation_record(&stage)?;
     verify_record_inventory(&staged_record, package)?;
     require(
-        staged_record.version == release.version && staged_record.variant == installed.variant,
+        staged_record.version == release.version && staged_record.variant == variant,
         "installation_inventory_mismatch",
         "Update installation metadata does not match the signed release",
     )?;
@@ -1088,7 +1175,83 @@ fn acquire_uninstall_lock(root: &Path) -> Result<Option<File>> {
     Ok(Some(lock))
 }
 
-fn uninstall_owned_files(root: &Path) -> Result<()> {
+fn owned_file_remove_error(error: std::io::Error) -> UpdateError {
+    io_error(
+        "owned_file_remove_failed",
+        "Could not remove an owned application file",
+        error,
+    )
+}
+
+#[cfg(windows)]
+fn remove_uninstall_image(
+    root: &Path,
+    path: &Path,
+    delete_on_restart: &dyn Fn(&Path) -> Result<()>,
+) -> Result<()> {
+    match fs::remove_file(path) {
+        Ok(()) => return Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {}
+        Err(error) => return Err(owned_file_remove_error(error)),
+    }
+    // Explorer can keep an image mapped beyond uninstall. Queue a unique, same-volume
+    // name outside the install tree before moving it, so reboot cleanup is durable and
+    // cannot delete a later installation's DLL.
+    let parent = root.parent().expect("installation roots have a parent");
+    let retired = tempfile::Builder::new()
+        .prefix(crate::edition::TEMP_PREFIX)
+        .suffix(".retired")
+        .rand_bytes(16)
+        .tempfile_in(parent)
+        .map_err(owned_file_remove_error)?
+        .into_temp_path();
+    delete_on_restart(&retired)?;
+    platform::replace_file(path, &retired)
+}
+
+#[cfg(windows)]
+fn remove_uninstall_shell_images(
+    root: &Path,
+    record: &InstallationRecord,
+    has_work_lock: bool,
+    delete_on_restart: &dyn Fn(&Path) -> Result<()>,
+) -> Result<()> {
+    if has_work_lock {
+        // A self-update may already have retired an older, still-loaded Explorer DLL.
+        let entries = fs::read_dir(root.join(UPDATE_WORK)).map_err(owned_file_remove_error)?;
+        for entry in entries {
+            let entry = entry.map_err(owned_file_remove_error)?;
+            let path = entry.path();
+            if entry
+                .file_name()
+                .to_str()
+                .is_some_and(|name| matches_work_file(name, "retired-", ".file"))
+                && no_links(&path).is_ok()
+                && path.is_file()
+            {
+                remove_uninstall_image(root, &path, delete_on_restart)?;
+            }
+        }
+    }
+    let relative = "bin/SnowShotExplorerCommand.dll";
+    let dll = root.join(relative);
+    if record
+        .files
+        .iter()
+        .any(|file| file.path.eq_ignore_ascii_case(relative))
+        && uninstall_target_removable(root, relative)
+        && dll.is_file()
+    {
+        remove_uninstall_image(root, &dll, delete_on_restart)?;
+    }
+    Ok(())
+}
+
+fn uninstall_owned_files(
+    root: &Path,
+    #[cfg(windows)] delete_on_restart: &dyn Fn(&Path) -> Result<()>,
+) -> Result<()> {
     let lock = acquire_uninstall_lock(root)?;
     if lock.is_some() && transaction_pending(root) {
         // Recovery only restores owned files that uninstall deletes next. A
@@ -1097,6 +1260,8 @@ fn uninstall_owned_files(root: &Path) -> Result<()> {
         restore(root).ok();
     }
     let record = installation_record(root).unwrap_or_default();
+    #[cfg(windows)]
+    remove_uninstall_shell_images(root, &record, lock.is_some(), delete_on_restart)?;
     let executing_image = std::env::current_exe().ok();
     for file in &record.files {
         if !uninstall_target_removable(root, &file.path) {
@@ -1113,13 +1278,7 @@ fn uninstall_owned_files(root: &Path) -> Result<()> {
             continue;
         }
         if path.is_file() {
-            fs::remove_file(&path).map_err(|error| {
-                io_error(
-                    "owned_file_remove_failed",
-                    "Could not remove an owned application file",
-                    error,
-                )
-            })?;
+            fs::remove_file(&path).map_err(owned_file_remove_error)?;
         }
     }
     drop(lock);
@@ -1138,7 +1297,11 @@ pub fn uninstall(root: &Path, remove_registrations: bool) -> Result<()> {
         platform::remove_installation_startup(&root).ok();
         platform::remove_installation_shell_verbs(&root).ok();
     }
-    uninstall_owned_files(&root)
+    uninstall_owned_files(
+        &root,
+        #[cfg(windows)]
+        &platform::delete_on_restart,
+    )
 }
 
 fn installer_helper_source(root: &Path, backup: &Path) -> Result<PathBuf> {
@@ -2307,6 +2470,84 @@ mod tests {
         uninstall(&root, false).unwrap();
         assert!(!root.join(crate::edition::APP_PATH).exists());
         assert!(!root.join(crate::edition::UPDATER_PATH).exists());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn uninstall_cleans_loaded_explorer_images_in_one_pass() {
+        use std::cell::RefCell;
+        use std::os::windows::ffi::OsStrExt;
+        use windows::Win32::Foundation::FreeLibrary;
+        use windows::Win32::System::LibraryLoader::{LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW};
+        use windows::core::PCWSTR;
+
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().join("SnowShot");
+        fs::create_dir_all(root.join("bin")).unwrap();
+        let relative = "bin/SnowShotExplorerCommand.dll";
+        let dll = root.join(relative);
+        let system = PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join("System32");
+        fs::copy(system.join("version.dll"), &dll).unwrap();
+        let record = InstallationRecord {
+            platform: Some(crate::edition::PLATFORM.to_owned()),
+            product: crate::edition::PRODUCT.to_owned(),
+            schema: 1,
+            variant: "online".to_owned(),
+            version: "1.0.0".to_owned(),
+            files: vec![descriptor(relative, &fs::read(&dll).unwrap())],
+        };
+        fs::write(
+            root.join(INSTALLATION_RECORD),
+            serde_json::to_vec(&record).unwrap(),
+        )
+        .unwrap();
+
+        fs::create_dir_all(root.join(UPDATE_WORK)).unwrap();
+        let old_image = retired_path(&root).unwrap();
+        fs::copy(&dll, &old_image).unwrap();
+        let modules = [&dll, &old_image].map(|path| {
+            let wide = path
+                .as_os_str()
+                .encode_wide()
+                .chain([0])
+                .collect::<Vec<_>>();
+            unsafe {
+                LoadLibraryExW(PCWSTR(wide.as_ptr()), None, LOAD_LIBRARY_SEARCH_SYSTEM32).unwrap()
+            }
+        });
+        let failure = remove_uninstall_image(&root, &dll, &|_| {
+            Err(owned_file_remove_error(
+                std::io::ErrorKind::PermissionDenied.into(),
+            ))
+        });
+        assert!(failure.is_err());
+        assert!(
+            dll.is_file(),
+            "a denied reboot queue leaves the DLL at its original path"
+        );
+        assert_eq!(fs::read_dir(directory.path()).unwrap().count(), 1);
+        // Intercept only the reboot queue so this test never changes the machine's pending
+        // operations. The actual mapped DLLs, renames and uninstall cleanup run normally.
+        let queued = RefCell::new(Vec::new());
+        let result = uninstall_owned_files(&root, &|path| {
+            assert_eq!(path.parent(), root.parent());
+            assert_eq!(fs::metadata(path).unwrap().len(), 0);
+            queued.borrow_mut().push(path.to_owned());
+            Ok(())
+        });
+        for module in modules {
+            unsafe { FreeLibrary(module).unwrap() };
+        }
+        result.unwrap();
+        assert!(!dll.exists());
+        assert!(!root.join(UPDATE_WORK).exists());
+        let queued = queued.into_inner();
+        assert_eq!(queued.len(), 2);
+        assert_ne!(queued[0], queued[1]);
+        for retired in queued {
+            assert_eq!(fs::metadata(&retired).unwrap().len(), record.files[0].size);
+            fs::remove_file(retired).unwrap();
+        }
     }
 
     #[test]
