@@ -101,6 +101,7 @@ SettingsRuntimeSession::SettingsRuntimeSession(const SettingsRegistry& registry,
     qRegisterMetaType<SettingsCommand>();
     qRegisterMetaType<SettingsCommandKind>();
     qRegisterMetaType<storage::ScreenshotToolbarLayout>();
+    qRegisterMetaType<storage::RadialMenuLayout>();
     qRegisterMetaType<SettingsGlobalMouseCombination>();
     qRegisterMetaType<shortcuts::ShortcutBinding>();
     qRegisterMetaType<shortcuts::ShortcutBindingList>();
@@ -997,6 +998,8 @@ QVariant SettingsRuntimeSession::readValue(const SettingsFieldDescriptor& descri
             } else if constexpr (std::is_same_v<Payload, SettingsLocalShortcutDefinition>) {
                 return shortcutListVariant(
                     m_backend.localShortcuts(payload.scope, payload.shortcutId));
+            } else if constexpr (std::is_same_v<Payload, SettingsMouseOperationDefinition>) {
+                return mouse::encode(m_backend.mouseBindings().get(payload.action));
             } else if constexpr (std::is_same_v<Payload, SettingsGlobalMouseActionDefinition>) {
                 return globalMouseCombinationVariant(
                     m_backend.globalMouseCombination(payload.action));
@@ -1019,6 +1022,8 @@ QVariant SettingsRuntimeSession::readValue(const SettingsFieldDescriptor& descri
                 case SettingsCustomRenderer::FloatingToolbarEditor:
                     return QVariant::fromValue(m_backend.toolbarLayout(
                         storage::ScreenshotToolbarLayoutKind::FloatingTools));
+                case SettingsCustomRenderer::RadialMenuEditor:
+                    return QVariant::fromValue(m_backend.radialMenuLayout());
                 case SettingsCustomRenderer::PinnedToolbarEditor:
                     return QVariant::fromValue(m_backend.toolbarLayout(
                         storage::ScreenshotToolbarLayoutKind::PinnedActionTools));
@@ -1090,6 +1095,9 @@ bool SettingsRuntimeSession::writeValue(const SettingsFieldDescriptor& descripto
             } else if constexpr (std::is_same_v<Payload, SettingsLocalShortcutDefinition>) {
                 return m_backend.applyLocalShortcuts(payload.scope, payload.shortcutId,
                                                      shortcutListValue(value));
+            } else if constexpr (std::is_same_v<Payload, SettingsMouseOperationDefinition>) {
+                const auto binding = mouse::decode(QJsonValue::fromVariant(value));
+                return binding && m_backend.applyMouseOperation(payload.action, *binding);
             } else if constexpr (std::is_same_v<Payload, SettingsGlobalMouseActionDefinition>) {
                 if (!value.canConvert<SettingsGlobalMouseCombination>()) {
                     return false;
@@ -1109,6 +1117,9 @@ bool SettingsRuntimeSession::writeValue(const SettingsFieldDescriptor& descripto
                            m_backend.applyToolbarLayout(
                                storage::ScreenshotToolbarLayoutKind::FloatingTools,
                                value.value<storage::ScreenshotToolbarLayout>());
+                case SettingsCustomRenderer::RadialMenuEditor:
+                    return value.canConvert<storage::RadialMenuLayout>() &&
+                           m_backend.applyRadialMenuLayout(value.value<storage::RadialMenuLayout>());
                 case SettingsCustomRenderer::PinnedToolbarEditor:
                     return value.canConvert<storage::ScreenshotToolbarLayout>() &&
                            m_backend.applyToolbarLayout(
@@ -1248,8 +1259,14 @@ bool SettingsRuntimeSession::valuesEqual(const SettingsFieldDescriptor& descript
         std::holds_alternative<SettingsShortcutActionDefinition>(descriptor.definition->payload)) {
         return shortcutListValue(first) == shortcutListValue(second);
     }
-    if (std::holds_alternative<SettingsMultiSelectDefinition>(descriptor.definition->payload)) {
-        return stringListValue(first) == stringListValue(second);
+    if (const auto* multi =
+            std::get_if<SettingsMultiSelectDefinition>(&descriptor.definition->payload)) {
+        const auto firstValues = stringListValue(first);
+        const auto secondValues = stringListValue(second);
+        if (exportTriggerForBinding(multi->binding))
+            return std::is_permutation(firstValues.cbegin(), firstValues.cend(),
+                                       secondValues.cbegin(), secondValues.cend());
+        return firstValues == secondValues;
     }
     if (std::holds_alternative<SettingsCustomDefinition>(descriptor.definition->payload)) {
         const auto& custom = std::get<SettingsCustomDefinition>(descriptor.definition->payload);
@@ -1644,6 +1661,11 @@ bool SettingsRuntimeSession::applyLocalShortcuts(SettingsLocalShortcutScope scop
     return descriptor != nullptr && submitDraft(descriptor->id, shortcutListVariant(shortcuts));
 }
 
+bool SettingsRuntimeSession::applyContextMenuShortcutBatch(
+    const QMap<QString, QJsonValue>& changes) {
+    return m_backend.applyContextMenuShortcutBatch(changes);
+}
+
 quint64 SettingsRuntimeSession::suspendGlobalShortcuts() {
     return m_backend.suspendGlobalShortcuts();
 }
@@ -1670,11 +1692,14 @@ bool SettingsRuntimeSession::applyGlobalMouseCombination(
 
 bool SettingsRuntimeSession::globalMouseCombinationAvailable(
     SettingsGlobalMouseAction action, const SettingsGlobalMouseCombination& combination) const {
-    if (combination.isUnset()) {
-        return true;
-    }
-    if (!globalMouseBinding(action, combination)) {
-        return false;
+    return combination.isUnset() || (globalMouseBinding(action, combination) &&
+                                     !globalMouseCombinationOwner(action, combination));
+}
+
+const SettingsFieldDescriptor* SettingsRuntimeSession::globalMouseCombinationOwner(
+    SettingsGlobalMouseAction action, const SettingsGlobalMouseCombination& combination) const {
+    if (combination.isUnset() || !globalMouseBinding(action, combination)) {
+        return nullptr;
     }
     for (const SettingsFieldDescriptor& descriptor : m_registry.fields()) {
         const auto* definition =
@@ -1684,12 +1709,62 @@ bool SettingsRuntimeSession::globalMouseCombinationAvailable(
         if (definition == nullptr || definition->action == action) {
             continue;
         }
-        if (state(descriptor.id).draftValue.value<SettingsGlobalMouseCombination>() ==
-            combination) {
-            return false;
+        if (m_backend.globalMouseCombination(definition->action) == combination) {
+            return &descriptor;
         }
     }
-    return true;
+    return nullptr;
+}
+
+const SettingsFieldDescriptor*
+SettingsRuntimeSession::shortcutConflictField(const ShortcutConflictOwner& owner) const {
+    if (const auto* action = std::get_if<GlobalShortcutAction>(&owner)) {
+        return descriptorForShortcut(*action);
+    }
+    if (const auto* key = std::get_if<QString>(&owner); key && !key->isEmpty()) {
+        return m_registry.fieldForConfigurationKey(*key);
+    }
+    return nullptr;
+}
+
+bool SettingsRuntimeSession::clearBinding(const QString& fieldId,
+                                          const shortcuts::ShortcutBinding& shortcut) {
+    const auto* descriptor = descriptorFor(fieldId);
+    if (descriptor == nullptr || descriptor->definition == nullptr) {
+        return false;
+    }
+    const auto& payload = descriptor->definition->payload;
+    const bool globalShortcut = std::holds_alternative<SettingsShortcutActionDefinition>(payload);
+    const bool shortcutField =
+        globalShortcut || std::holds_alternative<SettingsLocalShortcutDefinition>(payload);
+    QVariant nextValue;
+    if (shortcutField) {
+        if (shortcut.portableText.isEmpty()) {
+            return false;
+        }
+        auto bindings = shortcutListValue(readValue(*descriptor));
+        const auto policy = globalShortcut ? shortcuts::ShortcutPolicy::Native
+                                           : shortcuts::ShortcutPolicy::Application;
+        if (bindings.removeIf([&](const auto& binding) {
+                return shortcuts::bindingsConflict(binding, shortcut, policy);
+            }) == 0) {
+            return false;
+        }
+        nextValue = shortcutListVariant(bindings);
+    } else if (std::holds_alternative<SettingsGlobalMouseActionDefinition>(payload)) {
+        nextValue = globalMouseCombinationVariant({});
+    } else if (std::holds_alternative<SettingsMouseOperationDefinition>(payload)) {
+        nextValue = mouse::encode({});
+    } else {
+        return false;
+    }
+    // The backend's shortcut list can be newer than the session's accepted value.
+    if (submitDraftInternal(fieldId, nextValue, shortcutField)) {
+        return true;
+    }
+    // The dialog still shows the conflict and offers another attempt.
+    discard(fieldId);
+    return false;
 }
 
 SettingsActionState SettingsRuntimeSession::actionState(SettingsActionBinding binding) const {

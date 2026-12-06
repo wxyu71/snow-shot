@@ -40,7 +40,7 @@ for ($index = $auditIndex + 1; $index -lt $statements.Count -and
     $statements[$index] -is [Management.Automation.Language.IfStatementAst]; $index++) {
     $auditText += $statements[$index].Extent.Text
 }
-$audit = [scriptblock]::Create($auditText -join "`n")
+$audit = [scriptblock]::Create(('param($Architecture, $stagedBinaries, $stagedBinDirectory, $windowsSystemDirectory, $debugRuntimeImports, $unresolvedImports, $unexpectedImports)' + "`n") + ($auditText -join "`n"))
 
 # Exercise the channel-specific required files and binary allowlist from the
 # same packaging script, including their actual failure checks.
@@ -60,8 +60,8 @@ foreach ($variable in @('$requiredStageFiles', '$missingStageFiles', '$expectedB
     $stageAuditText += $contract
     if ($variable -in @('$requiredStageFiles', '$expectedBinaryPaths')) { $stagePolicyText += $contract }
 }
-$stageAudit = [scriptblock]::Create($stageAuditText -join "`n")
-$stagePolicy = [scriptblock]::Create(($stagePolicyText -join "`n") +
+$stageAudit = [scriptblock]::Create(('param($store, $installDirectory, $stagedBinaries)' + "`n") + ($stageAuditText -join "`n"))
+$stagePolicy = [scriptblock]::Create(('param($store)' + "`n") + ($stagePolicyText -join "`n") +
     "`n[pscustomobject]@{ Required = `$requiredStageFiles; Binaries = `$expectedBinaryPaths }")
 
 $script:DumpbinPath = Join-Path $testRoot 'host-import-inspector.ps1'
@@ -93,7 +93,11 @@ function Test-PackageDependencyCase {
     $unresolvedImports = [Collections.Generic.List[string]]::new()
     $unexpectedImports = [Collections.Generic.List[string]]::new()
     $failure = $null
-    try { & $audit } catch { $failure = $_.Exception.Message }
+    try {
+        & $audit -Architecture $Architecture -stagedBinaries $stagedBinaries -stagedBinDirectory $stagedBinDirectory `
+            -windowsSystemDirectory $windowsSystemDirectory -debugRuntimeImports $debugRuntimeImports `
+            -unresolvedImports $unresolvedImports -unexpectedImports $unexpectedImports
+    } catch { $failure = $_.Exception.Message }
     if ($ExpectedFailure) {
         if ($null -eq $failure -or $failure -notlike $ExpectedFailure) {
             throw "Package audit failed to reject $Name for the required reason: $failure"
@@ -109,7 +113,7 @@ function Test-PackageStageCase {
         [switch]$AddExtension, [switch]$MissingExtension)
 
     $installDirectory = Join-Path $testRoot $Name
-    $policy = & $stagePolicy
+    $policy = & $stagePolicy -store $Store
     foreach ($relative in @($policy.Required) + @($policy.Binaries)) {
         $path = Join-Path $installDirectory $relative
         $null = New-Item -ItemType Directory -Path (Split-Path -Parent $path) -Force
@@ -123,7 +127,8 @@ function Test-PackageStageCase {
     $stagedBinaries = @(Get-ChildItem -LiteralPath $installDirectory -Recurse -File |
         Where-Object { $_.Extension -in @('.exe', '.dll') })
     $failure = $null
-    try { & $stageAudit } catch { $failure = $_.Exception.Message }
+    try { & $stageAudit -store $Store -installDirectory $installDirectory -stagedBinaries $stagedBinaries }
+    catch { $failure = $_.Exception.Message }
     if ($ExpectedFailure) {
         if ($null -eq $failure -or $failure -notlike $ExpectedFailure) {
             throw "Package staging audit failed to reject $Name for the required reason: $failure"
@@ -137,7 +142,7 @@ function Test-PackageStageCase {
 try {
     Test-PackageStageCase standalone-stage $false
     Test-PackageStageCase store-stage $true
-    Test-PackageStageCase standalone-extension $false 'Release staging contains unexpected binary files*' -AddExtension
+    Test-PackageStageCase standalone-missing-extension $false 'Release staging is missing required runtime files*SnowShotExplorerCommand.dll*' -MissingExtension
     Test-PackageStageCase store-missing-extension $true 'Release staging is missing required runtime files*SnowShotExplorerCommand.dll*' -MissingExtension
     Test-PackageDependencyCase x64-color-management x64 0x8664 @('MSCMS.dll')
     Test-PackageDependencyCase arm64-color-management arm64 0xaa64 @('mscms.dll')
@@ -146,6 +151,11 @@ try {
     Test-PackageDependencyCase x64-explorer-command x64 0x8664 @('KERNEL32.dll', 'ole32.dll', 'SHELL32.dll', 'SHLWAPI.dll', 'USER32.dll') -BinaryName 'SnowShotExplorerCommand.dll'
     Test-PackageDependencyCase arm64-explorer-command arm64 0xaa64 @('kernel32.dll', 'OLE32.dll', 'shell32.dll', 'shlwapi.dll', 'user32.dll') -BinaryName 'SnowShotExplorerCommand.dll'
     Test-PackageDependencyCase explorer-command-dynamic-runtime x64 0x8664 @('VCRUNTIME140.dll') 'Release staging imports non-system or disallowed libraries*' -BinaryName 'SnowShotExplorerCommand.dll'
+    Test-PackageDependencyCase x64-updater-restart-manager x64 0x8664 @('RstrtMgr.dll') -BinaryName 'snow-shot-updater.exe'
+    Test-PackageDependencyCase arm64-updater-restart-manager arm64 0xaa64 @('rstrtmgr.dll') -BinaryName 'snow-shot-updater.exe'
+    Test-PackageDependencyCase updater-missing-restart-manager x64 0x8664 @('rstrtmgr.dll') 'Release staging has unresolved PE dependencies*' -MissingSystemFile -BinaryName 'snow-shot-updater.exe'
+    Test-PackageDependencyCase application-restart-manager x64 0x8664 @('rstrtmgr.dll') 'Release staging imports non-system or disallowed libraries*'
+    Test-PackageDependencyCase updater-private-runtime x64 0x8664 @('snow-private-runtime.dll') 'Release staging imports non-system or disallowed libraries*' -BinaryName 'snow-shot-updater.exe'
     Test-PackageDependencyCase opposite-architecture arm64 0x8664 @('mscms.dll') 'Expected arm64 PE machine*'
     Test-PackageDependencyCase non-system-runtime arm64 0xaa64 @('snow-private-runtime.dll') 'Release staging imports non-system or disallowed libraries*'
     Test-PackageDependencyCase debug-runtime arm64 0xaa64 @('VCRUNTIME140D.dll') 'Release staging imports debug runtime libraries*'

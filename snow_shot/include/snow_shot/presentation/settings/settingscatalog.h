@@ -2,6 +2,7 @@
 #define SNOW_SHOT_PRESENTATION_SETTINGS_SETTINGSCATALOG_H
 
 #include "icon_core.h"
+#include "snow_shot/mouseoperations.h"
 #include "snow_shot/presentation/globalshortcuttypes.h"
 #include "snow_shot/presentation/globalmousetypes.h"
 #include "snow_shot/presentation/translatabletext.h"
@@ -185,7 +186,6 @@ enum class SettingsSwitchBinding {
     McpEnabled,
     AutoStartAtBoot,
     LaunchAsAdministrator,
-    AnnotationModeWhenOpeningForEditing,
     DrawingAutomaticallySelectNewlyCreatedElements,
     DrawingDeleteTextAfterCursor,
     DrawingRememberLastUsedTool,
@@ -214,6 +214,7 @@ enum class SettingsMultiSelectBinding {
     DrawingAutomaticSelectionExcludedTools,
     DrawingQuickSelectionDisabledTools,
     TrayMenuOptions,
+    ContextMenuOptions,
     FullscreenDisableScope,
     ScreenshotShutterSoundNotification,
     FirstExportTask,
@@ -272,6 +273,7 @@ enum class SettingsColorBinding {
     SelectionMaskColor,
     CursorGuideLineColor,
     SelectionCenterGuideLineColor,
+    SelectionGridGuideLineColor,
     MonitorCenterGuideLineColor,
     ColorPickerCenterGuideLineColor,
     PinBorderColor,
@@ -371,6 +373,14 @@ struct SettingsShortcutActionDefinition {
     bool showInTrayMenu = true;
 };
 
+struct ShortcutToolPresentation {
+    TranslatableText label;
+    std::function<adqt::icons::IconRef()> iconFactory;
+    SettingsShortcutAdjustment adjustment = SettingsShortcutAdjustment::None;
+
+    [[nodiscard]] QString title(int screenshotDelaySeconds) const;
+};
+
 enum class SettingsLocalShortcutScope {
     Screenshot,
     Drawing,
@@ -447,11 +457,16 @@ enum class SettingsCustomRenderer {
     RecordingToolbarEditor,
     PinnedToolbarEditor,
     FloatingToolbarEditor,
+    RadialMenuEditor,
     TrayMenuOptions,
 };
 
 struct SettingsGlobalMouseActionDefinition {
     SettingsGlobalMouseAction action = SettingsGlobalMouseAction::ScreenshotCopy;
+};
+
+struct SettingsMouseOperationDefinition {
+    mouse::Action action;
 };
 
 struct SettingsCustomDefinition {
@@ -491,14 +506,13 @@ struct TrayCommandManifest {
                                               int screenshotDelaySeconds = 3) const;
 };
 
-using SettingsItemPayload =
-    std::variant<SettingsSelectDefinition, SettingsSwitchDefinition, SettingsIntegerDefinition,
-                 SettingsMultiSelectDefinition, SettingsSliderDefinition, SettingsColorDefinition,
-                 SettingsColorPaletteDefinition, SettingsRadioDefinition,
-                 SettingsFilePathDefinition, SettingsDirectoryPathDefinition,
-                 SettingsTextDefinition, SettingsShortcutActionDefinition,
-                 SettingsLocalShortcutDefinition, SettingsActionDefinition,
-                 SettingsCustomDefinition, SettingsGlobalMouseActionDefinition>;
+using SettingsItemPayload = std::variant<
+    SettingsSelectDefinition, SettingsSwitchDefinition, SettingsIntegerDefinition,
+    SettingsMultiSelectDefinition, SettingsSliderDefinition, SettingsColorDefinition,
+    SettingsColorPaletteDefinition, SettingsRadioDefinition, SettingsFilePathDefinition,
+    SettingsDirectoryPathDefinition, SettingsTextDefinition, SettingsShortcutActionDefinition,
+    SettingsLocalShortcutDefinition, SettingsActionDefinition, SettingsCustomDefinition,
+    SettingsGlobalMouseActionDefinition, SettingsMouseOperationDefinition>;
 
 struct SettingsItemDefinition {
     // Item IDs are globally stable within a registry. They are used as the
@@ -517,6 +531,8 @@ enum class SettingsSectionReset {
     None,
     ScreenshotShortcuts,
     GlobalMouse,
+    ScreenshotMouse,
+    PinnedMouse,
     OtherShortcuts,
     GlobalPinToScreenShortcuts,
     GeneralSettings,
@@ -542,6 +558,7 @@ enum class SettingsSectionReset {
     PinTextStyle,
     Tray,
     FloatingToolbar,
+    RadialMenu,
     ScreenRecording,
     ScreenRecordingOutput,
     GlobalShortcuts,
@@ -670,6 +687,7 @@ class SettingsCatalog final {
 [[nodiscard]] SettingsCatalog buildBuiltInSettingsCatalog();
 [[nodiscard]] TrayCommandManifest buildBuiltInTrayCommandManifest();
 [[nodiscard]] const TrayCommandManifest& builtInTrayCommandManifest();
+[[nodiscard]] const ShortcutToolPresentation* builtInShortcutTool(GlobalShortcutAction action);
 [[nodiscard]] QString generatedObjectName(const QString& prefix, const QString& stableId);
 
 } // namespace snow_shot::presentation::settings

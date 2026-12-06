@@ -1,5 +1,5 @@
 # README artwork
 
-`showcase.svg` and `showcase-dark.svg` are original conceptual illustrations of capture, annotation, pinning, local OCR and recording, not screenshots. The Community README does not currently display them.
+The upstream 1.6.8 artwork refresh replaced the original showcase illustrations with local poster assets. The Community README intentionally remains a text-only introduction to the independent Windows x64 distribution.
 
-Keep any future use local and self-contained, with meaningful alt text; do not embed external fonts, scripts or real user content. The original assets follow the repository's [GPL-3.0-or-later scope](../../../LICENSE.md).
+Any future use must retain meaningful alt text, upstream attribution and applicable licenses; do not embed external fonts, scripts or real user content.

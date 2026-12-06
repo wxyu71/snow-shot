@@ -8,6 +8,9 @@
 #include <QStringList>
 #include <QVector>
 
+#include <optional>
+#include <variant>
+
 namespace snow_shot::presentation {
 enum class GlobalShortcutAction {
     Screenshot,
@@ -43,6 +46,8 @@ enum class GlobalShortcutAction {
     EditSelectedImages,
     ToggleGlobalMouse,
     CompressSelectedImages,
+    ScreenshotPinWindowToScreen,
+    RadialMenu,
 };
 
 [[nodiscard]] constexpr bool controlsGlobalShortcutGates(GlobalShortcutAction action) {
@@ -72,6 +77,7 @@ struct GlobalShortcutBindingResult {
     GlobalShortcutFailureReason failureReason = GlobalShortcutFailureReason::None;
     qint64 nativeErrorCode = 0;
     snow_shot::shortcuts::ShortcutBinding binding;
+    std::optional<GlobalShortcutAction> conflictingAction = std::nullopt;
 };
 
 struct GlobalShortcutRegistrationState {
@@ -94,11 +100,14 @@ struct GlobalShortcutBackendResult {
     qint64 nativeErrorCode = 0;
 };
 
+using ShortcutConflictOwner = std::variant<std::monostate, GlobalShortcutAction, QString>;
+
 struct GlobalShortcutValidationResult {
     QString shortcut;
     bool supported = false;
     GlobalShortcutFailureReason failureReason = GlobalShortcutFailureReason::InvalidShortcut;
     snow_shot::shortcuts::ShortcutBinding binding;
+    ShortcutConflictOwner conflictOwner = {};
 };
 } // namespace snow_shot::presentation
 

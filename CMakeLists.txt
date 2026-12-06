@@ -77,7 +77,6 @@ option(SNOW_APPS_BUILD_ANT_DESIGN_QT "Build the Ant Design Qt libraries." ON)
 option(SNOW_APPS_BUILD_SNOW_IMAGE "Build the Snow Image library." ON)
 option(SNOW_APPS_BUILD_DRAW_ENGINE "Build the Snow Draw Engine Qt library." ON)
 option(SNOW_APPS_BUILD_DRAW_ENGINE_DEMO "Build the Snow Draw Engine Qt demo." OFF)
-option(SNOW_APPS_BUILD_IMAGE_VIEWER "Build Snow Image Viewer." ON)
 option(SNOW_APPS_BUILD_SNOW_SHOT "Build Snow Shot." ON)
 # Community releases ship one product; retain opt-in upstream Mini sources for simple merges.
 option(SNOW_APPS_BUILD_SNOW_SHOT_MINI "Opt in to the upstream Mini compatibility target." OFF)
@@ -141,8 +140,7 @@ set(SNOW_RUST_RELEASE_PROFILE "release" CACHE STRING
 snow_workspace_configure_paths()
 # Resolve imported metadata before configuring codecs, CRT linkage, or creating
 # any workspace targets. Subprojects also use this contract when built alone.
-if(SNOW_APPS_BUILD_ANT_DESIGN_QT OR SNOW_APPS_BUILD_DRAW_ENGINE OR
-   SNOW_APPS_BUILD_IMAGE_VIEWER OR SNOW_APPS_BUILD_SNOW_SHOT)
+if(SNOW_APPS_BUILD_ANT_DESIGN_QT OR SNOW_APPS_BUILD_DRAW_ENGINE OR SNOW_APPS_BUILD_SNOW_SHOT)
     snow_find_qt(COMPONENTS Core Gui GLOBAL)
 endif()
 snow_workspace_configure_options()
@@ -232,9 +230,6 @@ if(SNOW_APPS_BUILD_SNOW_SHOT)
         "${CMAKE_CURRENT_SOURCE_DIR}/snow-crates/crates/snow-recording-effects-c/include")
 endif()
 
-if(SNOW_APPS_BUILD_IMAGE_VIEWER AND NOT SNOW_APPS_BUILD_SNOW_IMAGE)
-    message(FATAL_ERROR "SNOW_APPS_BUILD_IMAGE_VIEWER requires SNOW_APPS_BUILD_SNOW_IMAGE=ON")
-endif()
 if(SNOW_APPS_BUILD_ANT_DESIGN_QT AND NOT SNOW_APPS_BUILD_SNOW_IMAGE)
     message(FATAL_ERROR "SNOW_APPS_BUILD_ANT_DESIGN_QT requires SNOW_APPS_BUILD_SNOW_IMAGE=ON")
 endif()
@@ -270,8 +265,7 @@ if(SNOW_APPS_BUILD_ANT_DESIGN_QT)
     # Development, benchmarks and other apps keep the public library's full pack.
     if(SNOW_APPS_ENABLE_RELEASE_SIZE_OPTIMIZATION AND
        SNOW_APPS_BUILD_SNOW_SHOT AND SNOW_APPS_PACKAGE_SNOW_SHOT AND
-       NOT SNOW_APPS_BUILD_TESTS AND NOT SNOW_APPS_BUILD_BENCHMARKS AND
-       NOT SNOW_APPS_BUILD_IMAGE_VIEWER)
+       NOT SNOW_APPS_BUILD_TESTS AND NOT SNOW_APPS_BUILD_BENCHMARKS)
         set(ADQT_ICON_USAGE_ROOTS
             "${CMAKE_CURRENT_SOURCE_DIR}/snow_shot/src"
             "${CMAKE_CURRENT_SOURCE_DIR}/snow_shot/include"
@@ -293,16 +287,6 @@ if(SNOW_APPS_BUILD_DRAW_ENGINE)
     set(SNOW_DRAW_ENGINE_QT_STRICT_COMPILE ${SNOW_APPS_STRICT_COMPILE} CACHE BOOL
         "Strict Snow Draw Engine Qt compilation." FORCE)
     add_subdirectory(snow_draw_engine_qt "${CMAKE_BINARY_DIR}/snow_draw_engine_qt")
-endif()
-
-if(SNOW_APPS_BUILD_IMAGE_VIEWER)
-    set(SNOW_IMAGE_VIEWER_BUILD_TESTS ${SNOW_APPS_BUILD_TESTS} CACHE BOOL
-        "Build Snow Image Viewer tests." FORCE)
-    set(SNOW_IMAGE_VIEWER_STRICT_COMPILE ${SNOW_APPS_STRICT_COMPILE} CACHE BOOL
-        "Strict Snow Image Viewer compilation." FORCE)
-    set(SNOW_IMAGE_VIEWER_VCPKG_ROOT "${SNOW_VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}"
-        CACHE PATH "Root-managed vcpkg installation used for runtime staging." FORCE)
-    add_subdirectory(snow_image_viewer "${CMAKE_BINARY_DIR}/snow_image_viewer")
 endif()
 
 if(SNOW_APPS_BUILD_SNOW_SHOT)
@@ -416,6 +400,7 @@ if(NOT TARGET snow-benchmarks)
         snow-shot-scrolling-preview-benchmark
         snow-shot-scrolling-result-async-benchmark
         snow-shot-scrolling-image-performance-benchmark
+        snow-shot-scrolling-corpus-performance-benchmark
     )
         if(TARGET ${_snow_benchmark})
             add_dependencies(snow-benchmarks ${_snow_benchmark})

@@ -57,6 +57,11 @@ typedef enum SnowCaptureBackendKind {
     SNOW_CAPTURE_BACKEND_SCREEN_CAPTURE_KIT = 4,
 } SnowCaptureBackendKind;
 
+/* Desktop and monitor screenshot preference. On Windows, prefer WGC when any
+ * active display uses HDR, otherwise prefer GDI. An inconclusive query keeps
+ * the process's last confirmed preference, initially GDI. Other platforms use Auto. */
+#define SNOW_CAPTURE_SCREENSHOT_BACKEND_DISPLAY_AUTO 5u
+
 typedef enum SnowCaptureWgcUpdateMode {
     SNOW_CAPTURE_WGC_UPDATE_MODE_AUTO = 0,
     SNOW_CAPTURE_WGC_UPDATE_MODE_COMPLETE_ONLY = 1,
@@ -87,7 +92,8 @@ typedef struct SnowCaptureDesktopSessionConfig {
     size_t capture_retry_count;
     uint8_t wgc_update_mode;
     /* Preferred backend; remaining backends are tried in default order on eligible failures.
-       AUTO retains the default priority for each capture target. */
+       AUTO retains the default priority for each capture target. A desktop screenshot
+       can opt into SNOW_CAPTURE_SCREENSHOT_BACKEND_DISPLAY_AUTO. */
     uint8_t capture_backend;
     uint8_t pixel_format;
     uint8_t reserved[29];
@@ -378,7 +384,7 @@ typedef struct SnowCaptureTargetScreenshotRequest {
     const char* monitor_utf8;
     uint8_t pixel_format;
     /* Preferred backend, retaining automatic fallback. Zero keeps target Auto priority.
-       Consumes a reserved byte without changing the version or ABI layout. */
+       A monitor target can opt into SNOW_CAPTURE_SCREENSHOT_BACKEND_DISPLAY_AUTO. */
     uint8_t capture_backend;
     uint8_t reserved[6];
     /* Optional thread-safe callback before native/CPU raster preparation. Invoked
@@ -420,6 +426,9 @@ snow_capture_desktop_session_capture_with_layout(SnowCaptureDesktopSession*,
                                                  const SnowCaptureDesktopLayout*);
 
 uint8_t snow_capture_desktop_session_refresh_layout(SnowCaptureDesktopSession* session);
+/* Refresh layout and prepare each monitor once, revalidating retained snapshot backends.
+ * No frame is acquired. On failure the caller can discard the session and retry on demand. */
+uint8_t snow_capture_desktop_session_recover(SnowCaptureDesktopSession* session);
 uint8_t snow_capture_desktop_session_reset_to_prepared(SnowCaptureDesktopSession* session);
 /* Captures every display and, when focused_window is nonzero, the requested
  * window as one all-or-nothing transaction. The returned result owns its

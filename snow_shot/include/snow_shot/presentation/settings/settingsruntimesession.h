@@ -76,6 +76,10 @@ class SettingsRuntimeSession final : public QObject {
     // Immediate reactive write API.  A rejected/failed write intentionally
     // keeps the attempted draft visible so the UI can offer retry or discard.
     bool submitDraft(const QString& fieldId, const QVariant& value);
+    [[nodiscard]] mouse::Bindings mouseBindings() const {
+        return m_backend.mouseBindings();
+    }
+    [[nodiscard]] bool applyContextMenuShortcutBatch(const QMap<QString, QJsonValue>& changes);
     bool retry(const QString& fieldId);
     bool discard(const QString& fieldId);
     bool reset(SettingsSectionReset reset);
@@ -144,6 +148,13 @@ class SettingsRuntimeSession final : public QObject {
     [[nodiscard]] bool
     applyGlobalMouseCombination(SettingsGlobalMouseAction action,
                                 const SettingsGlobalMouseCombination& combination);
+    [[nodiscard]] const SettingsFieldDescriptor*
+    globalMouseCombinationOwner(SettingsGlobalMouseAction action,
+                                const SettingsGlobalMouseCombination& combination) const;
+    [[nodiscard]] const SettingsFieldDescriptor*
+    shortcutConflictField(const ShortcutConflictOwner& owner) const;
+    [[nodiscard]] bool clearBinding(const QString& fieldId,
+                                    const shortcuts::ShortcutBinding& shortcut = {});
     [[nodiscard]] bool
     globalMouseCombinationAvailable(SettingsGlobalMouseAction action,
                                     const SettingsGlobalMouseCombination& combination) const;
