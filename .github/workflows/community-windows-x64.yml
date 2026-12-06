@@ -39,6 +39,7 @@ jobs:
       release: ${{ steps.classify.outputs.release }}
       reuse: ${{ steps.classify.outputs.reuse }}
       maintenance: ${{ steps.classify.outputs.maintenance }}
+      pr_base: ${{ steps.pr-base.outputs.base }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -47,12 +48,23 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
+      - name: Resolve the tested pull request merge parents
+        id: pr-base
+        if: github.event_name == 'pull_request'
+        shell: bash
+        env:
+          PR_EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          base="$(python3 scripts/ci_pr_merge_base.py --merge "$GITHUB_SHA" --event-head "$PR_EVENT_HEAD" --event-base "$PR_EVENT_BASE")"
+          printf 'base=%s\n' "$base" >> "$GITHUB_OUTPUT"
       - name: Classify change and release intent
         id: classify
         shell: bash
         env:
           EVENT: ${{ github.event_name }}
-          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_BASE: ${{ steps.pr-base.outputs.base }}
           PUSH_BASE: ${{ github.event.before }}
           PUBLISH: ${{ inputs.publish_prerelease || false }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
@@ -183,7 +195,7 @@ jobs:
       - name: Analyze changed Bash scripts with upstream ShellCheck
         shell: bash
         env:
-          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_BASE_SHA: ${{ steps.pr-base.outputs.base }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
@@ -273,7 +285,7 @@ jobs:
         shell: pwsh
         env:
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_BASE_SHA: ${{ steps.pr-base.outputs.base }}
           REUSE_ACCEPTED: ${{ steps.classify.outputs.reuse }}
         run: |
           $ErrorActionPreference = 'Stop'
@@ -285,9 +297,16 @@ jobs:
           $paths = @(& git diff --name-only --diff-filter=ACMR $base $head -- scripts |
               Where-Object { $_ -match '\.(ps1|psm1|psd1)$' -and (Test-Path $_) })
           # The accepted source already passed the latest-commit gate in #214.
-          # On promotion, a merge commit must not reclassify old warnings as new.
-          $recentBase = if ($env:REUSE_ACCEPTED -eq 'true') { '495353ad20f5b0cdeb044fc79a8451483b327215' } else { "$head^" }
-          $recentPaths = @(& git diff --name-only --diff-filter=ACMR $recentBase $head -- scripts |
+          # A combined diff includes newly resolved script content, not
+          # unchanged blobs inherited from a previously reviewed parent.
+          # For an ordinary commit it compares with the sole parent.
+          $recentChanges = if ($env:REUSE_ACCEPTED -eq 'true') {
+            & git diff --name-only --diff-filter=ACMR '495353ad20f5b0cdeb044fc79a8451483b327215' $head -- scripts
+          } else {
+            & git diff-tree -c -r --no-commit-id --name-only --no-renames --diff-filter=ACMR $head -- scripts
+          }
+          if ($LASTEXITCODE -ne 0) { throw 'Could not identify newest-commit script changes.' }
+          $recentPaths = @($recentChanges |
               Where-Object { $_ -match '\.(ps1|psm1|psd1)$' -and (Test-Path $_) } |
               ForEach-Object { Split-Path -Leaf $_ })
           if ($paths.Count -eq 0) {
@@ -323,6 +342,7 @@ jobs:
           else
             git diff --check "$head^" "$head"
           fi
+          python3 scripts/test-ci-pr-merge-base.py
           python3 scripts/test-upstream-sync.py
           python3 scripts/upstream_sync.py verify-deletions
           python3 scripts/test-qt-cmake-contract.py
@@ -338,7 +358,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SYNC_PR_NUMBER: ${{ github.event.pull_request.number }}
           SYNC_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          SYNC_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          SYNC_BASE_SHA: ${{ steps.pr-base.outputs.base }}
         run: |
           set -euo pipefail
           upstream_repo="$(python3 -c 'import json; print(json.load(open(".github/upstream-protection.json"))["upstream"])')"
@@ -424,12 +444,16 @@ jobs:
         shell: bash
         timeout-minutes: 8
         env:
-          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_BASE_SHA: ${{ needs.preflight.outputs.pr_base }}
+          PR_EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+          EVENT: ${{ github.event_name }}
         run: |
           set -euo pipefail
-          if [[ -n "$PR_BASE_SHA" ]]; then
-            git cat-file -e "$PR_BASE_SHA^{commit}" || {
-              echo "PR base missing in shallow checkout; cannot report honest coverage." >&2
+          if [[ "$EVENT" == pull_request ]]; then
+            base="$(python3 scripts/ci_pr_merge_base.py --merge "$GITHUB_SHA" --event-head "$PR_EVENT_HEAD" --event-base "$PR_EVENT_BASE")"
+            [[ "$base" == "$PR_BASE_SHA" && -n "$base" ]] || {
+              echo "Native checkout and preflight tested PR base differ." >&2
               exit 1
             }
             python3 scripts/check-clang-compile-database.py \
@@ -698,7 +722,7 @@ jobs:
         id: qt-identity
         shell: pwsh
         run: |
-          ./scripts/qt-cache-identity.ps1 -Architecture x64 -Configuration Release -DevelopmentModules
+          ./scripts/qt-cache-identity.ps1 -Architecture x64 -Configuration Release -DevelopmentModules -IdentityReportPath "$env:RUNNER_TEMP/community-qt-cache-identity.json"
 
       - name: Restore static Qt
         id: qt-cache
@@ -744,8 +768,10 @@ jobs:
             ~/.cargo/git
           key: cargo-sources-windows-x64-${{ hashFiles('snow-crates/Cargo.lock', 'snow_draw_engine_qt/Cargo.lock', 'snow_rust_ffi/Cargo.lock', 'snow_shot/rust/snow-shot-mcp/Cargo.lock', 'snow_shot/rust/snow-shot-updater/Cargo.lock', 'scripts/snow-ocr-toolchain.ps1', 'scripts/snow-community-release-cargo-licenses.ps1', 'scripts/build-toolchain.json') }}
 
-      # Cache only compiler outputs, never CMake workspaces, signing data or
-      # final release files. The release workflow retains its clean MSBuild path.
+      # Cache only content-addressed compiler outputs, never CMake workspaces,
+      # signing data or final release files. Prefer the exact Qt identity; a
+      # toolchain-only fallback seeds sccache, which validates compiler inputs.
+      # The static Qt kit itself must still match its exact ABI identity.
       - name: Restore bounded compiler cache
         id: compiler-cache
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
@@ -755,12 +781,17 @@ jobs:
           key: snow-sccache-v1-${{ steps.toolchain-cache.outputs.key }}-${{ steps.qt-identity.outputs.key }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
             snow-sccache-v1-${{ steps.toolchain-cache.outputs.key }}-${{ steps.qt-identity.outputs.key }}-
+            snow-sccache-v1-${{ steps.toolchain-cache.outputs.key }}-
       - name: Configure bounded compiler cache
         if: steps.compiler-cache.outcome == 'success'
         shell: pwsh
         run: |
           "SCCACHE_DIR=$env:RUNNER_TEMP/snow-sccache" | Out-File -Append -FilePath $env:GITHUB_ENV -Encoding utf8
           "SCCACHE_CACHE_SIZE=3G" | Out-File -Append -FilePath $env:GITHUB_ENV -Encoding utf8
+          "SCCACHE_IDLE_TIMEOUT=0" | Out-File -Append -FilePath $env:GITHUB_ENV -Encoding utf8
+          "SCCACHE_IGNORE_SERVER_IO_ERROR=1" | Out-File -Append -FilePath $env:GITHUB_ENV -Encoding utf8
+          "SCCACHE_ERROR_LOG=$env:RUNNER_TEMP/community-sccache-native-server.log" | Out-File -Append -FilePath $env:GITHUB_ENV -Encoding utf8
+          "SCCACHE_LOG=warn" | Out-File -Append -FilePath $env:GITHUB_ENV -Encoding utf8
       - name: Install pinned sccache
         id: install-sccache
         if: steps.compiler-cache.outcome == 'success'
@@ -808,6 +839,14 @@ jobs:
             cmake --build --preset build-snow-shot-msvc-test --target snow-shot-configuration-schema-tests --parallel 8 -- "/bl:$env:RUNNER_TEMP/community-schema-msbuild.binlog"
           }
           if ($LASTEXITCODE -ne 0) { throw 'Schema build failed' }
+      - name: Record schema compiler cache statistics
+        if: always() && !cancelled() && steps.install-sccache.outcome == 'success'
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $false
+          sccache --show-stats 2>&1 | Tee-Object -FilePath "$env:RUNNER_TEMP/community-sccache-schema-stats.txt"
+          if ($LASTEXITCODE -ne 0) { Write-Warning 'Compiler cache statistics unavailable' }
+          $global:LASTEXITCODE = 0
       - name: Run focused Windows schema contract first
         shell: pwsh
         env:
@@ -831,6 +870,14 @@ jobs:
             cmake --build --preset build-snow-shot-msvc-test --parallel 8 -- "/bl:$env:RUNNER_TEMP/community-tests-msbuild.binlog"
           }
           if ($LASTEXITCODE -ne 0) { throw 'Native acceptance build failed' }
+      - name: Record remaining native compiler cache statistics
+        if: always() && !cancelled() && steps.install-sccache.outcome == 'success'
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $false
+          sccache --show-stats 2>&1 | Tee-Object -FilePath "$env:RUNNER_TEMP/community-sccache-native-stats.txt"
+          if ($LASTEXITCODE -ne 0) { Write-Warning 'Compiler cache statistics unavailable' }
+          $global:LASTEXITCODE = 0
       - name: Run Community native acceptance tests
         shell: pwsh
         env:
@@ -867,13 +914,47 @@ jobs:
           path: ${{ runner.temp }}/snow-sccache
           key: ${{ steps.compiler-cache.outputs.cache-primary-key }}
 
+      # Separate production Rust cache pilot: only trusted PRs, no release
+      # preset changes and no reuse of native test server or cache directory.
+      - name: Restore bounded production Rust cache
+        id: release-rust-cache
+        if: steps.install-sccache.outcome == 'success'
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/snow-sccache-release-rust
+          key: snow-sccache-release-rust-v1-${{ steps.toolchain-cache.outputs.key }}-${{ steps.qt-identity.outputs.key }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            snow-sccache-release-rust-v1-${{ steps.toolchain-cache.outputs.key }}-${{ steps.qt-identity.outputs.key }}-
+            snow-sccache-release-rust-v1-${{ steps.toolchain-cache.outputs.key }}-
       - name: Build production Windows x64
         shell: pwsh
+        env:
+          SCCACHE_DIR: ${{ runner.temp }}/snow-sccache-release-rust
+          SCCACHE_CACHE_SIZE: 2G
+          SCCACHE_SERVER_PORT: '4227'
+          SCCACHE_ERROR_LOG: ${{ runner.temp }}/community-sccache-release-server.log
+          SNOW_RELEASE_CACHE_READY: ${{ steps.release-rust-cache.outcome }}
         run: |
-          # Release production must not depend on the experimental cache server.
           if ($env:SNOW_CACHED_TESTS -eq '1') {
             Remove-Item Env:RUSTC_WRAPPER -ErrorAction SilentlyContinue
             Remove-Item Env:CARGO_INCREMENTAL -ErrorAction SilentlyContinue
+          }
+          if ($env:SNOW_RELEASE_CACHE_READY -eq 'success') {
+            # A cache startup/transport failure is not a real compiler failure.
+            # The wrapper's documented local-compiler fallback preserves errors.
+            $oldPreference = $PSNativeCommandUseErrorActionPreference
+            $PSNativeCommandUseErrorActionPreference = $false
+            sccache --start-server
+            $started = $LASTEXITCODE -eq 0
+            $PSNativeCommandUseErrorActionPreference = $oldPreference
+            $global:LASTEXITCODE = 0
+            if ($started) {
+              $env:RUSTC_WRAPPER = 'sccache'
+              "SNOW_RELEASE_CACHE_STARTED=1" | Out-File -Append -FilePath $env:GITHUB_ENV -Encoding utf8
+            } else {
+              Write-Warning 'Production Rust cache server unavailable; compiling without wrapper'
+            }
           }
           Start-Transcript -Path "$env:RUNNER_TEMP/community-production-build.log" | Out-Null
           try {
@@ -882,6 +963,28 @@ jobs:
           } finally {
             Stop-Transcript | Out-Null
           }
+      - name: Collect production Rust cache statistics and close server
+        if: always() && !cancelled() && env.SNOW_RELEASE_CACHE_STARTED == '1'
+        shell: pwsh
+        env:
+          SCCACHE_DIR: ${{ runner.temp }}/snow-sccache-release-rust
+          SCCACHE_CACHE_SIZE: 2G
+          SCCACHE_SERVER_PORT: '4227'
+          SCCACHE_ERROR_LOG: ${{ runner.temp }}/community-sccache-release-server.log
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $false
+          sccache --show-stats 2>&1 | Tee-Object -FilePath "$env:RUNNER_TEMP/community-sccache-release-stats.txt"
+          if ($LASTEXITCODE -ne 0) { Write-Warning 'Production Rust cache statistics unavailable' }
+          sccache --stop-server
+          if ($LASTEXITCODE -ne 0) { Write-Warning 'Production Rust cache server already stopped or unavailable' }
+          $global:LASTEXITCODE = 0
+      - name: Checkpoint production Rust compiler outputs
+        if: always() && !cancelled() && env.SNOW_RELEASE_CACHE_STARTED == '1'
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/snow-sccache-release-rust
+          key: ${{ steps.release-rust-cache.outputs.cache-primary-key }}
       - name: Package production installers
         shell: pwsh
         run: |
@@ -919,7 +1022,13 @@ jobs:
             ${{ runner.temp }}/community-tests-msbuild.binlog
             ${{ runner.temp }}/community-windows-native-junit.xml
             ${{ runner.temp }}/community-production-build.log
+            ${{ runner.temp }}/community-qt-cache-identity.json
             ${{ runner.temp }}/community-sccache-stats.txt
+            ${{ runner.temp }}/community-sccache-schema-stats.txt
+            ${{ runner.temp }}/community-sccache-native-stats.txt
+            ${{ runner.temp }}/community-sccache-native-server.log
+            ${{ runner.temp }}/community-sccache-release-stats.txt
+            ${{ runner.temp }}/community-sccache-release-server.log
             build/snow-shot-msvc-cached-test/Testing/Temporary/LastTest.log
             build/snow-shot-msvc-cached-test/CMakeFiles/CMakeConfigureLog.yaml
             build/snow-shot-msvc-test/Testing/Temporary/LastTest.log
@@ -1221,6 +1330,7 @@ jobs:
           release_head="$(merged_head 15 'release/community-1.6.3-beta.2' main)"
           review_head="$(merged_head 16 'review/upstream-1.6.7-20261128' 'release/community-1.6.3-beta.2')"
           ci_head="$(merged_head 17 'ci/compiler-cache-artifact-checkpoints' 'review/upstream-1.6.7-20261128')"
+          rust_cache_head="$(merged_head 18 'ci/production-rust-cache-pilot' 'release/community-1.6.3-beta.2')"
           upstream_head='761fb564df133648c9f8f90573060aa7e82b52c9'
           webdav_head='541c8ebc94eae68f1f0a16025b8263b721d8129d'
           git merge-base --is-ancestor "$upstream_head" "$GITHUB_SHA"
@@ -1272,6 +1382,7 @@ jobs:
             [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')" == "$GITHUB_SHA" ]]
             git push --force-with-lease="$ref:$expected" origin ":$ref"
           }
+          retire_beta2 'ci/production-rust-cache-pilot' "$rust_cache_head"
           retire_beta2 'ci/compiler-cache-artifact-checkpoints' "$ci_head"
           retire_beta2 'review/upstream-1.6.7-20261128' "$review_head"
           retire_beta2 'release/community-1.6.3-beta.2' "$release_head"

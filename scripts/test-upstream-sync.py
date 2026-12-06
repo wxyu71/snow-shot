@@ -202,6 +202,33 @@ class GitIntegrationTests(unittest.TestCase):
         self.sh("git", "commit", "-m", message)
         return self.sh("git", "rev-parse", "HEAD")
 
+    def test_latest_script_diff_does_not_reclassify_inherited_merge_warnings(self):
+        args = ("git", "diff-tree", "-c", "-r", "--no-commit-id", "--name-only",
+                "--no-renames", "--diff-filter=ACMR")
+        self.sh("git", "switch", "upstream")
+        upstream = self.commit("scripts/inherited.ps1", "Write-Host 'old'\n", "upstream script")
+        self.assertEqual(self.sh(*args, upstream, "--", "scripts"), "scripts/inherited.ps1")
+        self.sh("git", "switch", "main")
+        self.commit("local.txt", "Community\n", "local change")
+        self.sh("git", "merge", "--no-ff", "--no-edit", upstream)
+        self.assertEqual(self.sh(*args, "HEAD", "--", "scripts"), "")
+        self.assertEqual(self.sh("git", "diff", "--name-only", "HEAD^", "HEAD", "--", "scripts"),
+                         "scripts/inherited.ps1")
+
+    def test_latest_script_diff_includes_new_merge_resolution(self):
+        args = ("git", "diff-tree", "-c", "-r", "--no-commit-id", "--name-only",
+                "--no-renames", "--diff-filter=ACMR")
+        self.commit("scripts/conflict.ps1", "base\n", "common script")
+        self.sh("git", "branch", "-f", "upstream")
+        self.sh("git", "switch", "upstream")
+        upstream = self.commit("scripts/conflict.ps1", "upstream\n", "upstream edit")
+        self.sh("git", "switch", "main")
+        self.commit("scripts/conflict.ps1", "community\n", "community edit")
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.sh("git", "merge", "--no-ff", "--no-edit", upstream)
+        self.commit("scripts/conflict.ps1", "resolved\n", "resolve script conflict")
+        self.assertEqual(self.sh(*args, "HEAD", "--", "scripts"), "scripts/conflict.ps1")
+
     def test_clean_merge_preserves_main_and_upstream_parents(self):
         self.sh("git", "switch", "upstream")
         upstream = self.commit("new-source.cpp", "upstream\n", "official source")
