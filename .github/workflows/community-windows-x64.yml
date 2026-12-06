@@ -39,6 +39,7 @@ jobs:
       release: ${{ steps.classify.outputs.release }}
       reuse: ${{ steps.classify.outputs.reuse }}
       maintenance: ${{ steps.classify.outputs.maintenance }}
+      pr_base: ${{ steps.pr-base.outputs.base }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -47,12 +48,23 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
+      - name: Resolve the tested pull request merge parents
+        id: pr-base
+        if: github.event_name == 'pull_request'
+        shell: bash
+        env:
+          PR_EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          base="$(python3 scripts/ci_pr_merge_base.py --merge "$GITHUB_SHA" --event-head "$PR_EVENT_HEAD" --event-base "$PR_EVENT_BASE")"
+          printf 'base=%s\n' "$base" >> "$GITHUB_OUTPUT"
       - name: Classify change and release intent
         id: classify
         shell: bash
         env:
           EVENT: ${{ github.event_name }}
-          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_BASE: ${{ steps.pr-base.outputs.base }}
           PUSH_BASE: ${{ github.event.before }}
           PUBLISH: ${{ inputs.publish_prerelease || false }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
@@ -183,7 +195,7 @@ jobs:
       - name: Analyze changed Bash scripts with upstream ShellCheck
         shell: bash
         env:
-          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_BASE_SHA: ${{ steps.pr-base.outputs.base }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
@@ -273,7 +285,7 @@ jobs:
         shell: pwsh
         env:
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_BASE_SHA: ${{ steps.pr-base.outputs.base }}
           REUSE_ACCEPTED: ${{ steps.classify.outputs.reuse }}
         run: |
           $ErrorActionPreference = 'Stop'
@@ -330,6 +342,7 @@ jobs:
           else
             git diff --check "$head^" "$head"
           fi
+          python3 scripts/test-ci-pr-merge-base.py
           python3 scripts/test-upstream-sync.py
           python3 scripts/upstream_sync.py verify-deletions
           python3 scripts/test-qt-cmake-contract.py
@@ -345,7 +358,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SYNC_PR_NUMBER: ${{ github.event.pull_request.number }}
           SYNC_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          SYNC_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          SYNC_BASE_SHA: ${{ steps.pr-base.outputs.base }}
         run: |
           set -euo pipefail
           upstream_repo="$(python3 -c 'import json; print(json.load(open(".github/upstream-protection.json"))["upstream"])')"
@@ -431,12 +444,16 @@ jobs:
         shell: bash
         timeout-minutes: 8
         env:
-          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_BASE_SHA: ${{ needs.preflight.outputs.pr_base }}
+          PR_EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+          EVENT: ${{ github.event_name }}
         run: |
           set -euo pipefail
-          if [[ -n "$PR_BASE_SHA" ]]; then
-            git cat-file -e "$PR_BASE_SHA^{commit}" || {
-              echo "PR base missing in shallow checkout; cannot report honest coverage." >&2
+          if [[ "$EVENT" == pull_request ]]; then
+            base="$(python3 scripts/ci_pr_merge_base.py --merge "$GITHUB_SHA" --event-head "$PR_EVENT_HEAD" --event-base "$PR_EVENT_BASE")"
+            [[ "$base" == "$PR_BASE_SHA" && -n "$base" ]] || {
+              echo "Native checkout and preflight tested PR base differ." >&2
               exit 1
             }
             python3 scripts/check-clang-compile-database.py \
