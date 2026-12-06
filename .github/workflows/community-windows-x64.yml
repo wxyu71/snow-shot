@@ -285,9 +285,16 @@ jobs:
           $paths = @(& git diff --name-only --diff-filter=ACMR $base $head -- scripts |
               Where-Object { $_ -match '\.(ps1|psm1|psd1)$' -and (Test-Path $_) })
           # The accepted source already passed the latest-commit gate in #214.
-          # On promotion, a merge commit must not reclassify old warnings as new.
-          $recentBase = if ($env:REUSE_ACCEPTED -eq 'true') { '495353ad20f5b0cdeb044fc79a8451483b327215' } else { "$head^" }
-          $recentPaths = @(& git diff --name-only --diff-filter=ACMR $recentBase $head -- scripts |
+          # A combined diff includes newly resolved script content, not
+          # unchanged blobs inherited from a previously reviewed parent.
+          # For an ordinary commit it compares with the sole parent.
+          $recentChanges = if ($env:REUSE_ACCEPTED -eq 'true') {
+            & git diff --name-only --diff-filter=ACMR '495353ad20f5b0cdeb044fc79a8451483b327215' $head -- scripts
+          } else {
+            & git diff-tree -c -r --no-commit-id --name-only --no-renames --diff-filter=ACMR $head -- scripts
+          }
+          if ($LASTEXITCODE -ne 0) { throw 'Could not identify newest-commit script changes.' }
+          $recentPaths = @($recentChanges |
               Where-Object { $_ -match '\.(ps1|psm1|psd1)$' -and (Test-Path $_) } |
               ForEach-Object { Split-Path -Leaf $_ })
           if ($paths.Count -eq 0) {
@@ -1306,6 +1313,7 @@ jobs:
           release_head="$(merged_head 15 'release/community-1.6.3-beta.2' main)"
           review_head="$(merged_head 16 'review/upstream-1.6.7-20261128' 'release/community-1.6.3-beta.2')"
           ci_head="$(merged_head 17 'ci/compiler-cache-artifact-checkpoints' 'review/upstream-1.6.7-20261128')"
+          rust_cache_head="$(merged_head 18 'ci/production-rust-cache-pilot' 'release/community-1.6.3-beta.2')"
           upstream_head='761fb564df133648c9f8f90573060aa7e82b52c9'
           webdav_head='541c8ebc94eae68f1f0a16025b8263b721d8129d'
           git merge-base --is-ancestor "$upstream_head" "$GITHUB_SHA"
@@ -1357,6 +1365,7 @@ jobs:
             [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')" == "$GITHUB_SHA" ]]
             git push --force-with-lease="$ref:$expected" origin ":$ref"
           }
+          retire_beta2 'ci/production-rust-cache-pilot' "$rust_cache_head"
           retire_beta2 'ci/compiler-cache-artifact-checkpoints' "$ci_head"
           retire_beta2 'review/upstream-1.6.7-20261128' "$review_head"
           retire_beta2 'release/community-1.6.3-beta.2' "$release_head"
