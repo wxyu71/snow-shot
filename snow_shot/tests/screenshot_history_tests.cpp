@@ -377,6 +377,18 @@ void ocrHistoryRetainsOnlyRecognitionPixels(const QString& root) {
         require(restored && equalPixels(*restored, input), "OCR input pixels did not round trip");
     }
     require(local && online, "OCR history sources did not round trip");
+    require(repository->usage().recordBytes == records[0].totalBytes + records[1].totalBytes,
+            "OCR images must count toward the shared history disk usage");
+
+    auto policy = repository->policy();
+    policy.maxEntries = 1;
+    require(repository->updatePolicy(policy).get().success, "set shared history count failed");
+    ScreenshotHistoryService history(fixture.context(), *repository);
+    require(history.recordOcrImage(input, false), "OCR image after shared limit change failed");
+    history.drainPendingWrites();
+    require(repository->records().size() == 1 &&
+                repository->records().front().source == storage::CaptureHistorySource::LocalOcr,
+            "OCR entries must obey the original shared screenshot history count limit");
 }
 
 void waitForHistoryWrites(ScreenshotHistoryService& history, std::size_t expected,
