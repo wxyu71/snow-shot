@@ -13,6 +13,8 @@
 #include "snow_draw_engine_qt/snow_canvas_image.h"
 #include "../../test-support/virtualmemory.h"
 
+#include <snow/memory/pixel_buffer.h>
+
 #include <QApplication>
 #include <QColor>
 #include <QColorSpace>
@@ -1340,6 +1342,46 @@ void maskedMosaicMatchesReferenceAcrossCoverageAndOrigins() {
     }
 }
 
+void nearlyAlignedMosaicMatchesPixelAlignedCoverage() {
+    const QSize size(192, 128);
+    const QImage background = noisyPatternImage(size);
+    SceneDisplayInfo displayInfo{};
+    displayInfo.surface_width = size.width();
+    displayInfo.surface_height = size.height();
+    displayInfo.camera_zoom = 1.0;
+
+    SnowSceneDisplayItem filter{};
+    filter.kind = SNOW_SCENE_DISPLAY_ITEM_FILTER;
+    filter.width = 40.0;
+    filter.height = 40.0;
+    filter.filter = snow_filter_render_spec_resolve(0, 1.0);
+    filter.opacity = 1.0;
+    const auto render = [&](double offset) {
+        filter.center_x = -36.0 + offset;
+        filter.center_y = offset;
+        const SnowCanvasSceneItem item(filter);
+        QImage output(size, QImage::Format_ARGB32_Premultiplied);
+        output.fill(Qt::transparent);
+        QPainter painter(&output);
+        snow_canvas_renderer::renderSceneItems(snow_canvas_renderer::SceneRenderRequest{
+            &painter,
+            &displayInfo,
+            &item,
+            1,
+            QRegion(output.rect()),
+            nullptr,
+            0,
+            &background,
+        });
+        painter.end();
+        return output;
+    };
+    const QImage aligned = render(0.0);
+    require(aligned != background, "the aligned mosaic fixture must change the background");
+    require(render(-1e-7) == aligned && render(1e-7) == aligned,
+            "near-aligned mosaic bounds must preserve Alpha8 edge coverage");
+}
+
 void mosaicPlanningCropsDirtyOutputAndBatchesEquivalentBlocks() {
     const QSize size(192, 128);
     QImage background(size, QImage::Format_ARGB32_Premultiplied);
@@ -1373,8 +1415,9 @@ void mosaicPlanningCropsDirtyOutputAndBatchesEquivalentBlocks() {
     });
     dirtyPainter.end();
     const auto dirtyDiagnostics = snow_canvas_renderer::filterRenderDiagnosticsForCurrentThread();
-    require(dirtyDiagnostics.maskPixelCount == 64u * 64u,
-            "a dirty mosaic pass must filter only its required destination pixels");
+    require(dirtyDiagnostics.maskPixelCount == 0 &&
+                dirtyDiagnostics.constantOpacityRectDispatchCount == 1,
+            "an aligned dirty mosaic pass must avoid allocating a coverage mask");
     require(dirtyDiagnostics.peakEffectPixelCount == 64u * 64u,
             "mosaic effect diagnostics must report the actual destination size");
     require(dirtyDiagnostics.workingSurfacePixelCount <= 88u * 88u,
@@ -2221,6 +2264,74 @@ void nativeFilteredExportPreservesTranslucentBackdrop() {
             "a native filtered export with a shared backdrop preserves projection and alpha");
 }
 
+void scaledFilteredExportMatchesPreparedBackdrop() {
+    SnowCanvasRuntime runtime;
+    require(
+        !runtime
+             .applyAnnotationTransaction(QByteArrayLiteral(
+                 R"({"version":1,"operations":[{"type":"rectangle_filter","bounds":[8,4,30,20],"style":{"filter":"gaussian_blur","strength":0.5}}]})"))
+             .isEmpty(),
+        "the scaled export fixture includes a blur");
+    const auto check = [&](const QRectF& frame, const QList<CanvasExportSource>& sources,
+                           const QSize& outputSize) {
+        const auto prepared =
+            SnowCanvasRuntime::renderImageSourcesToImage(frame, outputSize, sources);
+        const auto expected = runtime.renderToImage(frame, outputSize, sources, prepared);
+        const auto actual = runtime.renderToImage(frame, outputSize, sources);
+        require(!actual.isNull() && actual == expected && actual.devicePixelRatio() == 1,
+                "scaled filter replay must preserve the prepared backdrop's sample phase");
+    };
+
+    const QRectF frame(0.25, -0.5, 60, 40);
+    QImage source(QSize(60, 40), QImage::Format_ARGB32_Premultiplied);
+    for (int y = 0; y < source.height(); ++y)
+        for (int x = 0; x < source.width(); ++x)
+            source.setPixelColor(x, y, QColor(x * 4, y * 6, (x * y) % 256, (x + y * 9) % 256));
+    QImage overlay = source.copy(0, 0, 32, 24);
+    overlay.setDevicePixelRatio(2.0);
+    for (const QSize size : {QSize(75, 50), QSize(90, 60), QSize(120, 80)}) {
+        check(frame, {{source, frame}}, size);
+        check(
+            frame,
+            {{source, frame}, {overlay, QRectF(15.75, 5.5, 30, 20), QRectF(21.5, 6.75, 21.25, 15)}},
+            size);
+    }
+
+    // These scale factors round the projected extent to opposite sides of an integer.
+    const QRectF smallFrame(0.25, -0.5, 25, 25);
+    const QImage smallSource = source.copy(0, 0, 7, 10);
+    for (const int side : {28, 29})
+        check(smallFrame, {{smallSource, smallFrame}}, QSize(side, side));
+}
+
+void mappedScaledFilteredExportPreservesTransparentGaps() {
+    SnowCanvasRuntime runtime;
+    require(
+        !runtime
+             .applyAnnotationTransaction(QByteArrayLiteral(
+                 R"({"version":1,"operations":[{"type":"rectangle_filter","bounds":[0,0,320,256],"style":{"filter":"gaussian_blur","strength":0.5}}]})"))
+             .isEmpty(),
+        "the mapped export fixture must filter the full frame");
+
+    QImage source(320, 256, QImage::Format_ARGB32_Premultiplied);
+    source.fill(QColor(40, 135, 220, 128));
+    const QRectF frame(source.rect());
+    const QList<CanvasExportSource> sources{{source, frame, QRectF(0, 0, 160, 256)}};
+    const QSize outputSize(640, 512);
+    const auto prepared = SnowCanvasRuntime::renderImageSourcesToImage(frame, outputSize, sources);
+    require(!prepared.isNull(), "the mapped export fixture must prepare a backdrop");
+    const auto expected = runtime.renderToImage(frame, outputSize, sources, prepared);
+    const auto actual = runtime.renderToImage(frame, outputSize, sources);
+    const auto diagnostics = snow_canvas_renderer::filterRenderDiagnosticsForCurrentThread();
+    require(diagnostics.peakWorkingPixelCount * sizeof(QRgb) >=
+                snow::memory::kMappedPixelBufferMinimum,
+            "scaled source replay must exercise a mapped compositor scratch raster");
+    require(!actual.isNull() && actual != prepared && actual == expected,
+            "scaled source replay on mapped scratch must match the prepared filtered backdrop");
+    require(actual.pixel(480, 256) == 0,
+            "mapped scratch must preserve transparency outside the replayed source coverage");
+}
+
 void annotatedExportUsesDirectSourceFastPath() {
     SnowCanvasRuntime runtime;
     SnowCanvasWidget canvas(runtime);
@@ -2324,6 +2435,16 @@ void scalarAvx2AndThreadingProduceIdenticalPixels() {
                 }
             }
         }
+        snow_canvas_filter_render::Parameters fineBlur;
+        fineBlur.type = 1;
+        fineBlur.logicalSigma = 1.4;
+        QImage scalar = source;
+        QImage optimized = source;
+        snow_canvas_filter_render::apply(scalar, fineBlur, nullptr,
+                                         snow_canvas_filter_render::ExecutionOptions{true, true});
+        snow_canvas_filter_render::apply(optimized, fineBlur);
+        require(scalar == optimized,
+                "full-resolution Gaussian must match the scalar box passes at raster edges");
     }
 }
 
@@ -2355,11 +2476,13 @@ void maskedKernelsMatchAcrossBackendsAndRespectBlurMemoryBound() {
     }
     const QRect affected(3, 2, size.width() - 8, size.height() - 7);
     const QImage croppedMask = mask.copy(affected);
-    for (std::uint32_t type : {2u, 3u, 4u, 6u}) {
+    for (std::uint32_t type : {0u, 2u, 3u, 4u, 6u}) {
         for (double strength : {0.0, 0.2, 0.5, 0.63, 1.0}) {
             snow_canvas_filter_render::Parameters parameters;
             parameters.type = type;
             parameters.strength = strength;
+            parameters.logicalBlockSize = 7.0;
+            parameters.gridOriginInImage = QPointF(3.0, -2.0);
             QImage scalar = destination;
             QImage optimized = destination;
             require(snow_canvas_filter_render::applyMasked(
@@ -2589,10 +2712,11 @@ void croppedCoverageWorkspaceAndFailurePathsStayValid() {
     require(maskedRegion == directRegion,
             "opaque-region reconstruction must match its Alpha8 union mask");
 
-    for (std::uint32_t type : {2u, 3u, 4u, 6u}) {
+    for (std::uint32_t type : {0u, 2u, 3u, 4u, 6u}) {
         snow_canvas_filter_render::Parameters color;
         color.type = type;
         color.strength = 0.5;
+        color.logicalBlockSize = 7.0;
         QImage maskedColor = source;
         QImage directColor = source;
         require(snow_canvas_filter_render::applyMasked(
@@ -2604,6 +2728,8 @@ void croppedCoverageWorkspaceAndFailurePathsStayValid() {
         require(maskedColor == directColor,
                 "direct color coverage must match the exact scalar Alpha8 reference");
 
+        if (type == 0)
+            continue;
         color.strength = 1.0;
         maskedColor = source;
         directColor = source;
@@ -3241,6 +3367,56 @@ void mixedEffectsPreservePaintOrderAcrossTiles() {
                     sparse == render(separated, dpr, true, true),
                 "culling a distant matching effect must not reorder the remaining effects");
     }
+}
+
+void groupedFilterMasksMatchAcrossFullAndPartialPaints() {
+    constexpr qreal dpr = 1.25;
+    const QSize viewportSize(32, 32);
+    QImage background(viewportSize * dpr, QImage::Format_ARGB32_Premultiplied);
+    background.setDevicePixelRatio(dpr);
+    background.fill(Qt::black);
+
+    SceneDisplayInfo info{};
+    info.surface_width = viewportSize.width();
+    info.surface_height = viewportSize.height();
+    info.camera_center_x = viewportSize.width() / 2.0;
+    info.camera_center_y = viewportSize.height() / 2.0;
+    info.camera_zoom = 1.0;
+
+    const auto inversion = [](const QRectF& bounds, double opacity) {
+        SnowSceneDisplayItem item{};
+        item.kind = SNOW_SCENE_DISPLAY_ITEM_FILTER;
+        item.center_x = bounds.center().x();
+        item.center_y = bounds.center().y();
+        item.width = bounds.width();
+        item.height = bounds.height();
+        item.filter = snow_filter_render_spec_resolve(3, 1.0);
+        item.opacity = opacity;
+        return SnowCanvasSceneItem(item);
+    };
+    // The inner rectangle has device-aligned edges even when the mask origin shifts.
+    const SnowCanvasSceneItem items[]{
+        inversion(QRectF(5.7, 10.6, 14.22, 19.13), 0.63),
+        inversion(QRectF(9 / dpr, 15 / dpr, 5 / dpr, 8 / dpr), 0.505)};
+    const auto paint = [&](QImage& image, const QRect& exposed) {
+        QPainter painter(&image);
+        const QRegion damage(exposed);
+        painter.setClipRegion(damage);
+        snow_canvas_renderer::renderSceneItems(
+            {&painter, &info, items, 2, damage, nullptr, 0, &background});
+        const auto diagnostics = snow_canvas_renderer::filterRenderDiagnosticsForCurrentThread();
+        require(diagnostics.batchedFilterCount == 1 && diagnostics.maskPixelCount > 0,
+                "both inversion rectangles must contribute to one raster mask");
+    };
+
+    QImage full(background.size(), background.format());
+    full.setDevicePixelRatio(dpr);
+    full.fill(Qt::transparent);
+    paint(full, QRect(QPoint(), viewportSize));
+
+    QImage partial = full;
+    paint(partial, QRect(0, 5, viewportSize.width(), viewportSize.height() - 5));
+    require(partial == full, "grouped filter mask coverage must be independent of repaint bounds");
 }
 
 void adjacentLayerBatchesEffectsAndKeepsSparseComponents() {
@@ -4190,6 +4366,8 @@ int main(int argc, char** argv) {
         sourceOnlyExportMatchesDocumentSamplingOnWorkers();
         plainExportUsesDirectSourceFastPath();
         nativeFilteredExportPreservesTranslucentBackdrop();
+        scaledFilteredExportMatchesPreparedBackdrop();
+        mappedScaledFilteredExportPreservesTransparentGaps();
         annotatedExportUsesDirectSourceFastPath();
         runtimeExportPreservesOffscreenSourceBoundaries();
         runtimeExportUsesExactFractionalProjection();
@@ -4262,6 +4440,7 @@ int main(int argc, char** argv) {
     mosaicIntensityDoesNotAffectTransparency();
     mosaicRenderingIsIndependentOfFilterBounds();
     maskedMosaicMatchesReferenceAcrossCoverageAndOrigins();
+    nearlyAlignedMosaicMatchesPixelAlignedCoverage();
     mosaicPlanningCropsDirtyOutputAndBatchesEquivalentBlocks();
     movedFiltersMatchAFullRenderAfterDirtyRectangleUpdate();
     filteredBackgroundIsCompositedOnce();
@@ -4278,6 +4457,8 @@ int main(int argc, char** argv) {
     sourceOnlyExportMatchesDocumentSamplingOnWorkers();
     plainExportUsesDirectSourceFastPath();
     nativeFilteredExportPreservesTranslucentBackdrop();
+    scaledFilteredExportMatchesPreparedBackdrop();
+    mappedScaledFilteredExportPreservesTransparentGaps();
     annotatedExportUsesDirectSourceFastPath();
     scalarAvx2AndThreadingProduceIdenticalPixels();
     maskedKernelsMatchAcrossBackendsAndRespectBlurMemoryBound();
@@ -4289,6 +4470,7 @@ int main(int argc, char** argv) {
     runtimeExportUsesExactFractionalProjection();
     explicitRenderPlanValidatesBoundariesAndCrops();
     mixedEffectsPreservePaintOrderAcrossTiles();
+    groupedFilterMasksMatchAcrossFullAndPartialPaints();
     adjacentLayerBatchesEffectsAndKeepsSparseComponents();
     distantSameEffectFiltersUseIndependentSpatialGroups();
     filterSourceCacheKeepsOverlappingZBoundariesSeparate();

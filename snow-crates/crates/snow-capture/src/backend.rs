@@ -170,6 +170,9 @@ impl Default for CaptureSampleMetadata {
 }
 
 pub(crate) trait MonitorCapturer: Send {
+    #[cfg(windows)]
+    fn set_acquisition(&mut self, _acquisition: crate::first_frame::Acquisition) {}
+
     /// Persistent native windows may retain verified geometry while desktop
     /// discovery omits them (for example during minimization). The default
     /// keeps ordinary snapshot and recording inspection policies unchanged.
@@ -324,6 +327,13 @@ pub(crate) trait MonitorCapturer: Send {
     /// discard capture-time pixel surfaces that are expensive to retain while
     /// idle. This method is idempotent.
     fn release_capture_access(&mut self) {}
+
+    /// Close capture access and keep only preparation safe for the next snapshot.
+    /// Returning false leaves cleanup and preparation to the session.
+    #[cfg(windows)]
+    fn park_after_snapshot(&mut self) -> bool {
+        false
+    }
 
     /// Whether this capturer currently owns active OS capture access.
     fn capture_access_active(&self) -> bool {

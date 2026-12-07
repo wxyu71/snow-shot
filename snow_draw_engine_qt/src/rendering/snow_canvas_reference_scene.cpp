@@ -147,6 +147,15 @@ bool SnowCanvasReferenceScene::render(SnowRuntime runtime,
 
     const auto backgroundRevision =
         request.backgroundRenderer != nullptr ? request.backgroundRenderer->contentRevision() : 0;
+    const auto originalBackgroundRevision =
+        request.backgroundRenderer != nullptr
+            ? request.backgroundRenderer->originalBackgroundRevision()
+            : 0;
+    const bool originalBackgroundChanged =
+        m_backgroundRenderer != request.backgroundRenderer ||
+        m_originalBackgroundRevision != originalBackgroundRevision;
+    if (originalBackgroundChanged)
+        snow_canvas_filter_tile_cache::invalidateNamespace(this);
     const auto purpose = request.backgroundContext != nullptr
                              ? request.backgroundContext->purpose
                              : SnowCanvasRenderContext::Purpose::Widget;
@@ -155,8 +164,7 @@ bool SnowCanvasReferenceScene::render(SnowRuntime runtime,
     sourceRequest.spotlightCutoutCount = m_displayCache.spotlightCutoutCount();
     const auto spotlightKey = snow_canvas_renderer::spotlightFingerprint(sourceRequest);
     const bool fullRebuild =
-        m_image.isNull() || m_spotlightFingerprint != spotlightKey ||
-        m_backgroundRenderer != request.backgroundRenderer ||
+        m_image.isNull() || m_spotlightFingerprint != spotlightKey || originalBackgroundChanged ||
         m_backgroundRevision != backgroundRevision || m_renderPurpose != purpose ||
         m_clearBackgroundEnabled != request.clearBackgroundEnabled ||
         m_font != request.painter->font() || m_renderHints != request.painter->renderHints();
@@ -168,13 +176,14 @@ bool SnowCanvasReferenceScene::render(SnowRuntime runtime,
             if (m_image.isNull())
                 return false;
         }
+        const QColor clearColor =
+            request.clearBackgroundEnabled
+                ? snow_canvas_renderer::toQColor(m_displayCache.sceneInfo().clear_color)
+                : QColor(Qt::transparent);
         QPainter painter(&m_image);
         painter.setClipRegion(damage);
         painter.setCompositionMode(QPainter::CompositionMode_Source);
-        painter.fillRect(m_image.rect(), request.clearBackgroundEnabled
-                                             ? snow_canvas_renderer::toQColor(
-                                                   m_displayCache.sceneInfo().clear_color)
-                                             : Qt::transparent);
+        painter.fillRect(m_image.rect(), clearColor);
         painter.setCompositionMode(QPainter::CompositionMode_SourceOver);
         snow_canvas_renderer::copyPainterFontAndHints(painter, *request.painter);
         const SnowCanvasRenderContext context{m_image.rect(), damage, sourceTransform(), 1.0,
@@ -193,6 +202,7 @@ bool SnowCanvasReferenceScene::render(SnowRuntime runtime,
         sourceRequest.penMaskAtlas = &m_penMasks;
         sourceRequest.enableFilterTileCache = false;
         sourceRequest.enableOriginalBackgroundCache = true;
+        sourceRequest.replaceTargetPixels = clearColor.alpha() == 0;
         sourceRequest.cacheNamespace = this;
         sourceRequest.executionPlan = nullptr;
         sourceRequest.renderPlan = nullptr;
@@ -203,6 +213,7 @@ bool SnowCanvasReferenceScene::render(SnowRuntime runtime,
         m_pendingDamage = {};
         m_spotlightFingerprint = spotlightKey;
         m_backgroundRevision = backgroundRevision;
+        m_originalBackgroundRevision = originalBackgroundRevision;
         m_renderPurpose = purpose;
         m_backgroundRenderer = request.backgroundRenderer;
         m_clearBackgroundEnabled = request.clearBackgroundEnabled;
@@ -226,14 +237,6 @@ bool SnowCanvasReferenceScene::render(SnowRuntime runtime,
         // includes its entire backdrop, so composite it exactly once, including Spotlight.
         painter.setCompositionMode(QPainter::CompositionMode_SourceOver);
     } else {
-        painter.setCompositionMode(QPainter::CompositionMode_Source);
-        if (request.backgroundContext != nullptr) {
-            painter.fillRect(
-                request.backgroundContext->viewportRect,
-                request.clearBackgroundEnabled
-                    ? snow_canvas_renderer::toQColor(m_displayCache.sceneInfo().clear_color)
-                    : Qt::transparent);
-        }
         // The reference owns pixels only inside its canvas rectangle. Spotlight also
         // covers the surrounding viewport; Source presentation replaces the interior
         // (including transparent pixels) so the backdrop is never composited twice.
@@ -242,6 +245,17 @@ bool SnowCanvasReferenceScene::render(SnowRuntime runtime,
                                     qFloor(target.bottom()) - qCeil(target.top()));
         const QRegion outside = request.exposedRegion.subtracted(QRegion(coveredInterior));
         if (!outside.isEmpty()) {
+            if (request.backgroundContext != nullptr) {
+                painter.save();
+                painter.setClipRegion(outside, Qt::IntersectClip);
+                painter.setCompositionMode(QPainter::CompositionMode_Source);
+                painter.fillRect(
+                    request.backgroundContext->viewportRect,
+                    request.clearBackgroundEnabled
+                        ? snow_canvas_renderer::toQColor(m_displayCache.sceneInfo().clear_color)
+                        : Qt::transparent);
+                painter.restore();
+            }
             painter.setCompositionMode(QPainter::CompositionMode_SourceOver);
             snow_canvas_renderer::renderSpotlightBackdrop(painter, request, outside);
         }

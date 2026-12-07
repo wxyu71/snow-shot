@@ -1,5 +1,6 @@
 #![allow(clippy::missing_safety_doc)]
 use snow_audio_recorder::{AudioControlHandle, AudioLevelsSnapshot, AudioMonitor, AudioSourceKind};
+use snow_capture::error::FirstFrameTimeoutKind;
 mod clip;
 mod deferred;
 #[cfg(test)]
@@ -24,7 +25,15 @@ use std::path::PathBuf;
 use std::ptr;
 use std::sync::atomic::{AtomicUsize, Ordering};
 thread_local! {
-    static LAST_ERROR: RefCell<CString> = RefCell::new(CString::new("").expect("empty string is valid C string"));
+    static LAST_ERROR: RefCell<(CString, SnowRecordingErrorStatus)> = RefCell::new((CString::default(), SnowRecordingErrorStatus::Other));
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SnowRecordingErrorStatus {
+    Other = 0,
+    FirstFrameTimeout = 1,
+    BlockingFirstFrameTimeout = 2,
 }
 
 fn sanitize_cstring(value: impl AsRef<str>) -> CString {
@@ -40,14 +49,31 @@ fn sanitize_cstring(value: impl AsRef<str>) -> CString {
 
 fn set_last_error(error: impl ToString) {
     LAST_ERROR.with(|slot| {
-        *slot.borrow_mut() = sanitize_cstring(error.to_string());
+        slot.replace((
+            sanitize_cstring(error.to_string()),
+            SnowRecordingErrorStatus::Other,
+        ))
     });
 }
 
+fn set_recording_error(error: ScreenRecorderError) {
+    let status = match error.first_frame_timeout_kind() {
+        Some(FirstFrameTimeoutKind::Exhausted) => SnowRecordingErrorStatus::FirstFrameTimeout,
+        Some(FirstFrameTimeoutKind::BlockingCall) => {
+            SnowRecordingErrorStatus::BlockingFirstFrameTimeout
+        }
+        None => SnowRecordingErrorStatus::Other,
+    };
+    LAST_ERROR.with(|slot| slot.replace((sanitize_cstring(error.to_string()), status)));
+}
+
 fn clear_last_error() {
-    LAST_ERROR.with(|slot| {
-        *slot.borrow_mut() = CString::new("").expect("empty string is valid C string");
-    });
+    LAST_ERROR.with(|slot| slot.replace((CString::default(), SnowRecordingErrorStatus::Other)));
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn snow_recording_last_error_status() -> SnowRecordingErrorStatus {
+    LAST_ERROR.with(|slot| slot.borrow().1)
 }
 
 // Live meters and the current recording backend also use this entry point
@@ -113,6 +139,67 @@ pub unsafe extern "C" fn snow_recording_session_capture_viewport(
             width: snapshot.source.width,
             height: snapshot.source.height,
         };
+    }
+    1
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SnowRecordingDesktopRect {
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+}
+
+impl From<snow_media::geometry::DesktopRect> for SnowRecordingDesktopRect {
+    fn from(rect: snow_media::geometry::DesktopRect) -> Self {
+        Self {
+            x: rect.x,
+            y: rect.y,
+            width: rect.width,
+            height: rect.height,
+        }
+    }
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SnowRecordingFollowSnapshot {
+    sequence: u64,
+    sampled_at_us: u64,
+    display_id: u64,
+    display_bounds: SnowRecordingDesktopRect,
+    crop: SnowRecordingDesktopRect,
+    target_x: f64,
+    target_y: f64,
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn snow_recording_session_follow_snapshot(
+    session: *const SnowRecordingSessionImpl,
+    output: *mut SnowRecordingFollowSnapshot,
+) -> u8 {
+    if output.is_null() {
+        return 0;
+    }
+    let snapshot = match unsafe { session.as_ref() }.and_then(|session| session.recording.as_ref())
+    {
+        Some(RecordingSessionKind::Direct(recording)) => recording.follow_snapshot(),
+        Some(RecordingSessionKind::Deferred(recording)) => recording.follow_snapshot(),
+        _ => None,
+    };
+    let Some(snapshot) = snapshot else { return 0 };
+    unsafe {
+        output.write(SnowRecordingFollowSnapshot {
+            sequence: snapshot.sequence,
+            sampled_at_us: snapshot.sampled_at.as_micros().min(u128::from(u64::MAX)) as u64,
+            display_id: snapshot.display_id,
+            display_bounds: snapshot.display_bounds.into(),
+            crop: snapshot.crop.into(),
+            target_x: snapshot.target.0,
+            target_y: snapshot.target.1,
+        });
     }
     1
 }
@@ -873,7 +960,7 @@ pub extern "C" fn snow_recording_session_start(session: *mut SnowRecordingSessio
             1
         }
         Err(error) => {
-            set_last_error(error);
+            set_recording_error(error);
             0
         }
     }
@@ -971,7 +1058,9 @@ fn direct_result_for_error(error: &ScreenRecorderError) -> SnowRecordingResult {
         ScreenRecorderError::Capture(snow_capture::error::CaptureError::MonitorLost) => {
             SnowRecordingResult::TargetUnavailable
         }
-        ScreenRecorderError::Capture(_) => SnowRecordingResult::CaptureError,
+        ScreenRecorderError::Capture(_) | ScreenRecorderError::CaptureRecovery { .. } => {
+            SnowRecordingResult::CaptureError
+        }
         ScreenRecorderError::Audio(_) | ScreenRecorderError::Encode(_) => {
             SnowRecordingResult::EncoderError
         }
@@ -1522,7 +1611,7 @@ pub extern "C" fn snow_recording_session_stop(
         }
         Err(error) => {
             let result = direct_result_for_error(&error);
-            set_last_error(error);
+            set_recording_error(error);
             result
         }
     }
@@ -1746,7 +1835,7 @@ fn stop_and_export_recording(
         Ok(artifact) => artifact,
         Err(error) => {
             session.state = RecordingState::Stopped;
-            set_last_error(error);
+            set_recording_error(error);
             return 0;
         }
     };
@@ -1807,12 +1896,38 @@ pub unsafe extern "C" fn snow_recording_session_stop_and_export(
 
 #[unsafe(no_mangle)]
 pub extern "C" fn snow_recording_last_error_message() -> *const c_char {
-    LAST_ERROR.with(|slot| slot.borrow().as_ptr())
+    LAST_ERROR.with(|slot| slot.borrow().0.as_ptr())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn first_frame_timeout_keeps_recording_capture_status_through_finalization() {
+        #[cfg(windows)]
+        {
+            let deadline = snow_capture::first_frame::FirstFrameDeadline::snapshot_named(
+                "monitor",
+                std::time::Instant::now() - std::time::Duration::from_secs(2),
+            );
+            let error = ScreenRecorderError::CaptureRecovery {
+                cause: deadline.check().unwrap_err(),
+                recovery: Box::new(ScreenRecorderError::Export("retained capture".into())),
+            };
+            assert!(direct_result_for_error(&error) == SnowRecordingResult::CaptureError);
+            set_recording_error(error);
+            assert_eq!(
+                snow_recording_last_error_status(),
+                SnowRecordingErrorStatus::FirstFrameTimeout
+            );
+        }
+        clear_last_error();
+        assert_eq!(
+            snow_recording_last_error_status(),
+            SnowRecordingErrorStatus::Other
+        );
+    }
 
     fn read_config_from_exact_prefix(
         config: &SnowCaptureDirectRecordingConfig,
@@ -2076,7 +2191,9 @@ mod tests {
 
     #[test]
     fn capture_viewport_ffi_is_unavailable_until_output_accepts_a_frame() {
-        let config = direct_config(c"viewport.mp4");
+        let mut config = direct_config(c"viewport.mp4");
+        config.capture_backend = 0;
+        config.follow_mouse = 1;
         for deferred in [false, true] {
             let config = parse_direct_recording_config(&config).unwrap();
             let recording = if deferred {
@@ -2103,6 +2220,24 @@ mod tests {
                 width: 300.5,
                 height: 150.75,
             };
+            let mut follow = SnowRecordingFollowSnapshot {
+                sequence: 99,
+                ..Default::default()
+            };
+            let untouched = follow;
+            assert_eq!(
+                unsafe { snow_recording_session_follow_snapshot(&session, &mut follow) },
+                0
+            );
+            assert_eq!(
+                unsafe { snow_recording_session_follow_snapshot(ptr::null(), &mut follow) },
+                0
+            );
+            assert_eq!(
+                unsafe { snow_recording_session_follow_snapshot(&session, ptr::null_mut()) },
+                0
+            );
+            assert_eq!(follow, untouched);
             let mut viewport = sentinel;
             assert_eq!(
                 unsafe { snow_recording_session_capture_viewport(&session, &mut viewport) },

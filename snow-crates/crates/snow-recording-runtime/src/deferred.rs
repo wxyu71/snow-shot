@@ -259,6 +259,10 @@ impl DeferredRecordingSession {
         self.capture_controls.viewport.snapshot()
     }
 
+    pub fn follow_snapshot(&self) -> Option<crate::FollowSnapshot> {
+        self.capture_controls.viewport.follow_snapshot()
+    }
+
     pub fn audio_control(&self) -> AudioControlHandle {
         self.capture_controls.audio.clone()
     }
@@ -491,10 +495,11 @@ fn retain_source_failure(
     error: ScreenRecorderError,
 ) -> ScreenRecorderError {
     let path = directory.keep();
-    ScreenRecorderError::Export(format!(
+    let detail = format!(
         "{error}; recorded source files are retained in {}",
         path.display()
-    ))
+    );
+    error.with_recovery(ScreenRecorderError::Export(detail))
 }
 
 fn finalize_source(
@@ -713,11 +718,18 @@ fn run_capture(
         if let Some((capture, canvas, encoder)) = native {
             (encoder, DirectCapture::Gpu(capture), Some(canvas))
         } else {
+            let capture = negotiation
+                .take_capture_deadline()
+                .map(|deadline| DirectCapture::cpu_with_deadline(config, true, Some(deadline)))
+                .transpose()?;
             (
                 StreamingEncoder::builder(source)
                     .recording_source()
                     .create()?,
-                DirectCapture::cpu(config, true)?,
+                match capture {
+                    Some(capture) => capture,
+                    None => DirectCapture::cpu(config, true)?,
+                },
                 None,
             )
         };
@@ -1035,9 +1047,10 @@ fn run_capture(
                         }
                     }
                 }
-                capture_controls
-                    .viewport
-                    .publish(frame.metadata().capture_transform());
+                capture_controls.viewport.publish(
+                    frame.metadata().capture_transform(),
+                    frame.metadata().follow_sample(),
+                );
                 source_changed = false;
                 frame_index.push(slot.pts)?;
                 admitted = true;
@@ -1937,7 +1950,7 @@ mod tests {
         assert_eq!(input.hook_point((-150, 60)), (100, 100));
         let clock = RecordingClock::new(Instant::now());
         let source = DesktopRect {
-            space: DesktopSpace::PhysicalPixels,
+            space: input.geometry.desktop.space,
             x: -150.0,
             y: 30.0,
             width: 50.0,

@@ -159,12 +159,16 @@ void ScreenshotOverlayCoordinator::hideOverlayWindowsImmediately(
     // Detach the compositor frame before the first hide. Renderer/backing-store
     // destruction can wait for export, but a hidden native window can retain its
     // last presented frame even after the deferred maintenance pass destroys it.
+    m_uiHost.releaseCapturePopups();
     m_uiHost.hideToolbar();
     m_uiHost.hideShortcutHints();
     SNOW_SHOT_PIN_PERF_MILESTONE("overlay.toolbar_hidden");
     displaySession.forEachOverlay([](qsizetype, ScreenshotOverlayWindow* overlay) {
         if (overlay == nullptr) {
             return;
+        }
+        if (auto* canvas = overlay->canvas()) {
+            canvas->discardEffectPreviews();
         }
         overlay->hideForNativeSurfaceRelease();
     });
@@ -177,24 +181,10 @@ void ScreenshotOverlayCoordinator::hideOverlayWindows(
     // The full hide is used once an active export has settled. Clear each
     // overlay's render state, then synchronously retire its native surface and
     // desktop-sized backing store. The pooled QWidget graph remains reusable.
-    if (m_overlayMaintenancePending) {
-        flushDeferredOverlayMaintenance(displaySession);
-        return;
+    if (!m_overlayMaintenancePending) {
+        hideOverlayWindowsImmediately(displaySession);
     }
-
-    m_uiHost.resetToolbarForNewCapture();
-    m_uiHost.hideToolbar();
-    m_uiHost.hideShortcutHints();
-    displaySession.forEachOverlay([this](qsizetype, ScreenshotOverlayWindow* overlay) {
-        if (overlay == nullptr) {
-            return;
-        }
-        overlay->setCanvasClearBackgroundEnabled(false);
-        m_canvasPresenter.clearOverlayCanvas(overlay);
-        overlay->releaseNativeSurface();
-    });
-    m_uiHost.releaseToolbarNativeSurface();
-    m_overlayMaintenancePending = false;
+    flushDeferredOverlayMaintenance(displaySession);
 }
 
 void ScreenshotOverlayCoordinator::flushDeferredOverlayMaintenance(
@@ -203,6 +193,7 @@ void ScreenshotOverlayCoordinator::flushDeferredOverlayMaintenance(
         return;
     }
     displaySession.forEachOverlay([this](qsizetype, ScreenshotOverlayWindow* overlay) {
+        overlay->setCanvasClearBackgroundEnabled(false);
         m_canvasPresenter.clearOverlayCanvas(overlay);
         overlay->releaseNativeSurface();
     });
@@ -241,7 +232,7 @@ void ScreenshotOverlayCoordinator::setScrollingCaptureMode(
 
 void ScreenshotOverlayCoordinator::setScrollingResultPreview(
     const ScreenshotDisplaySession& displaySession, const QImage& image, const QRectF& canvasRect,
-    std::optional<Qt::Orientation> cropGuide) {
+    const ScreenshotScrollingCropGuides& cropGuides) {
     const QRectF selection = canvasRect.normalized();
     if (image.isNull() || !selection.isValid() || selection.isEmpty()) {
         clearScrollingResultPreview(displaySession);
@@ -271,7 +262,8 @@ void ScreenshotOverlayCoordinator::setScrollingResultPreview(
             return;
         }
         if (selection.intersects(ScreenshotGeometryMapper::displayCanvasRect(display))) {
-            overlay->setScrollingResultPreview(image, selection, overlay == statusOwner, cropGuide);
+            overlay->setScrollingResultPreview(image, selection, overlay == statusOwner,
+                                               cropGuides);
         } else {
             overlay->clearScrollingResultPreview();
         }
