@@ -92,34 +92,38 @@ class CommunityCloudOcrWidgetTests final : public QObject {
 
     void productionWidgetExposesPaddleAndCompatibleFormats() {
         CloudOcrSettingsWidget widget;
-        auto* engine = widget.findChild<OcrCombo*>(QStringLiteral("onlineOcrEngine"));
+        auto* advanced = widget.findChild<QPushButton*>(QStringLiteral("paddleOcrAdvanced"));
         auto* output = widget.findChild<OcrCombo*>(QStringLiteral("onlineOcrOutputFormat"));
         auto* endpoint = widget.findChild<QLineEdit*>(QStringLiteral("paddleOcrApiUrl"));
         auto* token = widget.findChild<QLineEdit*>(QStringLiteral("paddleOcrAccessToken"));
         auto* model = widget.findChild<OcrCombo*>(QStringLiteral("paddleOcrModel"));
-        auto* save = widget.findChild<QPushButton*>(QStringLiteral("paddleOcrSave"));
         auto* test = widget.findChild<QPushButton*>(QStringLiteral("paddleOcrTestConnection"));
         auto* status = widget.findChild<QLabel*>(QStringLiteral("paddleOcrConnectionStatus"));
 
-        QVERIFY(engine);
+        QVERIFY(advanced);
         QVERIFY(output);
         QVERIFY(endpoint);
         QVERIFY(token);
         QVERIFY(model);
-        QVERIFY(save);
         QVERIFY(test);
         QVERIFY(status);
 #ifdef SNOW_CLOUD_OCR_ADQT_TEST
         QVERIFY(qobject_cast<adqt::widgets::AdLineEdit*>(endpoint));
         QVERIFY(qobject_cast<adqt::widgets::AdPasswordEdit*>(token));
-        QVERIFY(qobject_cast<adqt::widgets::AdButton*>(save));
+        QVERIFY(qobject_cast<adqt::widgets::AdButton*>(advanced));
         QVERIFY(qobject_cast<adqt::widgets::AdButton*>(test));
 #endif
         QVERIFY(!widget.findChild<OcrCombo*>(QStringLiteral("onlineOcrVisionModel")));
-        QCOMPARE(comboCount(engine), 1);
-        QCOMPARE(comboValue(engine), QStringLiteral("paddleocr"));
-        QCOMPARE(comboFind(engine, QStringLiteral("vision")), -1);
-        QVERIFY(!engine->isEnabled());
+        QVERIFY(!widget.findChild<OcrCombo*>(QStringLiteral("onlineOcrEngine")));
+        QVERIFY(!widget.findChild<QPushButton*>(QStringLiteral("paddleOcrSave")));
+        widget.show();
+        QVERIFY(!model->isVisible());
+        QVERIFY(!output->isVisible());
+        advanced->click();
+        QVERIFY(model->isVisible());
+        QVERIFY(output->isVisible());
+        advanced->click();
+        QVERIFY(!model->isVisible());
         QCOMPARE(comboCount(output), 4);
         QCOMPARE(comboValue(output), QStringLiteral("markdown"));
         QVERIFY(comboFind(output, QStringLiteral("html")) >= 0);
@@ -139,27 +143,23 @@ class CommunityCloudOcrWidgetTests final : public QObject {
         CloudOcrContextTranslator translator;
         QVERIFY(QCoreApplication::installTranslator(&translator));
         CloudOcrSettingsWidget widget;
-        auto* engine = widget.findChild<OcrCombo*>(QStringLiteral("onlineOcrEngine"));
+        auto* advanced = widget.findChild<QPushButton*>(QStringLiteral("paddleOcrAdvanced"));
         auto* output = widget.findChild<OcrCombo*>(QStringLiteral("onlineOcrOutputFormat"));
         auto* model = widget.findChild<OcrCombo*>(QStringLiteral("paddleOcrModel"));
-        auto* save = widget.findChild<QPushButton*>(QStringLiteral("paddleOcrSave"));
         auto* test = widget.findChild<QPushButton*>(QStringLiteral("paddleOcrTestConnection"));
-        QVERIFY(engine);
+        QVERIFY(advanced);
         QVERIFY(output);
         QVERIFY(model);
-        QVERIFY(save);
         QVERIFY(test);
-        QCOMPARE(engine->currentText(), QStringLiteral("translated: Baidu PaddleOCR (AI Studio)"));
+        QCOMPARE(advanced->text(), QStringLiteral("translated: Advanced settings"));
         QCOMPARE(output->currentText(), QStringLiteral("Markdown"));
-        QCOMPARE(save->text(), QStringLiteral("translated: Save"));
         QCOMPARE(test->text(), QStringLiteral("translated: Test connection"));
-        QCOMPARE(comboValue(engine), QStringLiteral("paddleocr"));
         QCOMPARE(comboValue(output), QStringLiteral("markdown"));
         QCOMPARE(model->currentText(), QStringLiteral("translated: Automatic"));
         QCOMPARE(comboValue(model), QStringLiteral("auto"));
         QCoreApplication::removeTranslator(&translator);
         widget.retranslateUi();
-        QCOMPARE(save->text(), QStringLiteral("Save"));
+        QCOMPARE(advanced->text(), QStringLiteral("Advanced settings"));
     }
 
     void widgetAutoSavesAndRestoresWithoutSaveButton() {
@@ -228,18 +228,15 @@ class CommunityCloudOcrWidgetTests final : public QObject {
         auto* endpoint = widget.findChild<QLineEdit*>(QStringLiteral("paddleOcrApiUrl"));
         auto* token = widget.findChild<QLineEdit*>(QStringLiteral("paddleOcrAccessToken"));
         auto* model = widget.findChild<OcrCombo*>(QStringLiteral("paddleOcrModel"));
-        auto* save = widget.findChild<QPushButton*>(QStringLiteral("paddleOcrSave"));
         auto* status = widget.findChild<QLabel*>(QStringLiteral("paddleOcrConnectionStatus"));
         QVERIFY(endpoint);
         QVERIFY(token);
         QVERIFY(model);
-        QVERIFY(save);
         QVERIFY(status);
 
         endpoint->setText(QStringLiteral("not-a-url"));
         token->setText(QStringLiteral("test-token"));
-        QTest::mouseClick(save, Qt::LeftButton);
-        QVERIFY(status->text().contains(QStringLiteral("valid HTTPS URL")));
+        QTRY_VERIFY(status->text().contains(QStringLiteral("valid HTTPS API URL")));
 
         endpoint->setText(QStringLiteral("http://127.0.0.1:5102"));
         comboSelect(model, QStringLiteral("PP-OCRv6"));
@@ -248,8 +245,9 @@ class CommunityCloudOcrWidgetTests final : public QObject {
         QCOMPARE(comboCount(output), 2);
         QCOMPARE(comboValue(output), QStringLiteral("text"));
         comboSelect(output, QStringLiteral("jsonl"));
-        QTest::mouseClick(save, Qt::LeftButton);
-        QCOMPARE(status->text(), QStringLiteral("PaddleOCR configuration saved."));
+        QTRY_COMPARE(snow_shot::network::readCommunityCloudOcrSettings().outputFormat,
+                     QStringLiteral("jsonl"));
+        QVERIFY(status->text().isEmpty());
 
         const auto stored = snow_shot::network::readCommunityCloudOcrSettings();
         QCOMPARE(stored.apiUrl, QStringLiteral("http://127.0.0.1:5102"));

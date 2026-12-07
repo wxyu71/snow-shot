@@ -153,6 +153,22 @@
     <context>
         <name>CloudOcrSettingsWidget</name>
         <message>
+            <source>Advanced settings</source>
+            <translation>高级设置</translation>
+        </message>
+        <message>
+            <source>Hide advanced settings</source>
+            <translation>收起高级设置</translation>
+        </message>
+        <message>
+            <source>Enter your PaddleOCR access token and API URL, then test the connection. Settings are saved automatically. Online OCR sends images to this service.</source>
+            <translation>填写 PaddleOCR 访问令牌和 API 地址，然后测试连接。设置会自动保存。在线识别会向此服务发送图片。</translation>
+        </message>
+        <message>
+            <source>Enter a valid HTTPS API URL. Changes have not been saved.</source>
+            <translation>请输入有效的 HTTPS API 地址。更改尚未保存。</translation>
+        </message>
+        <message>
             <source>Access Token</source>
             <translation>访问令牌</translation>
         </message>
@@ -163,10 +179,6 @@
         <message>
             <source>Automatic selects a compatible model and switches on daily quota exhaustion.</source>
             <translation>自动选择兼容模型，达到每日配额后切换。</translation>
-        </message>
-        <message>
-            <source>Baidu PaddleOCR (AI Studio)</source>
-            <translation>百度 PaddleOCR（AI Studio）</translation>
         </message>
         <message>
             <source>Connection failed: %1</source>
@@ -185,20 +197,12 @@
             <translation>请先输入有效的 HTTPS 地址和访问令牌。</translation>
         </message>
         <message>
-            <source>Enter a valid HTTPS URL and Access Token for PaddleOCR.</source>
-            <translation>请输入有效的 PaddleOCR HTTPS 地址和访问令牌。</translation>
-        </message>
-        <message>
             <source>Get Access Token</source>
             <translation>获取访问令牌</translation>
         </message>
         <message>
             <source>HTML (local conversion)</source>
             <translation>HTML（本地转换）</translation>
-        </message>
-        <message>
-            <source>OCR engine</source>
-            <translation>识别引擎</translation>
         </message>
         <message>
             <source>Open the official AI Studio Access Token page</source>
@@ -213,20 +217,12 @@
             <translation>PaddleOCR AI Studio API 地址</translation>
         </message>
         <message>
-            <source>PaddleOCR configuration saved.</source>
-            <translation>PaddleOCR 配置已保存。</translation>
-        </message>
-        <message>
             <source>PaddleOCR model</source>
             <translation>PaddleOCR 模型</translation>
         </message>
         <message>
             <source>Plain text</source>
             <translation>纯文本</translation>
-        </message>
-        <message>
-            <source>Save</source>
-            <translation>保存</translation>
         </message>
         <message>
             <source>Sends a small OCR sample directly to the selected PaddleOCR provider; this can consume API quota.</source>

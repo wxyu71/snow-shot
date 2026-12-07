@@ -153,6 +153,22 @@
     <context>
         <name>CloudOcrSettingsWidget</name>
         <message>
+            <source>Advanced settings</source>
+            <translation>Дополнительные настройки</translation>
+        </message>
+        <message>
+            <source>Hide advanced settings</source>
+            <translation>Скрыть дополнительные настройки</translation>
+        </message>
+        <message>
+            <source>Enter your PaddleOCR access token and API URL, then test the connection. Settings are saved automatically. Online OCR sends images to this service.</source>
+            <translation>Введите токен доступа и URL API PaddleOCR, затем проверьте подключение. Настройки сохраняются автоматически. Онлайн-OCR отправляет изображения в этот сервис.</translation>
+        </message>
+        <message>
+            <source>Enter a valid HTTPS API URL. Changes have not been saved.</source>
+            <translation>Введите действительный HTTPS URL API. Изменения не сохранены.</translation>
+        </message>
+        <message>
             <source>Access Token</source>
             <translation>Токен доступа</translation>
         </message>
@@ -163,10 +179,6 @@
         <message>
             <source>Automatic selects a compatible model and switches on daily quota exhaustion.</source>
             <translation>Автоматический режим выбирает совместимую модель и переключается на другую при исчерпании дневной квоты.</translation>
-        </message>
-        <message>
-            <source>Baidu PaddleOCR (AI Studio)</source>
-            <translation>Baidu PaddleOCR (AI Studio)</translation>
         </message>
         <message>
             <source>Connection failed: %1</source>
@@ -185,20 +197,12 @@
             <translation>Перед проверкой введите корректный HTTPS URL и токен доступа.</translation>
         </message>
         <message>
-            <source>Enter a valid HTTPS URL and Access Token for PaddleOCR.</source>
-            <translation>Введите корректный HTTPS URL и токен доступа PaddleOCR.</translation>
-        </message>
-        <message>
             <source>Get Access Token</source>
             <translation>Получить токен доступа</translation>
         </message>
         <message>
             <source>HTML (local conversion)</source>
             <translation>HTML (локальное преобразование)</translation>
-        </message>
-        <message>
-            <source>OCR engine</source>
-            <translation>Система OCR</translation>
         </message>
         <message>
             <source>Open the official AI Studio Access Token page</source>
@@ -213,20 +217,12 @@
             <translation>URL API PaddleOCR AI Studio</translation>
         </message>
         <message>
-            <source>PaddleOCR configuration saved.</source>
-            <translation>Настройки PaddleOCR сохранены.</translation>
-        </message>
-        <message>
             <source>PaddleOCR model</source>
             <translation>Модель PaddleOCR</translation>
         </message>
         <message>
             <source>Plain text</source>
             <translation>Обычный текст</translation>
-        </message>
-        <message>
-            <source>Save</source>
-            <translation>Сохранить</translation>
         </message>
         <message>
             <source>Sends a small OCR sample directly to the selected PaddleOCR provider; this can consume API quota.</source>

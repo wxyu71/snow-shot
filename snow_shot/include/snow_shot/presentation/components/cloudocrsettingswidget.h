@@ -22,29 +22,27 @@ class CloudOcrSettingsWidget final : public SettingsCustomWidget {
     void retranslateUi() override;
 
   private:
-    void save();
     void scheduleAutoSave();
     void flushAutoSave();
-    bool persistOptions(const snow_shot::network::BaiduPaddleOcrClient::Options& options,
-                        bool reportSuccess);
+    bool persistOptions(const snow_shot::network::BaiduPaddleOcrClient::Options& options);
     void testConnection();
     void setTesting(bool busy);
     void rebuildOutputFormats();
     void updateEngineUi();
     snow_shot::network::BaiduPaddleOcrClient::Options currentOptions() const;
 
-    QLabel* m_engineLabel = nullptr;
+    QLabel* m_hint = nullptr;
     QLabel* m_outputLabel = nullptr;
     QLabel* m_endpointLabel = nullptr;
     QLabel* m_tokenLabel = nullptr;
     QLabel* m_modelLabel = nullptr;
     QLabel* m_status = nullptr;
-    snow_shot::presentation::components::CloudOcrSelect m_engine;
     snow_shot::presentation::components::CloudOcrSelect m_output;
     QLineEdit* m_endpoint = nullptr;
     QLineEdit* m_token = nullptr;
     snow_shot::presentation::components::CloudOcrSelect m_model;
-    QPushButton* m_save = nullptr;
+    QPushButton* m_advanced = nullptr;
+    QWidget* m_advancedPanel = nullptr;
     QPushButton* m_test = nullptr;
     QPushButton* m_getToken = nullptr;
     snow_shot::network::BaiduPaddleOcrClient* m_probe = nullptr;
