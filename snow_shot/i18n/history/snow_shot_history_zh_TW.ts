@@ -87,6 +87,10 @@
             <translation>更多操作</translation>
         </message>
         <message>
+            <source>Local OCR</source>
+            <translation>離線辨識</translation>
+        </message>
+        <message>
             <source>Online OCR</source>
             <translation>線上辨識</translation>
         </message>

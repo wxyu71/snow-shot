@@ -342,6 +342,43 @@ struct HistoryMetadataFixture {
     }
 };
 
+void ocrHistoryRetainsOnlyRecognitionPixels(const QString& root) {
+    HistoryMetadataFixture fixture;
+    const QImage input = solidImage(QSize(16, 16), qRgb(70, 80, 90));
+    {
+        auto repository = storage::makeCaptureHistoryRepository(root);
+        ScreenshotHistoryService history(fixture.context(), *repository);
+        require(!history.recordOcrImage({}, false), "null OCR image was retained");
+        require(history.recordOcrImage(input, false), "local OCR history was not queued");
+        history.drainPendingWrites();
+        auto policy = repository->policy();
+        policy.mode = storage::CaptureHistoryMode::ResultsOnly;
+        require(repository->updatePolicy(policy).get().success, "set results-only policy failed");
+        require(history.recordOcrImage(input, true), "online OCR history was not queued");
+        history.drainPendingWrites();
+        require(repository->records().size() == 2, "OCR history must publish both sources");
+        policy.mode = storage::CaptureHistoryMode::Disabled;
+        require(repository->updatePolicy(policy).get().success, "disable OCR history failed");
+        require(!history.recordOcrImage(input, false), "disabled history accepted OCR image");
+    }
+    auto repository = storage::makeCaptureHistoryRepository(root);
+    const auto records = repository->records();
+    require(records.size() == 2, "OCR history did not survive restart");
+    bool local = false;
+    bool online = false;
+    for (const auto& record : records) {
+        local |= record.source == storage::CaptureHistorySource::LocalOcr;
+        online |= record.source == storage::CaptureHistorySource::OnlineOcr;
+        require(record.contentKind == storage::CaptureHistoryContentKind::ResultOnly &&
+                    record.displays.isEmpty() && record.canvasBytes == 0 && record.result &&
+                    record.totalBytes == record.result->encodedBytes,
+                "OCR history stored unrelated desktop or canvas pixels");
+        const auto restored = repository->loadResultImage(record);
+        require(restored && equalPixels(*restored, input), "OCR input pixels did not round trip");
+    }
+    require(local && online, "OCR history sources did not round trip");
+}
+
 void waitForHistoryWrites(ScreenshotHistoryService& history, std::size_t expected,
                           const char* message) {
     QElapsedTimer timer;
@@ -8404,6 +8441,7 @@ int main(int argc, char** argv) {
     }
     auto metadataLifecycle = [&]() {
         const QDir root(temporary.path());
+        ocrHistoryRetainsOnlyRecognitionPixels(root.filePath(QStringLiteral("ocr-history")));
         idlePublicationsReconcileRepositoryLimits(root.filePath(QStringLiteral("metadata-limits")));
         rejectedPublicationsPreservePendingMetadata(
             root.filePath(QStringLiteral("metadata-pending")));

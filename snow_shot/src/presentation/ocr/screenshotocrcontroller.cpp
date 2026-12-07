@@ -599,6 +599,8 @@ bool ScreenshotOcrController::startBackgroundOnlineOcrImage(QImage source, quint
                                  BackgroundMessageKind::Error, screen.data());
         return true;
     }
+    if (closeCapture)
+        retainOcrImage(source, true);
     auto* job = new snow_shot::network::BaiduPaddleOcrClient(this);
     m_backgroundOcr = job;
     const QPointer<ScreenshotOcrController> controller(this);
@@ -705,6 +707,15 @@ QString ScreenshotOcrController::currentCacheKey() const {
             QCryptographicHash::hash(geometry, QCryptographicHash::Sha256).toHex()));
 }
 
+void ScreenshotOcrController::retainOcrImage(const QImage& source, bool online) {
+    if (source.isNull() || m_context.captureState.presentationSuppressed ||
+        !m_context.recordOcrImage)
+        return;
+    const QString key = currentCacheKey();
+    if (key != m_lastRetainedOcrKey && m_context.recordOcrImage(source, online))
+        m_lastRetainedOcrKey = key;
+}
+
 void ScreenshotOcrController::activateMode(Mode mode, bool textTranslation,
                                            bool copyAndEndCapture) {
     const int sessionMode = mode == Mode::Document   ? 6
@@ -808,6 +819,8 @@ void ScreenshotOcrController::activateMode(Mode mode, bool textTranslation,
         restorePreviousToolAfterFailure();
         return;
     }
+    if (mode == Mode::Text && !textTranslation)
+        retainOcrImage(source, false);
     m_session->setTarget(ScreenshotRecognitionTarget{
         key, std::move(source), QRectF(selection),
         key == m_importedTargetKey ? m_importedFormattedDocument : nullptr,

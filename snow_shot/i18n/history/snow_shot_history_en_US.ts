@@ -87,6 +87,10 @@
             <translation>More actions</translation>
         </message>
         <message>
+            <source>Local OCR</source>
+            <translation>Local OCR</translation>
+        </message>
+        <message>
             <source>Online OCR</source>
             <translation>Online OCR</translation>
         </message>

@@ -87,6 +87,10 @@
             <translation>Другие действия</translation>
         </message>
         <message>
+            <source>Local OCR</source>
+            <translation>Локальный OCR</translation>
+        </message>
+        <message>
             <source>Online OCR</source>
             <translation>Онлайн-OCR</translation>
         </message>

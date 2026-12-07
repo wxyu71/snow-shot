@@ -73,6 +73,8 @@ struct ScreenshotOcrControllerContext {
     // Accept the prepared payload and finish the capture before publishing it.
     std::function<bool(std::unique_ptr<QMimeData>, ScreenshotClipboardService::PublicationId, bool)>
         commitCaptureCopy{};
+    // Retain only the interactive recognition input, before the capture can close.
+    std::function<bool(const QImage&, bool online)> recordOcrImage{};
 };
 
 class ScreenshotOcrController final : public QObject {
@@ -189,6 +191,7 @@ class ScreenshotOcrController final : public QObject {
     void updateRecognitionWindowGeometry();
     void destroyRecognitionWindow();
     [[nodiscard]] QString currentCacheKey() const;
+    void retainOcrImage(const QImage& source, bool online);
 
     ScreenshotOcrControllerContext m_context;
     QVector<CanvasState> m_canvasStates;
@@ -201,6 +204,7 @@ class ScreenshotOcrController final : public QObject {
     QPointer<snow_shot::network::BaiduPaddleOcrClient> m_backgroundOcr;
     QPointer<QWidget> m_backgroundMessageHost;
     QString m_surfaceKey;
+    QString m_lastRetainedOcrKey;
     QString m_importedTargetKey;
     std::shared_ptr<QTextDocument> m_importedFormattedDocument;
     QString m_importedPlainText;

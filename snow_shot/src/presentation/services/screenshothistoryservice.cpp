@@ -460,6 +460,11 @@ QRect ScreenshotHistoryService::currentCanvasBounds() const {
 
 std::optional<ScreenshotHistoryEntry>
 ScreenshotHistoryService::snapshotCurrent(bool persistent) const {
+    return snapshotCurrent(persistent, false);
+}
+
+std::optional<ScreenshotHistoryEntry>
+ScreenshotHistoryService::snapshotCurrent(bool persistent, bool resultOnly) const {
     using snow_shot::storage::CaptureHistoryMode;
     const auto mode =
         persistent && m_repository ? m_repository->policy().mode : CaptureHistoryMode::Full;
@@ -486,7 +491,7 @@ ScreenshotHistoryService::snapshotCurrent(bool persistent) const {
             }
         });
     entry.selection = m_context.selection.params(bounds);
-    if (mode == CaptureHistoryMode::ResultsOnly) {
+    if (resultOnly || mode == CaptureHistoryMode::ResultsOnly) {
         if (!entry.desktopGeometry || entry.selection.selection.isEmpty())
             return std::nullopt;
         entry.contentKind = snow_shot::storage::CaptureHistoryContentKind::ResultOnly;
@@ -523,6 +528,19 @@ ScreenshotHistoryService::snapshotCurrent(bool persistent) const {
         return std::nullopt;
     }
     return entry;
+}
+
+bool ScreenshotHistoryService::recordOcrImage(const QImage& image, bool online) {
+    if (image.isNull())
+        return false;
+    auto entry = snapshotCurrent(true, true);
+    if (!entry)
+        return false;
+    entry->source = online ? snow_shot::storage::CaptureHistorySource::OnlineOcr
+                           : snow_shot::storage::CaptureHistorySource::LocalOcr;
+    entry->resultImage = image;
+    commit(std::move(*entry));
+    return true;
 }
 
 void ScreenshotHistoryService::commit(ScreenshotHistoryEntry entry) {

@@ -28,6 +28,8 @@ enum class CaptureHistorySource {
     PinnedToScreen,
     CurrentMonitor,
     FocusedWindow,
+    LocalOcr,
+    OnlineOcr,
 };
 
 struct PersistedSelection {

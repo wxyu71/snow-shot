@@ -87,6 +87,10 @@
             <translation>更多操作</translation>
         </message>
         <message>
+            <source>Local OCR</source>
+            <translation>离线识别</translation>
+        </message>
+        <message>
             <source>Online OCR</source>
             <translation>在线识别</translation>
         </message>
