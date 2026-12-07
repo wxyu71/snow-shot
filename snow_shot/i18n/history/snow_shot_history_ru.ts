@@ -79,16 +79,16 @@
             <translation>Загрузка предпросмотра…</translation>
         </message>
         <message>
+            <source>Local OCR</source>
+            <translation>Локальный OCR</translation>
+        </message>
+        <message>
             <source>More</source>
             <translation>Ещё</translation>
         </message>
         <message>
             <source>More actions</source>
             <translation>Другие действия</translation>
-        </message>
-        <message>
-            <source>Local OCR</source>
-            <translation>Локальный OCR</translation>
         </message>
         <message>
             <source>Online OCR</source>

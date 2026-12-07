@@ -79,16 +79,16 @@
             <translation>Loading preview…</translation>
         </message>
         <message>
+            <source>Local OCR</source>
+            <translation>Local OCR</translation>
+        </message>
+        <message>
             <source>More</source>
             <translation>More</translation>
         </message>
         <message>
             <source>More actions</source>
             <translation>More actions</translation>
-        </message>
-        <message>
-            <source>Local OCR</source>
-            <translation>Local OCR</translation>
         </message>
         <message>
             <source>Online OCR</source>
