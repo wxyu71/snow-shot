@@ -10,6 +10,7 @@
 #include <QPainter>
 #include <QPushButton>
 #include <QSignalBlocker>
+#include <QTimer>
 #include <QUrl>
 #include <QVBoxLayout>
 
@@ -85,7 +86,22 @@ CloudOcrSettingsWidget::CloudOcrSettingsWidget(QWidget* parent) : SettingsCustom
     rebuildOutputFormats();
     m_output.select(settings.outputFormat);
 
-    m_model.onChanged(this, [this] { rebuildOutputFormats(); });
+    m_autoSaveTimer = new QTimer(this);
+    m_autoSaveTimer->setSingleShot(true);
+    m_autoSaveTimer->setInterval(300);
+    connect(m_autoSaveTimer, &QTimer::timeout, this, [this] { flushAutoSave(); });
+    for (auto* input : {m_endpoint, m_token}) {
+        connect(input, &QLineEdit::textChanged, this, [this] { scheduleAutoSave(); });
+        connect(input, &QLineEdit::editingFinished, this, [this] {
+            if (m_autoSaveTimer->isActive())
+                flushAutoSave();
+        });
+    }
+    m_model.onChanged(this, [this] {
+        rebuildOutputFormats();
+        scheduleAutoSave();
+    });
+    m_output.onChanged(this, [this] { scheduleAutoSave(); });
     connect(m_getToken, &QPushButton::clicked, this, [] {
         QDesktopServices::openUrl(QUrl(QStringLiteral("https://aistudio.baidu.com/account/accessToken")));
     });
@@ -95,6 +111,8 @@ CloudOcrSettingsWidget::CloudOcrSettingsWidget(QWidget* parent) : SettingsCustom
 }
 
 CloudOcrSettingsWidget::~CloudOcrSettingsWidget() {
+    if (m_autoSaveTimer->isActive())
+        flushAutoSave();
     if (m_probe)
         m_probe->cancel();
 }
@@ -184,18 +202,33 @@ void CloudOcrSettingsWidget::save() {
         m_status->setText(tr("Enter a valid HTTPS URL and Access Token for PaddleOCR."));
         return;
     }
-    if (m_probe) {
-        m_probe->cancel();
-        m_probe->deleteLater();
-        m_probe = nullptr;
-        setTesting(false);
-    }
+    m_autoSaveTimer->stop();
+    persistOptions(options, true);
+}
+
+void CloudOcrSettingsWidget::scheduleAutoSave() {
+    m_status->clear();
+    m_autoSaveTimer->start();
+}
+
+void CloudOcrSettingsWidget::flushAutoSave() {
+    m_autoSaveTimer->stop();
+    const auto options = currentOptions();
+    if (validCloudOcrEndpoint(options.apiUrl))
+        persistOptions(options, false);
+}
+
+bool CloudOcrSettingsWidget::persistOptions(
+    const snow_shot::network::BaiduPaddleOcrClient::Options& options, bool reportSuccess) {
     snow_shot::network::CommunityCloudOcrSettings settings{
         options.apiUrl, options.accessToken, options.model};
     settings.outputFormat = options.outputFormat;
     const bool saved = snow_shot::network::writeCommunityCloudOcrSettings(settings);
-    m_status->setText(saved ? tr("PaddleOCR configuration saved.")
-                            : tr("Could not securely save PaddleOCR configuration."));
+    if (!saved)
+        m_status->setText(tr("Could not securely save PaddleOCR configuration."));
+    else if (reportSuccess)
+        m_status->setText(tr("PaddleOCR configuration saved."));
+    return saved;
 }
 
 void CloudOcrSettingsWidget::setTesting(bool busy) {
@@ -209,6 +242,9 @@ void CloudOcrSettingsWidget::testConnection() {
         m_status->setText(tr("Enter a valid HTTPS URL and Access Token before testing."));
         return;
     }
+    m_autoSaveTimer->stop();
+    if (!persistOptions(options, false))
+        return;
     if (m_probe) {
         m_probe->cancel();
         m_probe->deleteLater();

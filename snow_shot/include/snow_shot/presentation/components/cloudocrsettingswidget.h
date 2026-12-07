@@ -11,6 +11,7 @@
 class QLabel;
 class QLineEdit;
 class QPushButton;
+class QTimer;
 
 class CloudOcrSettingsWidget final : public SettingsCustomWidget {
     Q_DECLARE_TR_FUNCTIONS(CloudOcrSettingsWidget)
@@ -22,6 +23,10 @@ class CloudOcrSettingsWidget final : public SettingsCustomWidget {
 
   private:
     void save();
+    void scheduleAutoSave();
+    void flushAutoSave();
+    bool persistOptions(const snow_shot::network::BaiduPaddleOcrClient::Options& options,
+                        bool reportSuccess);
     void testConnection();
     void setTesting(bool busy);
     void rebuildOutputFormats();
@@ -43,6 +48,7 @@ class CloudOcrSettingsWidget final : public SettingsCustomWidget {
     QPushButton* m_test = nullptr;
     QPushButton* m_getToken = nullptr;
     snow_shot::network::BaiduPaddleOcrClient* m_probe = nullptr;
+    QTimer* m_autoSaveTimer = nullptr;
     bool m_testing = false;
 };
 #endif

@@ -162,6 +162,54 @@ class CommunityCloudOcrWidgetTests final : public QObject {
         QCOMPARE(save->text(), QStringLiteral("Save"));
     }
 
+    void widgetAutoSavesAndRestoresWithoutSaveButton() {
+        {
+            CloudOcrSettingsWidget widget;
+            auto* token = widget.findChild<QLineEdit*>(QStringLiteral("paddleOcrAccessToken"));
+            auto* model = widget.findChild<OcrCombo*>(QStringLiteral("paddleOcrModel"));
+            auto* output = widget.findChild<OcrCombo*>(QStringLiteral("onlineOcrOutputFormat"));
+            auto* status = widget.findChild<QLabel*>(QStringLiteral("paddleOcrConnectionStatus"));
+            QVERIFY(token);
+            QVERIFY(model);
+            QVERIFY(output);
+            QVERIFY(status);
+            token->setText(QStringLiteral("autosave-test-token"));
+            comboSelect(model, QStringLiteral("PP-OCRv6"));
+            comboSelect(output, QStringLiteral("jsonl"));
+            QTRY_COMPARE(snow_shot::network::readCommunityCloudOcrSettings().accessToken,
+                         QStringLiteral("autosave-test-token"));
+            const auto stored = snow_shot::network::readCommunityCloudOcrSettings();
+            QCOMPARE(stored.model, QStringLiteral("PP-OCRv6"));
+            QCOMPARE(stored.outputFormat, QStringLiteral("jsonl"));
+            QVERIFY(status->text().isEmpty());
+            token->setText(QStringLiteral("last-edit"));
+        }
+        {
+            CloudOcrSettingsWidget widget;
+            auto* token = widget.findChild<QLineEdit*>(QStringLiteral("paddleOcrAccessToken"));
+            QVERIFY(token);
+            QCOMPARE(token->text(), QStringLiteral("last-edit"));
+            token->clear();
+        }
+        QVERIFY(snow_shot::network::readCommunityCloudOcrSettings().accessToken.isEmpty());
+    }
+
+    void testingPersistsBeforeNetworkResult() {
+        CloudOcrSettingsWidget widget;
+        auto* endpoint = widget.findChild<QLineEdit*>(QStringLiteral("paddleOcrApiUrl"));
+        auto* token = widget.findChild<QLineEdit*>(QStringLiteral("paddleOcrAccessToken"));
+        auto* test = widget.findChild<QPushButton*>(QStringLiteral("paddleOcrTestConnection"));
+        QVERIFY(endpoint);
+        QVERIFY(token);
+        QVERIFY(test);
+        endpoint->setText(QStringLiteral("http://127.0.0.1:1"));
+        token->setText(QStringLiteral("test-connection-token"));
+        test->click();
+        const auto stored = snow_shot::network::readCommunityCloudOcrSettings();
+        QCOMPARE(stored.apiUrl, QStringLiteral("http://127.0.0.1:1"));
+        QCOMPARE(stored.accessToken, QStringLiteral("test-connection-token"));
+    }
+
     void widgetSavesPaddleAndNormalizesLegacyChoices() {
         const QString organization = QStringLiteral("SnowShot");
         const QString application = QStringLiteral("CloudOcr");
