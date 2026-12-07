@@ -90,6 +90,26 @@ class ClassifierTests(unittest.TestCase):
         self.assertNotIn("start", new)
         self.assertIn("updated", new)
 
+    def test_body_update_uses_rest_and_preserves_human_text(self):
+        meta = {"version": 1, "baseline": "a" * 40, "target": "b" * 40, "risk": "review"}
+        section = sync.managed_section(meta, "old", [])
+        original = "Human notes\n" + section
+        replacement = sync.managed_section(meta, "new", [])
+
+        def check_request(*args):
+            self.assertEqual(args[:4], ("api", "--method", "PATCH", "repos/owner/repo/pulls/20"))
+            self.assertEqual(args[4], "--field")
+            self.assertTrue(args[5].startswith("body=@"))
+            body = pathlib.Path(args[5].removeprefix("body=@")).read_text(encoding="utf-8")
+            self.assertEqual(body, "Human notes\n" + replacement)
+
+        with patch.object(sync, "gh", side_effect=check_request) as api:
+            sync.write_pr_body("owner/repo", 20, original, replacement)
+            api.assert_called_once()
+            api.reset_mock()
+            sync.write_pr_body("owner/repo", 20, original, section)
+            api.assert_not_called()
+
     def test_body_refuses_ambiguous_marker(self):
         with self.assertRaises(RuntimeError):
             sync.parse_metadata("GitHub text without bot section")
@@ -262,6 +282,42 @@ class GitIntegrationTests(unittest.TestCase):
             body = sync.managed_section(metadata, "needs resolution", [])
             with self.assertRaisesRegex(RuntimeError, "lacks original Community baseline"):
                 sync.validate_pr(body, upstream, main)
+
+    def test_identical_changes_are_not_divergent_but_protected_paths_still_are_reviewed(self):
+        self.sh("git", "switch", "upstream")
+        upstream = self.commit("shared.txt", "same\n", "upstream change")
+        self.sh("git", "switch", "main")
+        main = self.commit("shared.txt", "same\n", "Community change")
+        policy = {"deleted_files": [], "protected_globs": []}
+        result = sync.classify(upstream, main=main, policy=policy)
+        self.assertEqual(result["overlap"], [])
+        self.assertEqual(result["mode"], "auto")
+        policy["protected_globs"] = ["shared.txt"]
+        self.assertEqual(sync.classify(upstream, main=main, policy=policy)["mode"], "review")
+
+    def test_retry_upstream_only_resolves_later_convergence_without_rewriting_history(self):
+        self.sh("git", "switch", "upstream")
+        first = self.commit("shared.txt", "upstream\n", "upstream change")
+        self.sh("git", "switch", "main")
+        main = self.commit("shared.txt", "Community\n", "Community change")
+        self.sh("git", "switch", "--detach", first)
+        ok, conflicts = sync.retry_upstream_only(first, first, main)
+        self.assertFalse(ok)
+        self.assertEqual(conflicts, ["shared.txt"])
+        self.assertEqual(sync.git("rev-parse", "HEAD"), first)
+        self.sh("git", "switch", "upstream")
+        latest = self.commit("shared.txt", "Community\n", "upstream converges")
+        self.sh("git", "switch", "--detach", first)
+        manual = self.commit("human.txt", "resolution in progress\n", "manual work")
+        self.assertIsNone(sync.retry_upstream_only(manual, latest, main))
+        self.assertEqual(sync.git("rev-parse", "HEAD"), manual)
+        self.sh("git", "switch", "--detach", first)
+        ok, conflicts = sync.retry_upstream_only(first, latest, main)
+        self.assertTrue(ok)
+        self.assertEqual(conflicts, [])
+        self.assertTrue(sync.ancestor(first, "HEAD"))
+        self.assertTrue(sync.ancestor(latest, "HEAD"))
+        self.assertTrue(sync.ancestor(main, "HEAD"))
 
     def test_rolling_merges_append_without_rewriting_human_resolution(self):
         self.sh("git", "switch", "upstream")

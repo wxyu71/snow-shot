@@ -3,8 +3,8 @@
 
 The bot preserves all existing PR commits.  A conflicting first merge starts
 from the *real upstream commit*, not a misleading report-only commit.  GitHub
-cannot store an unresolved index; a human must merge Community main into that
-branch and resolve conflicts before the PR can pass the ancestry gate.
+cannot store an unresolved index. Retry untouched upstream-only drafts with
+real Git; unresolved conflicts still need a human before the ancestry gate.
 """
 from __future__ import annotations
 
@@ -128,7 +128,7 @@ def decide(incoming: set[str], fork_changes: set[str], policy: dict,
     commercial = sorted(p for p in incoming if COMMERCIAL_PATH.search(p))
     reasons = []
     if overlap:
-        reasons.append("Both sides changed the same paths (not necessarily a Git conflict): " +
+        reasons.append("Both sides changed the same paths differently (not necessarily a Git conflict): " +
                        ", ".join(overlap[:20]))
     if protected:
         reasons.append("Community protected or intentionally deleted paths: " +
@@ -158,6 +158,10 @@ def classify(upstream: str, output: Path | None = None,
     base = git("merge-base", main, upstream)
     incoming = changed_paths(base, upstream)
     fork_changes = changed_paths(base, main)
+    # Identical final blobs/modes (including identical deletions) are no longer
+    # a divergent overlap. Protected and commercial checks still see all incoming paths.
+    if incoming & fork_changes:
+        fork_changes &= changed_paths(main, upstream)
     result = decide(incoming, fork_changes, policy,
                     added_commercial_content(base, upstream, incoming))
     result.update(merge_base=base, upstream_commit=git("rev-parse", upstream),
@@ -349,14 +353,17 @@ def replace_managed(body: str, section: str) -> str:
     return before + section + after
 
 
-def write_pr_body(number: int, original: str, section: str) -> None:
+def write_pr_body(repo: str, number: int, original: str, section: str) -> None:
     updated = replace_managed(original, section)
     if updated == original:
         return
     with tempfile.NamedTemporaryFile("w", encoding="utf-8", suffix=".md") as f:
         f.write(updated)
         f.flush()
-        gh("pr", "edit", str(number), "--body-file", f.name)
+        # gh pr edit uses GraphQL updatePullRequest, which has failed with the
+        # workflow integration token. PATCH needs only repository PR write access.
+        gh("api", "--method", "PATCH", f"repos/{repo}/pulls/{number}",
+           "--field", f"body=@{f.name}")
 
 
 def feature_pr_overlaps(prs: list[dict], incoming: set[str]) -> list[str]:
@@ -386,6 +393,15 @@ def merge_candidate(other: str) -> tuple[bool, list[str]]:
         raise RuntimeError(f"git merge failed for a non-conflict reason: {p.stderr}")
     git("merge", "--abort")
     return False, files
+
+
+def retry_upstream_only(initial: str, upstream: str, main: str) -> tuple[bool, list[str]] | None:
+    # Never replace human conflict-resolution commits on a partially integrated branch.
+    if not ancestor(initial, upstream):
+        return None
+    if initial != upstream:
+        git("switch", "--detach", upstream)
+    return merge_candidate(main)
 
 
 def publish_branch(branch: str) -> None:
@@ -507,24 +523,29 @@ def sync() -> None:
     git("switch", "--detach", initial)
     missing_baseline = not ancestor(metadata["baseline"], initial)
     if missing_baseline:
-        # Only fast-forward an untouched upstream-only draft.  Otherwise, a
-        # maintainer may be editing the branch; don't interfere.
-        if not ancestor(initial, upstream_sha):
+        if not ancestor(metadata["baseline"], main_sha):
+            raise RuntimeError("Current Community main no longer contains the initial baseline")
+        retry = retry_upstream_only(initial, upstream_sha, main_sha)
+        if retry is None:
             summary(f"### Sync PR #{number} requires manual Community merge\n"
                     "- The branch does not contain its initial Community baseline.\n"
                     "- Human changes are preserved; fetch this branch, merge `origin/main`, resolve and push.")
             return
-        if initial != upstream_sha:
-            git("switch", "--detach", upstream_sha)
-            publish_branch(branch)
-            metadata["target"] = upstream_sha
-        note = ("This PR still contains the upstream-only tree. **Merge `origin/main` into "
-                "the PR branch and resolve conflicts before merging this PR.**")
-        section = managed_section(metadata, note, ["Awaiting initial manual merge of Community main"])
-        write_pr_body(number, pr["body"], section)
-        summary(f"### Sync PR #{number} waiting for conflict resolution\n"
-                f"- Current upstream: `{upstream_sha}`\n- The full Community baseline is not yet integrated.")
-        return
+        ok, files = retry
+        metadata["target"] = upstream_sha
+        metadata["risk"] = "review"
+        if not ok:
+            if initial != upstream_sha:
+                publish_branch(branch)
+            note = ("This PR still contains the upstream-only tree. **Merge `origin/main` into "
+                    "the PR branch and resolve conflicts before merging this PR.**")
+            section = managed_section(metadata, note, ["Git conflicts: " + ", ".join(files[:30])])
+            write_pr_body(repo, number, pr["body"], section)
+            summary(f"### Sync PR #{number} waiting for conflict resolution\n"
+                    f"- Current upstream: `{upstream_sha}`\n- The full Community baseline is not yet integrated.")
+            return
+        # A later upstream or Community change can remove the original conflict.
+        # Fall through to the normal publish, ancestry and policy checks.
 
     if not ancestor(main_sha, "HEAD"):
         ok, files = merge_candidate(main_sha)
@@ -533,7 +554,7 @@ def sync() -> None:
             section = managed_section(metadata, "**Blocked:** Community main advanced and cannot "
                                       "be merged automatically. Resolve on this branch; the bot preserved "
                                       "the existing remote commits.", ["Merge conflicts with Community main: " + ", ".join(files[:30])])
-            write_pr_body(number, pr["body"], section)
+            write_pr_body(repo, number, pr["body"], section)
             summary(f"Sync PR #{number} blocked by conflicts with updated Community main; no branch rewrite.")
             return
     if not ancestor(upstream_sha, "HEAD"):
@@ -544,7 +565,7 @@ def sync() -> None:
                                       "the bot preserved all previous manual resolutions.",
                                       ["New upstream target: " + upstream_sha,
                                        "Conflicts: " + ", ".join(files[:30])])
-            write_pr_body(number, pr["body"], section)
+            write_pr_body(repo, number, pr["body"], section)
             summary(f"Sync PR #{number} blocked on new upstream conflicts. Remote branch remains unchanged.")
             return
     new_head = git("rev-parse", "HEAD")
@@ -564,7 +585,7 @@ def sync() -> None:
         "Upstream and Community main are both present in the PR ancestry. "
         "All updates were appended without overwriting manual work.", delta["reasons"],
         feature_pr_overlaps(open_prs, set(delta["upstream_paths"])))
-    write_pr_body(number, pr["body"], section)
+    write_pr_body(repo, number, pr["body"], section)
     summary(f"### Sync PR #{number} updated\n- Current upstream: `{upstream_sha}`\n"
             f"- New commit appended: {new_head != initial}\n- Risk: {metadata['risk']}")
 
