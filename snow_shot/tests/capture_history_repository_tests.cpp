@@ -637,6 +637,64 @@ void trustedStartupAndExplicitClear() {
             "clear did not remove unmanaged leftovers inside the history tree");
 }
 
+void ocrSubsetRetention() {
+    QTemporaryDir temporary;
+    require(temporary.isValid(), "failed to create OCR policy directory");
+    const auto now = QDateTime::currentDateTimeUtc();
+    storage::CaptureHistoryRepositoryOptions options;
+    options.clock = [now]() { return now; };
+    options.policy.ocrMaxEntries = 1;
+    options.policy.ocrMaxDiskMiB = 1;
+    auto repository = storage::makeCaptureHistoryRepository(temporary.path(), options);
+    auto ocr = [&](int seconds, storage::CaptureHistorySource source, int padding = 0) {
+        auto draft = draftAt(now.addSecs(seconds));
+        const auto image = draft.displays.front().image;
+        draft.contentKind = storage::CaptureHistoryContentKind::ResultOnly;
+        draft.canvasHistory.clear();
+        draft.displays.clear();
+        draft.source = source;
+        auto encoded = pngBytes(image, 7);
+        encoded.append(QByteArray(padding, '\0'));
+        draft.preparedResultImage = storage::PreparedPngImage::fromBytes(
+            image.size(), std::make_shared<const QByteArray>(std::move(encoded)));
+        require(draft.preparedResultImage.has_value(), "OCR PNG fixture must be valid");
+        return repository->publish(std::move(draft)).get();
+    };
+    using Source = storage::CaptureHistorySource;
+    const auto ordinary = repository->publish(draftAt(now.addSecs(-3))).get();
+    const auto local = ocr(-2, Source::LocalOcr);
+    const auto online = ocr(-1, Source::OnlineOcr);
+    require(ordinary.storage.success && local.storage.success && online.storage.success &&
+                repository->records().size() == 2 &&
+                repository->records().front().id == online.record.id &&
+                repository->records().back().id == ordinary.record.id,
+            "OCR count must evict the oldest OCR source, not ordinary history");
+    auto policy = repository->policy();
+    policy.ocrMaxEntries = 10;
+    require(repository->updatePolicy(policy).get().success, "update OCR limits");
+    const auto large = ocr(0, Source::LocalOcr, 600 * 1024);
+    const auto latest = ocr(1, Source::OnlineOcr, 600 * 1024);
+    require(large.storage.success && latest.storage.success &&
+                repository->records().size() == 2 &&
+                repository->records().front().id == latest.record.id &&
+                repository->records().back().id == ordinary.record.id,
+            "OCR byte limit must evict only OCR entries oldest-first");
+    require(!ocr(2, Source::LocalOcr, 1024 * 1024).storage.success &&
+                repository->records().size() == 2,
+            "oversized OCR entry must not evict existing records");
+    options.policy = policy;
+    repository.reset();
+    repository = storage::makeCaptureHistoryRepository(temporary.path(), options);
+    require(repository->records().size() == 2 &&
+                repository->records().front().id == latest.record.id,
+            "OCR quota survivors must persist across restart");
+    policy.keepPermanently = true;
+    require(repository->updatePolicy(policy).get().success &&
+                ocr(2, Source::LocalOcr, 1024 * 1024).storage.success &&
+                repository->records().size() == 3,
+            "permanent history must retain its existing no-cleanup semantics");
+}
+
 void policyBoundariesAndDisabledPreservation() {
     QTemporaryDir temporary;
     require(temporary.isValid(), "failed to create policy directory");
@@ -1514,6 +1572,7 @@ int main(int argc, char** argv) {
     preparedResultBytesAreCommittedWithoutReplacement();
     displayCompressionIsIndependentOfResultCompression();
     quickCaptureSourcesRoundTrip();
+    ocrSubsetRetention();
     trustedStartupAndExplicitClear();
     policyBoundariesAndDisabledPreservation();
     publicationQueueCapacity();

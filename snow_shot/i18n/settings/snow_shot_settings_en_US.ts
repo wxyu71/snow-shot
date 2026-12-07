@@ -1432,6 +1432,22 @@
     <context>
         <name>SettingsCatalog</name>
         <message>
+            <source>Maximum OCR entries</source>
+            <translation>Maximum OCR entries</translation>
+        </message>
+        <message>
+            <source>Limit local and online OCR screenshots together within the overall history limit</source>
+            <translation>Limit local and online OCR screenshots together within the overall history limit</translation>
+        </message>
+        <message>
+            <source>Maximum OCR disk usage</source>
+            <translation>Maximum OCR disk usage</translation>
+        </message>
+        <message>
+            <source>Limit the total size of OCR screenshots within the overall history disk limit</source>
+            <translation>Limit the total size of OCR screenshots within the overall history disk limit</translation>
+        </message>
+        <message>
             <source> MiB</source>
             <translation> MiB</translation>
         </message>

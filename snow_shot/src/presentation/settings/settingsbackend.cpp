@@ -266,6 +266,10 @@ storage::CaptureHistoryPolicy defaultHistoryPolicy() {
     policy.maxDiskMiB =
         storage::ConfigurationSchema::defaultValue(QStringLiteral("capture_history/max_disk_mib"))
             .toInt();
+    policy.ocrMaxEntries = storage::ConfigurationSchema::defaultValue(
+                               QStringLiteral("capture_history/ocr_max_entries")).toInt();
+    policy.ocrMaxDiskMiB = storage::ConfigurationSchema::defaultValue(
+                               QStringLiteral("capture_history/ocr_max_disk_mib")).toInt();
     return policy;
 }
 
@@ -1617,6 +1621,10 @@ int BuiltInSettingsBackend::integerValue(SettingsIntegerBinding binding) const {
         return storage::ApplicationStorage::instance().pinnedWindowPolicy().retentionDays;
     case SettingsIntegerBinding::HistoryMaxEntries:
         return policy.maxEntries;
+    case SettingsIntegerBinding::HistoryOcrMaxEntries:
+        return policy.ocrMaxEntries;
+    case SettingsIntegerBinding::HistoryOcrMaxDiskMiB:
+        return policy.ocrMaxDiskMiB;
     case SettingsIntegerBinding::PinnedHistoryMaxEntries:
         return storage::ApplicationStorage::instance().pinnedWindowPolicy().maxEntries;
     case SettingsIntegerBinding::HistoryMaxDiskMiB:
@@ -1678,6 +1686,12 @@ bool BuiltInSettingsBackend::applyIntegerValue(SettingsIntegerBinding binding, i
     }
     case SettingsIntegerBinding::HistoryMaxEntries:
         policy.maxEntries = value;
+        break;
+    case SettingsIntegerBinding::HistoryOcrMaxEntries:
+        policy.ocrMaxEntries = value;
+        break;
+    case SettingsIntegerBinding::HistoryOcrMaxDiskMiB:
+        policy.ocrMaxDiskMiB = value;
         break;
     case SettingsIntegerBinding::PinnedHistoryMaxEntries: {
         auto pinnedPolicy = storage::ApplicationStorage::instance().pinnedWindowPolicy();

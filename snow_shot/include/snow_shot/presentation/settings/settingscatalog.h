@@ -208,6 +208,8 @@ enum class SettingsIntegerBinding {
     PinnedHistoryMaxDiskMiB,
     ScreenshotDelaySeconds,
     TranslationLanguageDetectionConfidenceThreshold,
+    HistoryOcrMaxEntries,
+    HistoryOcrMaxDiskMiB,
 };
 
 enum class SettingsMultiSelectBinding {

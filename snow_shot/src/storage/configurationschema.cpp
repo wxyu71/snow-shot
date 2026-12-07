@@ -873,6 +873,9 @@ constexpr ConfigurationIntegerRange kSchemaRange25{CaptureHistoryPolicy::Minimum
 constexpr ConfigurationIntegerRange kSchemaRange26{CaptureHistoryPolicy::MinimumDiskMiB,
                                                    CaptureHistoryPolicy::MaximumDiskMiB, 1};
 
+constexpr ConfigurationIntegerRange kOcrHistoryDiskRange{CaptureHistoryPolicy::MinimumOcrDiskMiB,
+                                                        CaptureHistoryPolicy::MaximumDiskMiB, 1};
+
 constexpr SchemaEntryDescriptor kEntryDescriptors[] = {
     {u"screenshot/stroke_color_presets", stringsDefault(kSchemaStrings0),
      ConfigurationValueKind::StringList},
@@ -1810,6 +1813,10 @@ constexpr SchemaEntryDescriptor kEntryDescriptors[] = {
      &kSchemaRange25},
     {u"capture_history/max_disk_mib", integerDefault(1024), ConfigurationValueKind::Integer,
      &kSchemaRange26},
+    {u"capture_history/ocr_max_entries", integerDefault(100), ConfigurationValueKind::Integer,
+     &kSchemaRange25},
+    {u"capture_history/ocr_max_disk_mib", integerDefault(1024), ConfigurationValueKind::Integer,
+     &kOcrHistoryDiskRange},
     {u"pinned_history/enabled", booleanDefault(true), ConfigurationValueKind::Boolean},
     {u"pinned_history/keep_permanently", booleanDefault(false), ConfigurationValueKind::Boolean},
     {u"pinned_history/compression_level", stringDefault(u"medium"), ConfigurationValueKind::String,

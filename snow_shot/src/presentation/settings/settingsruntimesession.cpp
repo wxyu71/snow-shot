@@ -809,7 +809,9 @@ void SettingsRuntimeSession::refreshField(const QString& fieldId,
             integer != nullptr &&
             (integer->binding == SettingsIntegerBinding::HistoryRetentionDays ||
              integer->binding == SettingsIntegerBinding::HistoryMaxEntries ||
-             integer->binding == SettingsIntegerBinding::HistoryMaxDiskMiB)) {
+             integer->binding == SettingsIntegerBinding::HistoryMaxDiskMiB ||
+              integer->binding == SettingsIntegerBinding::HistoryOcrMaxEntries ||
+              integer->binding == SettingsIntegerBinding::HistoryOcrMaxDiskMiB)) {
             next.enabled = next.enabled &&
                            !m_backend.switchValue(SettingsSwitchBinding::HistoryKeepPermanently);
         }
@@ -1188,7 +1190,9 @@ bool SettingsRuntimeSession::isPending(const SettingsFieldDescriptor& descriptor
         return status.historyPolicyUpdating &&
                (payload.binding == SettingsIntegerBinding::HistoryRetentionDays ||
                 payload.binding == SettingsIntegerBinding::HistoryMaxEntries ||
-                payload.binding == SettingsIntegerBinding::HistoryMaxDiskMiB);
+                payload.binding == SettingsIntegerBinding::HistoryMaxDiskMiB ||
+                 payload.binding == SettingsIntegerBinding::HistoryOcrMaxEntries ||
+                 payload.binding == SettingsIntegerBinding::HistoryOcrMaxDiskMiB);
     }
     if (const auto* select = std::get_if<SettingsSelectDefinition>(&descriptor.definition->payload))
         return status.historyPolicyUpdating &&

@@ -15,7 +15,9 @@ captureHistoryPolicyFromConfiguration(const ConfigurationStore& configuration) {
              configuration.value(QStringLiteral("capture_history/max_disk_mib")).toInt(1024),
              configuration.value(QStringLiteral("capture_history/keep_permanently")).toBool(false)},
             captureHistoryModeFromId(
-                configuration.value(QStringLiteral("capture_history/retention_mode")).toString())};
+                configuration.value(QStringLiteral("capture_history/retention_mode")).toString()),
+            configuration.value(QStringLiteral("capture_history/ocr_max_entries")).toInt(100),
+            configuration.value(QStringLiteral("capture_history/ocr_max_disk_mib")).toInt(1024)};
 }
 
 inline QMap<QString, QJsonValue>
@@ -26,6 +28,8 @@ captureHistoryPolicyConfigurationValues(const CaptureHistoryPolicy& policy) {
         {QStringLiteral("capture_history/retention_days"), policy.retentionDays},
         {QStringLiteral("capture_history/max_entries"), policy.maxEntries},
         {QStringLiteral("capture_history/max_disk_mib"), policy.maxDiskMiB},
+        {QStringLiteral("capture_history/ocr_max_entries"), policy.ocrMaxEntries},
+        {QStringLiteral("capture_history/ocr_max_disk_mib"), policy.ocrMaxDiskMiB},
     };
 }
 } // namespace snow_shot::storage

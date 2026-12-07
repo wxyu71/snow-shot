@@ -250,6 +250,16 @@ struct HistoryRetentionLimits {
 
 struct CaptureHistoryPolicy : HistoryRetentionLimits {
     CaptureHistoryMode mode = CaptureHistoryMode::Full;
+    static constexpr int MinimumOcrDiskMiB = 1;
+    int ocrMaxEntries = 100;
+    int ocrMaxDiskMiB = 1024;
+
+    [[nodiscard]] bool isValid() const {
+        return HistoryRetentionLimits::isValid() &&
+               ocrMaxEntries >= MinimumEntries && ocrMaxEntries <= MaximumEntries &&
+               ocrMaxDiskMiB >= MinimumOcrDiskMiB && ocrMaxDiskMiB <= MaximumDiskMiB;
+    }
+
     friend bool operator==(const CaptureHistoryPolicy&, const CaptureHistoryPolicy&) = default;
 };
 

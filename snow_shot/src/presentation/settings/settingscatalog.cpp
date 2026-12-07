@@ -3889,6 +3889,27 @@ constexpr CatalogInlineItem catalogItemHistoryMaxDiskMib{
     .aliases = catalogItemHistoryMaxDiskMibAliases,
 };
 
+constexpr CatalogInlineItem catalogItemHistoryOcrMaxEntries{
+    .kind = CatalogItemKind::Integer,
+    .id = u"history.ocr-max-entries",
+    .title = settingsText(QT_TRANSLATE_NOOP("SettingsCatalog", "Maximum OCR entries")),
+    .description = settingsText(QT_TRANSLATE_NOOP(
+        "SettingsCatalog", "Limit local and online OCR screenshots together within the overall history limit")),
+    .key = u"capture_history/ocr_max_entries",
+    .binding = int(SettingsIntegerBinding::HistoryOcrMaxEntries),
+};
+
+constexpr CatalogInlineItem catalogItemHistoryOcrMaxDiskMiB{
+    .kind = CatalogItemKind::Integer,
+    .id = u"history.ocr-max-disk-mib",
+    .title = settingsText(QT_TRANSLATE_NOOP("SettingsCatalog", "Maximum OCR disk usage")),
+    .description = settingsText(QT_TRANSLATE_NOOP(
+        "SettingsCatalog", "Limit the total size of OCR screenshots within the overall history disk limit")),
+    .key = u"capture_history/ocr_max_disk_mib",
+    .binding = int(SettingsIntegerBinding::HistoryOcrMaxDiskMiB),
+    .suffix = settingsText(QT_TRANSLATE_NOOP("SettingsCatalog", " MiB")),
+};
+
 constexpr CatalogInlineItem catalogItemPinnedHistoryKeepPermanently{
     .kind = CatalogItemKind::Switch,
     .id = u"pinned-history.keep-permanently",
@@ -5107,6 +5128,8 @@ constexpr CatalogItemFactory catalogPageFilesHistorySectionHistoryItems[] = {
     {nullptr, &catalogItemHistoryRetentionDays},
     {nullptr, &catalogItemHistoryMaxEntries},
     {nullptr, &catalogItemHistoryMaxDiskMib},
+    {nullptr, &catalogItemHistoryOcrMaxEntries},
+    {nullptr, &catalogItemHistoryOcrMaxDiskMiB},
     {clearHistoryItem},
 };
 
@@ -6865,6 +6888,12 @@ QStringList SettingsCatalog::validationErrors() const {
                         break;
                     case SettingsIntegerBinding::HistoryMaxDiskMiB:
                         expectedKey = QStringLiteral("capture_history/max_disk_mib");
+                        break;
+                    case SettingsIntegerBinding::HistoryOcrMaxEntries:
+                        expectedKey = QStringLiteral("capture_history/ocr_max_entries");
+                        break;
+                    case SettingsIntegerBinding::HistoryOcrMaxDiskMiB:
+                        expectedKey = QStringLiteral("capture_history/ocr_max_disk_mib");
                         break;
                     case SettingsIntegerBinding::PinnedHistoryMaxDiskMiB:
                         expectedKey = QStringLiteral("pinned_history/max_disk_mib");

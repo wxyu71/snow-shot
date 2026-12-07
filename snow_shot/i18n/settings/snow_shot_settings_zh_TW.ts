@@ -1432,6 +1432,22 @@
     <context>
         <name>SettingsCatalog</name>
         <message>
+            <source>Maximum OCR entries</source>
+            <translation>OCR 歷史最大筆數</translation>
+        </message>
+        <message>
+            <source>Limit local and online OCR screenshots together within the overall history limit</source>
+            <translation>在截圖歷史總上限內，限制本機和線上 OCR 截圖的合計筆數</translation>
+        </message>
+        <message>
+            <source>Maximum OCR disk usage</source>
+            <translation>OCR 歷史最大磁碟用量</translation>
+        </message>
+        <message>
+            <source>Limit the total size of OCR screenshots within the overall history disk limit</source>
+            <translation>在截圖歷史總磁碟上限內，限制 OCR 截圖的合計大小</translation>
+        </message>
+        <message>
             <source> MiB</source>
             <translation> MiB</translation>
         </message>

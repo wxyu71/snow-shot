@@ -595,6 +595,10 @@ bool encodeDraft(const CaptureHistoryDraft& draft, qint64 quota, EncodedDraft* r
     return record.totalBytes <= quota;
 }
 
+bool isOcrSource(CaptureHistorySource source) {
+    return source == CaptureHistorySource::LocalOcr || source == CaptureHistorySource::OnlineOcr;
+}
+
 void sortRecords(QVector<StoredRecord>& records) {
     std::sort(records.begin(), records.end(), [](const auto& a, const auto& b) {
         return a.record.createdUtc != b.record.createdUtc
@@ -1113,9 +1117,35 @@ class CaptureHistoryRepositoryImpl final : public CaptureHistoryRepository {
             bytes += record.record.totalBytes;
         qsizetype count = next.records.size();
         QSet<QString> victims;
+        // Apply the OCR subset first; OCR-only pressure must not evict ordinary screenshots.
+        if (capacity) {
+            qsizetype ocrCount = 0;
+            qint64 ocrBytes = 0;
+            for (const auto& stored : next.records) {
+                if (isOcrSource(stored.record.source)) {
+                    ++ocrCount;
+                    ocrBytes += stored.record.totalBytes;
+                }
+            }
+            const qint64 ocrQuota = static_cast<qint64>(current.ocrMaxDiskMiB) * kMiB;
+            for (auto it = next.records.crbegin(); it != next.records.crend(); ++it) {
+                const auto& record = it->record;
+                if (!isOcrSource(record.source) || record.id == protectedId)
+                    continue;
+                if (record.createdUtc < cutoff || ocrCount > current.ocrMaxEntries ||
+                    ocrBytes > ocrQuota) {
+                    victims.insert(record.id);
+                    next.pendingDeletions.insert(record.id, record.totalBytes);
+                    ocrBytes -= record.totalBytes;
+                    --ocrCount;
+                    bytes -= record.totalBytes;
+                    --count;
+                }
+            }
+        }
         for (auto it = next.records.crbegin(); it != next.records.crend(); ++it) {
             const auto& record = it->record;
-            if (record.id == protectedId)
+            if (record.id == protectedId || victims.contains(record.id))
                 continue;
             if (record.createdUtc < cutoff ||
                 (capacity && (count > current.maxEntries ||
@@ -1170,9 +1200,12 @@ class CaptureHistoryRepositoryImpl final : public CaptureHistoryRepository {
             draft.cursorAvailable = false;
         }
         EncodedDraft encoded;
+        const int diskMiB = isOcrSource(draft.source)
+                                ? std::min(current.maxDiskMiB, current.ocrMaxDiskMiB)
+                                : current.maxDiskMiB;
         const qint64 quota = current.keepPermanently
                                  ? kMaximumStoredBytes
-                                 : static_cast<qint64>(current.maxDiskMiB) * kMiB;
+                                 : static_cast<qint64>(diskMiB) * kMiB;
         if (!encodeDraft(draft, quota, &encoded)) {
             return {
                 fail(QStringLiteral("The capture-history draft is invalid or exceeds its quota")),
@@ -1411,6 +1444,8 @@ class CaptureHistoryRepositoryImpl final : public CaptureHistoryRepository {
                         {
                             std::lock_guard lock(m_stateMutex);
                             static_cast<HistoryRetentionLimits&>(m_policy) = command.policy;
+                            m_policy.ocrMaxEntries = command.policy.ocrMaxEntries;
+                            m_policy.ocrMaxDiskMiB = command.policy.ocrMaxDiskMiB;
                         }
                         result = maintenance();
                         break;
