@@ -121,6 +121,7 @@ class ScreenshotHistoryPageWidget final : public QWidget {
                             const snow_shot::presentation::HistoryExportEntries& entries);
     void editRequested(const QString& recordId);
     void pinRequested(const QString& recordId);
+    void onlineOcrRequested(const QString& recordId);
     void stitchImagesRequested(const QVector<snow_shot::storage::CaptureHistoryRecord>& records);
     void batchExportRequested(const snow_shot::presentation::HistoryBatchExportRequest& request);
     void splitRequested(const snow_shot::storage::CaptureHistoryRecord& record);

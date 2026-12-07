@@ -1,5 +1,6 @@
 #include "snow_shot/shortcuts/localshortcutcontext.h"
 #include "snow_shot/storage/configurationstore.h"
+#include "configurationsecretprotection_p.h"
 #include "snow_shot/clouduploadconfiguration.h"
 #include "snow_shot/app/edition.h"
 #if SNOW_SHOT_ENABLE_API_CONFIGURATION
@@ -12,6 +13,7 @@
 #include "snow_shot/storage/storagelogging.h"
 #include "snow_shot/shortcuts/shortcutbinding.h"
 
+#include <QCryptographicHash>
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
@@ -21,9 +23,6 @@
 #include <QJsonParseError>
 #include <QMutexLocker>
 #include <QSaveFile>
-#include <QScopedValueRollback>
-#include <QPointer>
-#include <QThreadPool>
 #include <QSet>
 #include <QThread>
 
@@ -33,7 +32,6 @@
 namespace snow_shot::storage {
 namespace {
 const QString kSchemaVersionKey = QStringLiteral("storage/schema_version");
-const QString kCloudSyncStateKey = QStringLiteral("_cloud_settings_sync");
 #if SNOW_SHOT_ENABLE_API_CONFIGURATION
 const QString kCustomModelsKey = QStringLiteral("api_configuration/custom_models");
 #endif
@@ -160,51 +158,6 @@ void reconcileLocalShortcutDefaults(MaterializedConfiguration& result,
         }
     }
 }
-
-#ifdef Q_OS_WIN
-void migrateLegacyMenuProfiles(QJsonObject& document, const QMap<QString, QJsonValue>& overlay,
-                               const QJsonValue& scope) {
-    auto journal = document.value(kCloudSyncStateKey).toObject();
-    if (journal.value(QStringLiteral("version")).toInt() != 1)
-        return;
-
-    // Scope and the single access key belonged to this installation before v12. Capture
-    // them while reading that file, before restoring another account can change them.
-    const auto scopeKey = QStringLiteral("system/context_menu_mode");
-    const auto annotationKey = QStringLiteral("system/annotation_mode_when_opening_for_editing");
-    const auto pinKey = QStringLiteral("context_menu_shortcuts/pin_to_screen");
-    const auto annotateKey = QStringLiteral("context_menu_shortcuts/pin_to_screen_and_annotate");
-    const auto access = ConfigurationSchema::normalize(
-        pinKey, overlay.value(QStringLiteral("context_menu_shortcuts/edit_with_snow_shot")));
-    const auto migrate = [&](QJsonObject values) {
-        if (!values.contains(scopeKey))
-            values.insert(scopeKey, scope);
-        if (!values.contains(annotationKey))
-            values.insert(annotationKey, true);
-        const auto& shortcut = values.value(annotationKey).toBool(true) ? annotateKey : pinKey;
-        if (access.valid && !values.contains(shortcut))
-            values.insert(shortcut, access.value);
-        return values;
-    };
-
-    const auto baseline = QStringLiteral("signed_out");
-    journal.insert(baseline, migrate(journal.value(baseline).toObject()));
-    const auto profilesKey = QStringLiteral("profiles");
-    auto profiles = journal.value(profilesKey).toObject();
-    for (auto it = profiles.begin(); it != profiles.end(); ++it) {
-        auto profile = it.value().toObject();
-        const auto valuesKey = QStringLiteral("values");
-        profile.insert(valuesKey, migrate(profile.value(valuesKey).toObject()));
-        if (!profile.value(QStringLiteral("joined")).toBool()) {
-            const auto seedKey = QStringLiteral("seed");
-            profile.insert(seedKey, migrate(profile.value(seedKey).toObject()));
-        }
-        it.value() = profile;
-    }
-    journal.insert(profilesKey, profiles);
-    document.insert(kCloudSyncStateKey, journal);
-}
-#endif
 
 MaterializedConfiguration materializeConfiguration(const QMap<QString, QJsonValue>& overlay,
                                                    const QMap<QString, QJsonValue>& defaults,
@@ -418,11 +371,6 @@ MaterializedConfiguration materializeConfiguration(const QMap<QString, QJsonValu
         assignedMenuKeys.insert(key);
     }
 
-#ifdef Q_OS_WIN
-    if (!replaceAll && schemaVersion < 12)
-        migrateLegacyMenuProfiles(result.document, overlay,
-                                  result.values.value(QStringLiteral("system/context_menu_mode")));
-#endif
     int resolvedVersion = schemaVersion;
     const int currentVersion = ConfigurationSchema::currentVersion();
     if (mutateDocument && resolvedVersion < currentVersion) {
@@ -450,15 +398,43 @@ QString corruptBackupPath(const QString& configurationFile) {
 }
 
 void preserveCorruptFile(const QString& configurationFile) {
-    if (!QFileInfo::exists(configurationFile)) {
+    QFile source(configurationFile);
+    if (!source.open(QIODevice::ReadOnly))
+        return;
+    const QByteArray original = source.readAll();
+    source.close();
+
+    QJsonParseError parseError;
+    const QJsonDocument parsed = QJsonDocument::fromJson(original, &parseError);
+    QJsonObject backupDocument;
+    if (parseError.error == QJsonParseError::NoError && parsed.isObject()) {
+        backupDocument = parsed.object();
+        redactConfigurationSecrets(&backupDocument);
+    } else {
+        backupDocument.insert(
+            QStringLiteral("diagnostics"),
+            QJsonObject{
+                {QStringLiteral("corrupt_configuration"), true},
+                {QStringLiteral("content_omitted"), true},
+                {QStringLiteral("source_size"), QString::number(original.size())},
+                {QStringLiteral("source_sha256"),
+                 QString::fromLatin1(
+                     QCryptographicHash::hash(original, QCryptographicHash::Sha256).toHex())}});
+    }
+
+    QByteArray bytes = QJsonDocument(backupDocument).toJson(QJsonDocument::Indented);
+    if (!bytes.endsWith('\n'))
+        bytes.append('\n');
+    const QString backup = corruptBackupPath(configurationFile);
+    QSaveFile file(backup);
+    const qint64 byteCount = static_cast<qint64>(bytes.size());
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate) || file.write(bytes) != byteCount ||
+        !file.commit()) {
+        qCWarning(storageLog) << "Unable to preserve sanitized invalid configuration"
+                              << configurationFile;
         return;
     }
-    const QString backup = corruptBackupPath(configurationFile);
-    if (QFile::copy(configurationFile, backup)) {
-        qCWarning(storageLog) << "Preserved invalid configuration at" << backup;
-    } else {
-        qCWarning(storageLog) << "Unable to preserve invalid configuration" << configurationFile;
-    }
+    qCWarning(storageLog) << "Preserved sanitized invalid configuration at" << backup;
 }
 
 void cleanupCorruptBackups(const QString& configurationFile) {
@@ -508,20 +484,8 @@ ConfigurationStore::ConfigurationStore(QString configurationFile, bool readAvail
       m_defaults(configurationDefaults(defaults)) {
     m_flushTimer.setSingleShot(true);
     m_flushTimer.setInterval(std::max(0, debounceMilliseconds));
-    connect(&m_flushTimer, &QTimer::timeout, this, [this] {
-        if (!isDirty())
-            return;
-        if (m_flushWorker)
-            flushAsync(this, {});
-        else
-            static_cast<void>(flushNow());
-    });
+    connect(&m_flushTimer, &QTimer::timeout, this, [this]() { static_cast<void>(flushNow()); });
     load();
-}
-
-ConfigurationStore::~ConfigurationStore() {
-    if (m_flushWorker)
-        m_flushWorker->waitForDone();
 }
 
 int ConfigurationStore::currentSchemaVersion() {
@@ -569,61 +533,12 @@ bool ConfigurationStore::mutateIfRevision(quint64 expectedRevision,
 
 bool ConfigurationStore::isDirty() const {
     QMutexLocker locker(&m_mutex);
-    return m_dirty || m_journalSnapshot == JournalSnapshot::Scheduled;
-}
-
-void ConfigurationStore::afterPendingChanges(const std::function<void()>& transition) {
-    Q_ASSERT(QThread::currentThread() == thread());
-    QMutexLocker mutationLock(&m_mutationMutex);
-    {
-        QScopedValueRollback delivering(m_deliveringChanges, true);
-        while (!m_pendingChanges.isEmpty())
-            m_pendingChanges.takeFirst()();
-    }
-    if (transition)
-        transition();
+    return m_dirty;
 }
 
 bool ConfigurationStore::isWritable() const {
     QMutexLocker locker(&m_mutex);
     return m_writeAvailable && m_compatibility != ConfigurationCompatibility::FutureVersion;
-}
-
-void ConfigurationStore::setCloudSyncJournal(CloudSyncJournal journal,
-                                             std::function<QJsonObject()> snapshot) {
-    QMutexLocker lock(&m_mutationMutex);
-    Q_ASSERT(bool(journal) == bool(snapshot));
-    materializeCloudSyncJournal();
-    m_cloudSyncJournal = std::move(journal);
-    m_snapshotCloudSyncJournal = std::move(snapshot);
-}
-
-bool ConfigurationStore::deferCloudSyncStatus() {
-    QMutexLocker mutationLock(&m_mutationMutex);
-    QMutexLocker lock(&m_mutex);
-    if (!m_snapshotCloudSyncJournal || m_suspended || !m_writeAvailable ||
-        m_compatibility == ConfigurationCompatibility::FutureVersion)
-        return false;
-    if (m_journalSnapshot == JournalSnapshot::Current)
-        m_journalSnapshot = JournalSnapshot::OnNextFlush;
-    return true;
-}
-
-// The mutation lock keeps the snapshot and the matching preference values in one transaction.
-void ConfigurationStore::materializeCloudSyncJournal() {
-    if (m_journalSnapshot == JournalSnapshot::Current)
-        return;
-    const auto state = m_snapshotCloudSyncJournal();
-    QMutexLocker lock(&m_mutex);
-    m_journalSnapshot = JournalSnapshot::Current;
-    if (m_document.value(kCloudSyncStateKey).toObject() != state) {
-        if (state.isEmpty())
-            m_document.remove(kCloudSyncStateKey);
-        else
-            m_document.insert(kCloudSyncStateKey, state);
-        ++m_documentRevision;
-        m_dirty = true;
-    }
 }
 
 QString ConfigurationStore::lastError() const {
@@ -636,32 +551,11 @@ ConfigurationCompatibility ConfigurationStore::compatibility() const {
     return m_compatibility;
 }
 
-bool ConfigurationStore::setValue(const QString& key, const QJsonValue& value,
-                                  ConfigurationWriteOrigin origin) {
-    return setValues({{key, value}}, origin);
+bool ConfigurationStore::setValue(const QString& key, const QJsonValue& value) {
+    return setValues({{key, value}});
 }
 
-bool ConfigurationStore::setValues(const QMap<QString, QJsonValue>& values,
-                                   ConfigurationWriteOrigin origin) {
-    return setValuesImpl(values, origin, nullptr);
-}
-
-QJsonObject ConfigurationStore::cloudSyncState() const {
-    QMutexLocker mutationLock(&m_mutationMutex);
-    if (m_journalSnapshot != JournalSnapshot::Current)
-        return m_snapshotCloudSyncJournal();
-    QMutexLocker locker(&m_mutex);
-    return m_document.value(kCloudSyncStateKey).toObject();
-}
-
-bool ConfigurationStore::setCloudSyncState(const QJsonObject& state,
-                                           const QMap<QString, QJsonValue>& remoteValues) {
-    return setValuesImpl(remoteValues, ConfigurationWriteOrigin::Remote, &state);
-}
-
-bool ConfigurationStore::setValuesImpl(const QMap<QString, QJsonValue>& values,
-                                       ConfigurationWriteOrigin origin,
-                                       const QJsonObject* cloudSyncState) {
+bool ConfigurationStore::setValues(const QMap<QString, QJsonValue>& values) {
     QMutexLocker mutationLock(&m_mutationMutex);
     QMap<QString, QJsonValue> normalizedValues;
     const bool mouseChanged = std::any_of(values.keyBegin(), values.keyEnd(),
@@ -694,8 +588,6 @@ bool ConfigurationStore::setValuesImpl(const QMap<QString, QJsonValue>& values,
         return false;
     }
     QVector<QPair<QString, QJsonValue>> changed;
-    QMap<QString, QJsonValue> previous;
-    bool documentChanged = false;
     {
         QMutexLocker locker(&m_mutex);
         if (m_suspended || !m_writeAvailable ||
@@ -706,79 +598,46 @@ bool ConfigurationStore::setValuesImpl(const QMap<QString, QJsonValue>& values,
             return false;
         }
         for (auto it = normalizedValues.cbegin(); it != normalizedValues.cend(); ++it) {
-            const auto before = m_values.value(it.key());
-            previous.insert(it.key(), before);
-            if (before == it.value()) {
+            if (m_values.value(it.key()) == it.value()) {
                 continue;
             }
             m_values.insert(it.key(), it.value());
             insertPath(&m_document, it.key(), it.value());
             changed.push_back({it.key(), it.value()});
         }
-        const bool stateChanged =
-            cloudSyncState && m_document.value(kCloudSyncStateKey).toObject() != *cloudSyncState;
-        if (cloudSyncState)
-            m_journalSnapshot = JournalSnapshot::Current;
-        if (stateChanged) {
-            if (cloudSyncState->isEmpty())
-                m_document.remove(kCloudSyncStateKey);
-            else
-                m_document.insert(kCloudSyncStateKey, *cloudSyncState);
+        if (changed.isEmpty()) {
+            return true;
         }
         if (mouseChanged)
             m_mouseBindings = mouse::Bindings(m_values);
-        documentChanged = stateChanged || !changed.isEmpty();
-        if (documentChanged) {
-            m_dirty = true;
-            ++m_documentRevision;
-        }
-        if (!changed.isEmpty())
-            ++m_revision;
+        m_dirty = true;
+        ++m_revision;
     }
 
-    announceChanges(origin, std::move(previous), std::move(normalizedValues), std::move(changed),
-                    documentChanged);
+    announceChanges(std::move(changed));
     return true;
 }
 
-void ConfigurationStore::announceChanges(ConfigurationWriteOrigin origin,
-                                         QMap<QString, QJsonValue> previous,
-                                         QMap<QString, QJsonValue> values,
-                                         QVector<QPair<QString, QJsonValue>> changed,
-                                         bool documentChanged) {
-    if (!documentChanged && values.isEmpty())
-        return;
-    if (m_cloudSyncJournal && !values.isEmpty() && origin != ConfigurationWriteOrigin::Remote &&
-        origin != ConfigurationWriteOrigin::Internal &&
-        m_cloudSyncJournal(origin, previous, values)) {
-        QMutexLocker lock(&m_mutex);
-        m_journalSnapshot = JournalSnapshot::Scheduled;
-        documentChanged = true;
-    }
-    auto notify = [this, origin, previous = std::move(previous), values = std::move(values),
-                   changed = std::move(changed), documentChanged]() {
-        if (!values.isEmpty())
-            emit valuesCommitted(origin, previous, values);
+void ConfigurationStore::announceChanges(QVector<QPair<QString, QJsonValue>> changed) {
+    const auto notify = [this, changed = std::move(changed)]() {
+        QStringList keys;
+        keys.reserve(changed.size());
+        for (const auto& item : changed)
+            keys.append(item.first);
+        emit committedKeysChanged(keys);
         for (const auto& item : changed) {
             emit valueChanged(item.first, item.second);
         }
-        if (documentChanged)
-            scheduleFlush();
+        scheduleFlush();
     };
-    const bool onStoreThread = QThread::currentThread() == thread();
-    if (onStoreThread && m_pendingChanges.isEmpty() && !m_deliveringChanges) {
+    if (QThread::currentThread() == thread()) {
         notify();
-        return;
+    } else {
+        QMetaObject::invokeMethod(this, notify, Qt::QueuedConnection);
     }
-    m_pendingChanges.append(std::move(notify));
-    if (onStoreThread && !m_deliveringChanges)
-        afterPendingChanges({});
-    else if (!onStoreThread && m_pendingChanges.size() == 1)
-        QMetaObject::invokeMethod(this, [this] { afterPendingChanges({}); }, Qt::QueuedConnection);
 }
 
-bool ConfigurationStore::applySnapshot(const QMap<QString, QJsonValue>& values, int schemaVersion,
-                                       const QSet<QString>* explicitlyImported) {
+bool ConfigurationStore::applySnapshot(const QMap<QString, QJsonValue>& values, int schemaVersion) {
     QMutexLocker mutationLock(&m_mutationMutex);
     const int currentVersion = ConfigurationSchema::currentVersion();
     if (schemaVersion <= 0) {
@@ -797,20 +656,6 @@ bool ConfigurationStore::applySnapshot(const QMap<QString, QJsonValue>& values, 
             : QString();
 
     QVector<QPair<QString, QJsonValue>> changed;
-    QMap<QString, QJsonValue> importedValues;
-    if (explicitlyImported) {
-        for (const auto& key : *explicitlyImported) {
-            const auto supplied = values.constFind(key);
-            if (supplied == values.cend())
-                continue;
-            const auto normalized = ConfigurationSchema::normalize(key, supplied.value());
-            if (normalized.valid && normalized.value == materialized.values.value(key))
-                importedValues.insert(key, normalized.value);
-        }
-    }
-    QMap<QString, QJsonValue> previousImported;
-    QMap<QString, QJsonValue> internalValues;
-    QMap<QString, QJsonValue> previousInternal;
     {
         QMutexLocker locker(&m_mutex);
         if (m_suspended || !m_writeAvailable ||
@@ -820,44 +665,33 @@ bool ConfigurationStore::applySnapshot(const QMap<QString, QJsonValue>& values, 
             return false;
         }
         for (auto it = materialized.values.cbegin(); it != materialized.values.cend(); ++it) {
-            const auto before = m_values.value(it.key());
-            if (importedValues.contains(it.key()))
-                previousImported.insert(it.key(), before);
-            if (before == it.value()) {
+            if (m_values.value(it.key()) == it.value()) {
                 continue;
-            }
-            if (!importedValues.contains(it.key())) {
-                previousInternal.insert(it.key(), before);
-                internalValues.insert(it.key(), it.value());
             }
             changed.push_back({it.key(), it.value()});
         }
-        if (!changed.isEmpty()) {
-            if (m_document.contains(kCloudSyncStateKey))
-                materialized.document.insert(kCloudSyncStateKey,
-                                             m_document.value(kCloudSyncStateKey));
-            m_values = std::move(materialized.values);
-            m_mouseBindings = mouse::Bindings(m_values);
-            m_document = std::move(materialized.document);
-            m_dirty = true;
-            ++m_revision;
-            ++m_documentRevision;
+        if (changed.isEmpty()) {
+            locker.unlock();
+            if (!customModelsError.isEmpty()) {
+                qCWarning(storageLog) << customModelsError;
+                setLastError(customModelsError);
+            }
+            return true;
         }
+        m_values = std::move(materialized.values);
+        m_mouseBindings = mouse::Bindings(m_values);
+        m_document = std::move(materialized.document);
+        m_dirty = true;
+        ++m_revision;
     }
 
     if (!customModelsError.isEmpty()) {
         qCWarning(storageLog) << customModelsError;
         setLastError(customModelsError);
-    } else if (!changed.isEmpty()) {
+    } else {
         setLastError({});
     }
-    announceChanges(ConfigurationWriteOrigin::Import, std::move(previousImported),
-                    std::move(importedValues), {}, false);
-    const bool documentChanged = !changed.isEmpty();
-    announceChanges(explicitlyImported ? ConfigurationWriteOrigin::ImportDefaults
-                                       : ConfigurationWriteOrigin::Internal,
-                    std::move(previousInternal), std::move(internalValues), std::move(changed),
-                    documentChanged);
+    announceChanges(std::move(changed));
     return true;
 }
 
@@ -865,10 +699,8 @@ StorageResult ConfigurationStore::flushNow() {
     if (QThread::currentThread() == thread()) {
         m_flushTimer.stop();
     }
+    QMutexLocker ioLocker(&m_ioMutex);
     for (;;) {
-        QMutexLocker mutationLock(&m_mutationMutex);
-        QMutexLocker ioLocker(&m_ioMutex);
-        materializeCloudSyncJournal();
         QJsonObject document;
         quint64 revision = 0;
         {
@@ -884,13 +716,17 @@ StorageResult ConfigurationStore::flushNow() {
                 return StorageResult::failure(error);
             }
             document = m_document;
-            revision = m_documentRevision;
+            revision = m_revision;
         }
-        // Explicit operations can journal their intent while holding the mutation lock.
-        // Save the captured document without holding that lock during disk I/O.
-        mutationLock.unlock();
 
-        const QByteArray bytes = serializedDocument(document);
+        QJsonObject persistedDocument = document;
+        QString credentialsError;
+        if (!protectConfigurationSecrets(&persistedDocument, &credentialsError)) {
+            qCWarning(storageLog) << credentialsError << m_configurationFile;
+            setLastError(credentialsError);
+            return StorageResult::failure(credentialsError);
+        }
+        const QByteArray bytes = serializedDocument(persistedDocument);
         QSaveFile file(m_configurationFile);
         if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() ||
             !file.commit()) {
@@ -903,10 +739,8 @@ StorageResult ConfigurationStore::flushNow() {
 
         {
             QMutexLocker locker(&m_mutex);
-            if (m_documentRevision == revision) {
+            if (m_revision == revision) {
                 m_dirty = false;
-                if (m_journalSnapshot == JournalSnapshot::Scheduled)
-                    continue;
                 locker.unlock();
                 setLastError({});
                 return StorageResult::ok();
@@ -915,44 +749,12 @@ StorageResult ConfigurationStore::flushNow() {
     }
 }
 
-void ConfigurationStore::flushAsync(QObject* receiver,
-                                    std::function<void(StorageResult)> completion) {
-    Q_ASSERT(QThread::currentThread() == thread());
-    m_flushTimer.stop();
-    if (!m_flushWorker) {
-        m_flushWorker = std::make_unique<QThreadPool>();
-        m_flushWorker->setMaxThreadCount(1);
-    }
-    m_flushWorker->start([this, receiver = QPointer(receiver), completion = std::move(completion)] {
-        const auto result = flushNow();
-        if (completion) {
-            QMetaObject::invokeMethod(
-                this,
-                [receiver, completion, result] {
-                    if (receiver)
-                        completion(result);
-                },
-                Qt::QueuedConnection);
-        }
-    });
-}
-
 void ConfigurationStore::suspendWrites(bool suspended) {
-    {
-        QMutexLocker mutationLock(&m_mutationMutex);
-        // Account changes can still arrive during a storage move. Freeze the accepted edits
-        // before suspension so a checkpoint cannot capture a later, rejected transition.
-        if (suspended)
-            materializeCloudSyncJournal();
-        QMutexLocker lock(&m_mutex);
-        if (m_suspended == suspended)
-            return;
-        m_suspended = suspended;
-        if (suspended)
-            m_flushTimer.stop();
-    }
-    if (!suspended)
-        emit writesResumed();
+    QMutexLocker mutationLock(&m_mutationMutex);
+    QMutexLocker lock(&m_mutex);
+    m_suspended = suspended;
+    if (suspended)
+        m_flushTimer.stop();
 }
 
 void ConfigurationStore::relocate(const QString& directory) {
@@ -993,7 +795,7 @@ void ConfigurationStore::load() {
             preserveCorruptFile(m_configurationFile);
             qCWarning(storageLog) << error;
         } else {
-            const QJsonObject parsedObject = parsed.object();
+            QJsonObject parsedObject = parsed.object();
             const QJsonValue versionValue = valueAtPath(parsedObject, kSchemaVersionKey);
             if (!ConfigurationSchema::parseIntegerVersion(versionValue, &version)) {
                 compatibility = ConfigurationCompatibility::RecoveredDefaults;
@@ -1004,6 +806,8 @@ void ConfigurationStore::load() {
                 preserveCorruptFile(m_configurationFile);
                 qCWarning(storageLog) << error;
             } else {
+                const ConfigurationSecretLoadResult secretLoad =
+                    unprotectConfigurationSecrets(&parsedObject);
                 document = parsedObject;
                 if (version > ConfigurationSchema::currentVersion()) {
                     compatibility = ConfigurationCompatibility::FutureVersion;
@@ -1016,10 +820,17 @@ void ConfigurationStore::load() {
                     compatibility, ConfigurationOverlayPolicy::MergeFromDisk);
                 loaded = materialized.values;
                 document = materialized.document;
-                dirty = materialized.dirty;
+                dirty = materialized.dirty || secretLoad.rewrite;
                 if (materialized.customConfigurationsRepaired) {
                     error = tr("Some custom API configurations are invalid and were ignored");
                     qCWarning(storageLog) << error;
+                }
+                if (secretLoad.decryptionFailed) {
+                    const QString credentialsError = QStringLiteral(
+                        "Some protected configuration credentials could not be decrypted and were cleared");
+                    if (error.isEmpty())
+                        error = credentialsError;
+                    qCWarning(storageLog) << credentialsError;
                 }
             }
         }

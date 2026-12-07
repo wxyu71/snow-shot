@@ -19,7 +19,7 @@ CERTIFICATE = ROOT / 'snow_shot/packaging/macos/release-signing.pem'
 INSTALLER = ROOT / 'scripts/install-snow-shot-macos.sh'
 PRODUCTS = {'snow-shot': 'com.snowshot.snow_shot',
             'snow-shot-mini': 'com.snowshot.snow_shot_mini'}
-REPOSITORY = 'mg-chao/snow-shot'
+REPOSITORY = 'wxyu71/snow-shot'
 # The last ad-hoc release is the only allowed migration boundary. These are
 # downloaded GitHub asset digests, not arbitrary unsigned predecessor exceptions.
 LEGACY_PACKAGES = {
@@ -60,7 +60,9 @@ def fingerprint(certificate=None):
 
 def project_identity():
     if not CERTIFICATE.is_file():
-        raise ValueError('Project certificate is missing; restore release-signing.pem')
+        raise ValueError(
+            'Project certificate is missing; initialize an independent community release '
+            'identity with snow-shot-macos-signing.py initialize')
     value = fingerprint()
     match = re.search(r"^PROJECT_SIGNING_CERTIFICATE_SHA1='([A-F0-9]{40})'$",
                       INSTALLER.read_text(), re.MULTILINE)

@@ -42,6 +42,7 @@ class SystemTrayController final : public QObject {
     void showWarningMessage(const QString& title, const QString& message);
     void showUpdateMessage(const QString& message);
     void showRecordingExportMessage(const QString& path);
+    void showMarkdownCopiedMessage();
     void setEnabled(bool enabled);
     [[nodiscard]] bool isEnabled() const;
     void setUseSystemIconColor(bool enabled);
@@ -62,7 +63,7 @@ class SystemTrayController final : public QObject {
     [[nodiscard]] int screenshotDelaySeconds() const;
     void setGlobalShortcuts(GlobalShortcutAction action,
                             const shortcuts::ShortcutBindingList& shortcuts);
-    void setMenuOptions(const QStringList& options, bool preserveInputPause = false);
+    void setMenuOptions(const QStringList& options);
     [[nodiscard]] QStringList menuOptions() const;
     void setQuickActionChecked(GlobalShortcutAction action, bool checked);
     void setFocusedFullscreenSuppressionActive(bool active);

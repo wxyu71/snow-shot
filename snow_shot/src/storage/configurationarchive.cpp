@@ -1,7 +1,5 @@
-#include "snow_shot/mouseoperations.h"
 #include "snow_shot/storage/configurationarchive.h"
 #include "snow_shot/app/edition.h"
-#include "snow_shot/storage/cloudsyncconfiguration.h"
 #include "snow_shot/storage/configurationschema.h"
 #include "snow_shot/platform/minizippath.h"
 
@@ -344,8 +342,6 @@ ConfigurationArchiveReadResult ConfigurationArchive::read(const QString& archive
     const bool legacyAnnotation =
         configuration.value(QStringLiteral("system/annotation_mode_when_opening_for_editing"))
             .isBool();
-    const bool legacyAccessKey =
-        configuration.contains(QStringLiteral("context_menu_shortcuts/edit_with_snow_shot"));
     values = ConfigurationSchema::migrateLegacyValues(std::move(values), schemaVersion,
                                                       defaultContextMenuScope);
     const auto menuOptionsKey = QStringLiteral("system/context_menu_options");
@@ -360,24 +356,6 @@ ConfigurationArchiveReadResult ConfigurationArchive::read(const QString& archive
             ConfigurationSchema::normalize(it.key(), it.value());
         if (normalized.valid) {
             result.values.insert(it.key(), normalized.value);
-            const auto raw = configuration.value(it.key());
-            if (raw.isUndefined() &&
-                (mouse::isKey(it.key()) ||
-                 (schemaVersion < 12 &&
-                  (((legacyMenuScope || legacyAnnotation) &&
-                    it.key() == u"system/context_menu_options") ||
-                   (legacyAccessKey && it.key().startsWith(u"context_menu_shortcuts/")))))) {
-                // Migration materializes a whole category only when its legacy settings
-                // were supplied. Include every resulting transfer in the import journal.
-                result.explicitlyImported.insert(it.key());
-            } else if (!raw.isUndefined()) {
-                const auto supplied = ConfigurationSchema::normalize(it.key(), raw);
-                const bool listIntact = !raw.isArray() || !supplied.value.isArray() ||
-                                        raw.toArray().size() == supplied.value.toArray().size();
-                if (supplied.valid && supplied.value == normalized.value && listIntact &&
-                    cloudSettingLayoutComplete(it.key(), raw))
-                    result.explicitlyImported.insert(it.key());
-            }
         }
     }
     // An inferred default cannot make an otherwise incompatible legacy archive importable.

@@ -6,6 +6,9 @@
 
 #include <QTimer>
 
+#include <memory>
+
+namespace snow_shot::network { class BaiduPaddleOcrClient; }
 #if SNOW_SHOT_ENABLE_IMAGE_CONVERSION
 class ScreenshotImageConversionController final : public QObject {
     Q_OBJECT
@@ -19,6 +22,7 @@ class ScreenshotImageConversionController final : public QObject {
     void deactivate();
     void invalidate();
     void retry();
+    void setSource(QString source);
     void selectVisionModel(const QString& model);
     void seed(const QString& key, const QVector<ScreenshotImageConversionEntry>& entries);
     [[nodiscard]] QVector<ScreenshotImageConversionEntry> entries(const QString& key) const;
@@ -53,6 +57,7 @@ class ScreenshotImageConversionController final : public QObject {
     void changed();
     void reasoningChanged(bool active);
     void resultsChanged();
+    void markdownCopied();
 
   private:
     void bindProviderSignals();
@@ -64,18 +69,21 @@ class ScreenshotImageConversionController final : public QObject {
     bool notifyChanged();
     bool notifyResultsChanged();
     [[nodiscard]] bool entryMatchesProvider(const ScreenshotImageConversionEntry& entry) const;
-    bool restoreCachedResult(const QString& model);
+    bool restoreCachedResult(const QString& model, const QString& fingerprint = {});
     void cacheResult(const QString& key, ScreenshotImageConversionEntry entry);
+    void updateCurrentCache();
     void trimCache();
     struct CacheEntry {
         QString key;
         ScreenshotImageConversionEntry result;
     };
     QPointer<SnowShotApiClient> m_api;
+    std::unique_ptr<snow_shot::network::BaiduPaddleOcrClient> m_baidu;
     QVector<CacheEntry> m_cache;
     QTimer m_previewTimer;
     QString m_key;
     QString m_requestModel;
+    QString m_requestFingerprint;
     QImage m_image;
     QString m_source;
     QString m_error;

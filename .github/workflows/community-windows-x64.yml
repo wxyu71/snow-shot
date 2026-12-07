@@ -1,0 +1,1390 @@
+name: Community Windows x64
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review]
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      publish_prerelease:
+        description: Publish a prerelease after tests and a clean production build
+        required: true
+        default: false
+        type: boolean
+      maintenance_only:
+        description: Disable retired workflow registrations without building or publishing
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: community-windows-x64-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  preflight:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+    outputs:
+      native: ${{ steps.classify.outputs.native }}
+      release: ${{ steps.classify.outputs.release }}
+      reuse: ${{ steps.classify.outputs.reuse }}
+      maintenance: ${{ steps.classify.outputs.maintenance }}
+      pr_base: ${{ steps.pr-base.outputs.base }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Resolve the tested pull request merge parents
+        id: pr-base
+        if: github.event_name == 'pull_request'
+        shell: bash
+        env:
+          PR_EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          base="$(python3 scripts/ci_pr_merge_base.py --merge "$GITHUB_SHA" --event-head "$PR_EVENT_HEAD" --event-base "$PR_EVENT_BASE")"
+          printf 'base=%s\n' "$base" >> "$GITHUB_OUTPUT"
+      - name: Classify change and release intent
+        id: classify
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ steps.pr-base.outputs.base }}
+          PUSH_BASE: ${{ github.event.before }}
+          PUBLISH: ${{ inputs.publish_prerelease || false }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          MAINTENANCE: ${{ inputs.maintenance_only || false }}
+        run: |
+          set -euo pipefail
+          native=true
+          release=false
+          base=""
+          case "$EVENT" in
+            pull_request) base="$PR_BASE" ;;
+            push) base="$PUSH_BASE" ;;
+            workflow_dispatch)
+              if [[ "$PUBLISH" == true ]]; then release=true; fi
+              ;;
+          esac
+          if [[ -n "$base" ]] && git cat-file -e "$base^{commit}" 2>/dev/null; then
+            native=false
+            while IFS= read -r -d '' path; do
+              case "$path" in
+                *.md|*.markdown|*.rst|docs/*) ;;
+                *) native=true ;;
+              esac
+            done < <(git diff --name-only -z "$base" "$GITHUB_SHA")
+            if [[ "$EVENT" == push && "$GITHUB_REF" == refs/heads/main ]]; then
+              previous="$(python3 scripts/community_release.py version --ref "$base")"
+              current="$(python3 scripts/community_release.py version)"
+              if [[ "$previous" != "$current" ]]; then release=true; fi
+            fi
+          fi
+          if [[ "$release" == true ]]; then native=true; fi
+          maintenance=false
+          if [[ "$EVENT" == workflow_dispatch && "$MAINTENANCE" == true ]]; then
+            [[ "$GITHUB_REF" == refs/heads/main && "$PUBLISH" == false ]] || {
+              echo "Maintenance must run on main without publication." >&2
+              exit 1
+            }
+            maintenance=true
+            native=false
+          elif [[ "$GITHUB_REPOSITORY" == 'wxyu71/snow-shot' && "$release" == false ]] &&
+               { [[ "$EVENT" == pull_request && "$GITHUB_HEAD_REF" == 'fix/retire-live-ocr-ci' && "$PR_BASE" == '5e591dbb3c8cd35219cae4182aadf8d38621cb01' ]] ||
+                 [[ "$EVENT" == push && "$GITHUB_REF" == refs/heads/main && "$PUSH_BASE" == '5e591dbb3c8cd35219cae4182aadf8d38621cb01' ]]; } &&
+               git diff --quiet '5e591dbb3c8cd35219cae4182aadf8d38621cb01' "$GITHUB_SHA" -- . \
+                 ':(exclude).github/workflows/community-windows-x64.yml' ':(exclude).github/workflows/community-live-paddleocr.yml' \
+                 ':(exclude).github/upstream-protection.json' ':(exclude)docs/community-windows.md' ':(exclude)scripts/paddleocr_live_e2e.py'; then
+            maintenance=true
+            native=false
+          fi
+          reuse=false
+          # One-time promotion of fully accepted #214. No application, packaging,
+          # configuration, dependency or submodule changes are permitted.
+          # Only this workflow may differ from the exact accepted source tree.
+          if [[ "$GITHUB_REPOSITORY" == 'wxyu71/snow-shot' ]] &&
+             { [[ "$EVENT" == pull_request && "$PR_NUMBER" == 2 && "$PR_BASE" == '5f3bd76282fc660968266bd957734b8b2fa05a06' ]] ||
+               [[ "$EVENT" == pull_request && "$GITHUB_HEAD_REF" == 'fix/promote-accepted-214' && "$PR_BASE" == 'f2339bf1b48ec1ee083cfc7f4bda08425d94d5be' ]] ||
+               [[ "$EVENT" == pull_request && "$GITHUB_HEAD_REF" == 'fix/prerelease-tag-lookup' && "$PR_BASE" == '070a3e58cd19314964320baab236b7e76d73ef60' ]] ||
+               [[ "$GITHUB_REF" == refs/heads/main && "$release" == true ]] ||
+               [[ "$GITHUB_REF" == refs/heads/main && "$EVENT" == push && ( "$PUSH_BASE" == 'f2339bf1b48ec1ee083cfc7f4bda08425d94d5be' || "$PUSH_BASE" == '070a3e58cd19314964320baab236b7e76d73ef60' ) ]]; } &&
+             [[ "$(python3 scripts/community_release.py version)" == '1.6.3-beta.1' ]] &&
+             git merge-base --is-ancestor '495353ad20f5b0cdeb044fc79a8451483b327215' "$GITHUB_SHA" &&
+             git diff --quiet '495353ad20f5b0cdeb044fc79a8451483b327215' "$GITHUB_SHA" -- . ':(exclude).github/workflows/community-windows-x64.yml'; then
+            reuse=true
+            native=false
+            # The original version bump has merged; retry only this precise
+            # workflow-only repair of that failed publication.
+            if [[ "$EVENT" == push && "$GITHUB_REF" == refs/heads/main && ( "$PUSH_BASE" == 'f2339bf1b48ec1ee083cfc7f4bda08425d94d5be' || "$PUSH_BASE" == '070a3e58cd19314964320baab236b7e76d73ef60' ) ]]; then
+              release=true
+            fi
+          fi
+          printf '%s\n' "native=$native" "release=$release" "reuse=$reuse" "maintenance=$maintenance" >> "$GITHUB_OUTPUT"
+      - name: Authenticate accepted run and artifact provenance
+        if: steps.classify.outputs.reuse == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          run_id=45357342693
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id" | jq -e '
+            .id == 45357342693 and .workflow_id == 418456604 and
+            .path == ".github/workflows/community-windows-x64.yml" and
+            .event == "pull_request" and .status == "completed" and .conclusion == "success" and
+            .run_attempt == 1 and .repository.id == 1457922312 and .head_repository.id == 1457922312 and
+            .head_sha == "495353ad20f5b0cdeb044fc79a8451483b327215" and
+            .head_branch == "review/upstream-main-4cc4dfe-20261116"' >/dev/null
+          # GitHub clears the mutable pull_requests array after merge. Verify
+          # PR #2 directly, and use the immutable run head and artifact identity.
+          if git merge-base --is-ancestor 'f2339bf1b48ec1ee083cfc7f4bda08425d94d5be' "$GITHUB_SHA"; then
+            gh api "repos/$GITHUB_REPOSITORY/pulls/2" | jq -e '
+              .merged == true and .merge_commit_sha == "f2339bf1b48ec1ee083cfc7f4bda08425d94d5be" and
+              .head.sha == "91cb3083ee9cd6a092978b8e203aa2bbeb87a80b" and .base.ref == "main"' >/dev/null
+          fi
+          echo 'Accepted run identity verified.'
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/attempts/1/jobs?per_page=100" | jq -e '
+            [.jobs[] | select(.id == 138318340033 or .id == 138319303566 or
+              .id == 138319303711 or .id == 138320803545)] as $g |
+            ($g | length) == 4 and all($g[]; .status == "completed" and .conclusion == "success") and
+            any($g[]; .id == 138320803545 and
+              ([.steps[] | select(.name == "Build production Windows x64" or
+                .name == "Package production installers" or .name == "Verify installer assets" or
+                .name == "Smoke-test real Windows installers and in-place upgrade" or
+                .name == "Upload release candidates")] | length == 5 and all(.[]; .conclusion == "success")))' >/dev/null
+          echo 'Accepted job results verified.'
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/artifacts?per_page=100" | jq -e '
+            any(.artifacts[]; .id == 14914284776 and .expired == false and
+            .name == "community-windows-x64-b9938c0201cfa7a2e9447745905a1e770ecda79c" and
+            .digest == "sha256:fa03fedbc1a68041b5c90c25a311bf9e25dab6e08687352126dd3e17c2f28eb8" and
+            .workflow_run.id == 45357342693 and .workflow_run.repository_id == 1457922312 and
+            .workflow_run.head_sha == "495353ad20f5b0cdeb044fc79a8451483b327215")' >/dev/null
+          echo "Accepted #214 provenance, production tests, source tree and artifact identity verified."
+      - name: Ensure upstream ShellCheck is available to actionlint
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v shellcheck >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends shellcheck
+          fi
+          shellcheck --version
+
+      - name: Validate workflows and embedded shell with actionlint and ShellCheck
+        shell: bash
+        run: |
+          set -euo pipefail
+          go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+          "$(go env GOPATH)/bin/actionlint" -color -shellcheck "$(command -v shellcheck)"
+
+      - name: Analyze changed Bash scripts with upstream ShellCheck
+        shell: bash
+        env:
+          PR_BASE_SHA: ${{ steps.pr-base.outputs.base }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          base="${PR_BASE_SHA:-HEAD^}"
+          head="${PR_HEAD_SHA:-HEAD}"
+          scripts=()
+          while IFS= read -r -d '' path; do
+            [[ "$path" == scripts/*.sh && -f "$path" ]] || continue
+            scripts+=("$path")
+          done < <(git diff --name-only --diff-filter=ACMR -z "$base" "$head" -- scripts)
+          if (( ${#scripts[@]} > 0 )); then
+            printf 'ShellCheck on %s real changed Bash scripts\n' "${#scripts[@]}"
+            shellcheck --severity=error --format=gcc "${scripts[@]}"
+          else
+            echo 'No changed Bash scripts.'
+          fi
+
+      - name: Check local documentation links with Lychee
+        uses: lycheeverse/lychee-action@8646ba30535128ac92d33dfc9133794bfdd9b411 # v2.8.0
+        with:
+          args: >-
+            --offline --no-progress --root-dir .
+            README.md README.zh-CN.md AGENTS.md 'docs/**/*.md'
+          fail: true
+
+      - name: Audit workflow security with zizmor
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m pip install --disable-pip-version-check zizmor==1.32.0
+          zizmor --strict-collection --min-severity=medium --min-confidence=high .
+
+      - name: Check production C++ class members before expensive Windows work
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Real tree-sitter-cpp ASTs, not greps or fixture-only test strings.
+          # Pinned binary wheels keep this independent of full Qt/MSVC builds.
+          python3 -m pip install --disable-pip-version-check --only-binary=:all:             tree-sitter==0.25.2 tree-sitter-cpp==0.23.4
+          python3 scripts/check-cpp-member-declarations.py --self-test
+          python3 scripts/check-cpp-member-declarations.py
+
+      - name: Check Python script syntax without running release actions
+        shell: bash
+        run: python3 -m compileall -q scripts
+
+      - name: Static-analyze real Python release and sync code with Astral Ruff
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m pip install --disable-pip-version-check --only-binary=:all: ruff==0.17.6
+          # Correctness/dataflow checks, not legacy project-wide style churn.
+          # Covers real release, upstream-sync and helper source files.
+          ruff check --isolated --target-version py312 \
+            --select F821,F822,F823,F601,F602,F621,F622,F631,F632,F633,F634,F701,F702,F704,F706,F707,B012 \
+            --output-format github scripts
+
+      - name: Validate Cargo workspace manifests without downloading or compiling crates
+        shell: bash
+        timeout-minutes: 2
+        run: |
+          set -euo pipefail
+          cargo --version
+          for manifest in \
+            snow-crates/Cargo.toml \
+            snow_draw_engine_qt/Cargo.toml \
+            snow_rust_ffi/Cargo.toml \
+            snow_shot/rust/snow-shot-mcp/Cargo.toml \
+            snow_shot/rust/snow-shot-updater/Cargo.toml; do
+            echo "Checking real Cargo workspace graph: $manifest"
+            cargo metadata --format-version 1 --no-deps --offline --locked \
+              --manifest-path "$manifest" > /dev/null
+          done
+
+      - name: Check native smoke formatting with clang-format
+        shell: bash
+        run: |
+          set -euo pipefail
+          clang-format-18 --dry-run --Werror \
+            ci/native-smoke/community_native_smoke_tests.cpp \
+            ci/native-smoke/community_toolbar_policy_tests.cpp \
+            ci/native-smoke/community_cloud_ocr_widget_tests.cpp \
+            snow_shot/src/presentation/components/cloudocrenginechoices.cpp \
+            snow_shot/include/snow_shot/presentation/components/cloudocrenginechoices.h
+
+      - name: Analyze modified PowerShell with PSScriptAnalyzer
+        shell: pwsh
+        env:
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_BASE_SHA: ${{ steps.pr-base.outputs.base }}
+          REUSE_ACCEPTED: ${{ steps.classify.outputs.reuse }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $head = if ($env:PR_HEAD_SHA) { $env:PR_HEAD_SHA } else { $env:GITHUB_SHA }
+          $base = if ($env:PR_BASE_SHA) { $env:PR_BASE_SHA } else { "$head^" }
+          # Analyze every changed PR script at Error severity. Earlier
+          # style warnings are advisory; keep the original strict Error +
+          # Warning gate for scripts changed in the latest commit.
+          $paths = @(& git diff --name-only --diff-filter=ACMR $base $head -- scripts |
+              Where-Object { $_ -match '\.(ps1|psm1|psd1)$' -and (Test-Path $_) })
+          # The accepted source already passed the latest-commit gate in #214.
+          # A combined diff includes newly resolved script content, not
+          # unchanged blobs inherited from a previously reviewed parent.
+          # For an ordinary commit it compares with the sole parent.
+          $recentChanges = if ($env:REUSE_ACCEPTED -eq 'true') {
+            & git diff --name-only --diff-filter=ACMR '495353ad20f5b0cdeb044fc79a8451483b327215' $head -- scripts
+          } else {
+            & git diff-tree -c -r --no-commit-id --name-only --no-renames --diff-filter=ACMR $head -- scripts
+          }
+          if ($LASTEXITCODE -ne 0) { throw 'Could not identify newest-commit script changes.' }
+          $recentPaths = @($recentChanges |
+              Where-Object { $_ -match '\.(ps1|psm1|psd1)$' -and (Test-Path $_) } |
+              ForEach-Object { Split-Path -Leaf $_ })
+          if ($paths.Count -eq 0) {
+            Write-Host 'No modified PowerShell entry points.'
+          } else {
+            Install-Module PSScriptAnalyzer -RequiredVersion 1.25.0 -Scope CurrentUser -Force
+            Import-Module PSScriptAnalyzer -RequiredVersion 1.25.0
+            $allFindings = @($paths | ForEach-Object {
+              Invoke-ScriptAnalyzer -Path $_ -Severity Error,Warning
+            })
+            $blocking = @($allFindings | Where-Object {
+              $_.Severity.ToString() -eq 'Error' -or $_.ScriptName -in $recentPaths
+            })
+            $backlogCount = $allFindings.Count - $blocking.Count
+            Write-Host "PSScriptAnalyzer: $($allFindings.Count) PR-wide findings; $($blocking.Count) blocking (all Errors plus newest-commit Warnings); $backlogCount older Warnings advisory."
+            if ($blocking.Count -gt 0) {
+              $blocking | Format-Table ScriptName,Line,RuleName,Severity,Message -Wrap
+              throw "PSScriptAnalyzer found $($blocking.Count) blocking PowerShell issues"
+            }
+          }
+      - name: Run repository policy and helper tests
+        shell: bash
+        env:
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          REUSE_ACCEPTED: ${{ steps.classify.outputs.reuse }}
+        run: |
+          set -euo pipefail
+          # Review newly committed lines, not pre-existing whitespace in
+          # frozen third-party license text from prior upstream history.
+          head="${PR_HEAD_SHA:-HEAD}"
+          if [[ "$REUSE_ACCEPTED" == true ]]; then
+            git diff --check 495353ad20f5b0cdeb044fc79a8451483b327215 "$head"
+          else
+            git diff --check "$head^" "$head"
+          fi
+          python3 scripts/test-ci-pr-merge-base.py
+          python3 scripts/test-upstream-sync.py
+          python3 scripts/upstream_sync.py verify-deletions
+          python3 scripts/test-qt-cmake-contract.py
+          python3 snow_shot/scripts/translation_catalogs.py check
+          python3 scripts/test-test-runner-policy.py
+          python3 scripts/community_release.py selftest
+          python3 scripts/community_installer_signing.py --selftest
+          python3 scripts/paddleocr_live_e2e.py --selftest
+      - name: Verify rolling upstream sync PR ancestry
+        if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'automation/upstream-sync-')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SYNC_PR_NUMBER: ${{ github.event.pull_request.number }}
+          SYNC_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          SYNC_BASE_SHA: ${{ steps.pr-base.outputs.base }}
+        run: |
+          set -euo pipefail
+          upstream_repo="$(python3 -c 'import json; print(json.load(open(".github/upstream-protection.json"))["upstream"])')"
+          git remote add upstream "https://github.com/${upstream_repo}.git"
+          git fetch --no-tags upstream '+refs/heads/main:refs/remotes/upstream/main'
+          git fetch --no-tags origin "+refs/heads/${GITHUB_HEAD_REF}:refs/remotes/origin/${GITHUB_HEAD_REF}"
+          gh pr view "$SYNC_PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json body --jq .body > "$RUNNER_TEMP/upstream-sync-pr-body.md"
+          python3 scripts/upstream_sync.py validate-pr \
+            --body-file "$RUNNER_TEMP/upstream-sync-pr-body.md" \
+            --head "$SYNC_HEAD_SHA" --base "$SYNC_BASE_SHA"
+      - name: Validate prerelease source
+        if: steps.classify.outputs.release == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF" == "refs/heads/main" ]] || {
+            echo "Prereleases must be started from main." >&2
+            exit 1
+          }
+          git fetch --no-tags origin main
+          [[ "$GITHUB_SHA" == "$(git rev-parse refs/remotes/origin/main)" ]] || {
+            echo "Prerelease source is not current origin/main." >&2
+            exit 1
+          }
+          python3 scripts/community_release.py validate-tag --tag "$(python3 scripts/community_release.py tag)"
+          [[ "$GITHUB_REPOSITORY" == 'wxyu71/snow-shot' ]] || exit 1
+          python3 scripts/community_installer_signing.py --validate-source
+          # A complete, reviewed upstream merge is required for this release.
+          # This is an ancestry gate, not a version-name exemption.
+          git merge-base --is-ancestor '16e874fd8a070d70e50efc0e80eaaf8d1d52d50c' "$GITHUB_SHA" || {
+            echo "::error::The reviewed upstream 1.6.9/main integration is not yet in the release source."
+            exit 1
+          }
+          [[ ! -e .github/upstream-review-pending.md ]] || {
+            echo "::error::Upstream conflict review is incomplete."
+            exit 1
+          }
+          # Never republish the historical unsigned Beta 1 via the new pipeline.
+          [[ "$(python3 scripts/community_release.py version)" != '1.6.3-beta.1' ]] || {
+            echo "::error::The published Beta 1 is immutable; use a new beta version."
+            exit 1
+          }
+
+  native-smoke:
+    name: native-smoke (compiled Qt/C++ before Windows)
+    needs: [preflight]
+    if: needs.preflight.outputs.native == 'true'
+    runs-on: ubuntu-24.04
+    # #145 measured ~53 sec. Do not let fast gates approach release build cost.
+    timeout-minutes: 12
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Install distribution Qt6, Ninja and Clang 18
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            qt6-base-dev ninja-build clang-18 clang-tidy-18
+          clang++-18 --version
+      - name: Configure native Qt contracts and real compilation database
+        working-directory: ci/native-smoke
+        run: |
+          cmake --preset community-native-clang
+          test -s "$GITHUB_WORKSPACE/build/ci-native-clang/compile_commands.json"
+      - name: Generate Qt MOC includes without compiling the full suite
+        working-directory: ci/native-smoke
+        run: |
+          cmake --build --preset community-native-clang --parallel 4 \
+            --target snow-shot-community-native-paddleocr-tests_autogen \
+                     snow-shot-community-native-settings-tests_autogen \
+                     snow-shot-community-native-toolbar-policy-tests_autogen \
+                     snow-shot-community-native-canvas-moc_autogen
+      - name: Verify syntax gate rejects a real Clang member mismatch
+        shell: bash
+        run: python3 scripts/test-clang-compile-database.py
+      - name: Run real Clang semantic checks on production translation units
+        shell: bash
+        timeout-minutes: 8
+        env:
+          PR_BASE_SHA: ${{ needs.preflight.outputs.pr_base }}
+          PR_EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT" == pull_request ]]; then
+            base="$(python3 scripts/ci_pr_merge_base.py --merge "$GITHUB_SHA" --event-head "$PR_EVENT_HEAD" --event-base "$PR_EVENT_BASE")"
+            [[ "$base" == "$PR_BASE_SHA" && -n "$base" ]] || {
+              echo "Native checkout and preflight tested PR base differ." >&2
+              exit 1
+            }
+            python3 scripts/check-clang-compile-database.py \
+              --database build/ci-native-clang/compile_commands.json \
+              --report build/ci-native-clang/clang-syntax-report.json \
+              --base-ref "$PR_BASE_SHA"
+          else
+            python3 scripts/check-clang-compile-database.py \
+              --database build/ci-native-clang/compile_commands.json \
+              --report build/ci-native-clang/clang-syntax-report.json
+          fi
+      - name: Run focused upstream clang-tidy static analyzer on real modified C++
+        shell: bash
+        timeout-minutes: 3
+        run: |
+          set -euo pipefail
+          clang-tidy-18 -p build/ci-native-clang \
+            -checks='-*,clang-analyzer-core.*,bugprone-use-after-move' \
+            --warnings-as-errors='clang-analyzer-core.*,bugprone-use-after-move' \
+            snow_shot/src/network/communitycloudocrsettings.cpp \
+            snow_shot/src/presentation/ocr/screenshotocrlayout.cpp
+      - name: Compile real production Qt AUTOMOC objects without application linking
+        working-directory: ci/native-smoke
+        timeout-minutes: 3
+        run: cmake --build --preset community-native-clang --parallel 4 --target snow-shot-community-native-canvas-moc
+      - name: Compile the actual Community Qt and OCR sources
+        working-directory: ci/native-smoke
+        run: cmake --build --preset community-native-clang --parallel 4
+      - name: Run Qt Test and OCR contract CTest cases
+        working-directory: ci/native-smoke
+        run: |
+          ctest --preset community-native-clang --output-on-failure \
+            --output-junit "$GITHUB_WORKSPACE/build/ci-native-clang/native-smoke.junit.xml"
+      - name: Upload fast native CTest diagnostics
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: community-native-smoke-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: ignore
+          path: |
+            build/ci-native-clang/compile_commands.json
+            build/ci-native-clang/clang-syntax-report.json
+            build/ci-native-clang/native-smoke.junit.xml
+            build/ci-native-clang/Testing/Temporary/LastTest.log
+            build/ci-native-clang/CMakeFiles/CMakeConfigureLog.yaml
+
+  windows-contracts:
+    name: windows-contracts (prebuilt Qt 6.12, MSVC and native CTest)
+    needs: [preflight]
+    if: needs.preflight.outputs.native == 'true'
+    runs-on: windows-2022
+    # Cold Qt installation + MSVC Qt checks must fit a strict fast-gate budget.
+    # No source-built static Qt, Cargo, vcpkg or installer work in this job.
+    timeout-minutes: 12
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install official prebuilt Qt 6.12 desktop SDK
+        uses: jurplel/install-qt-action@a9c63c7c123f3069cff414e7e482d95dfa9d8125 # v4.4.1
+        with:
+          version: '6.12.0'
+          host: windows
+          target: desktop
+          arch: win64_msvc2022_64
+          archives: qtbase
+          # aqtinstall 3.3.x does not yet support Qt 6.11+ per-architecture
+          # repository layouts. Use an audited upstream fix at a fixed commit.
+          aqtsource: 'git+https://github.com/miurahr/aqtinstall.git@076e1659807d0b362a3ed684d54c2e9c775eb9c7'
+          cache: 'false'
+      - name: Configure real MSVC Windows Qt native contracts
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (-not (Test-Path "$env:QT_ROOT_DIR/lib/cmake/Qt6/Qt6Config.cmake")) {
+            throw 'Pinned prebuilt Qt 6.12.0 SDK was not installed'
+          }
+          cmake -S ci/native-smoke -B build/ci-windows-contracts -G 'Visual Studio 17 2022' -A x64 "-DQt6_DIR=$env:QT_ROOT_DIR/lib/cmake/Qt6"
+          if ($LASTEXITCODE -ne 0) { throw 'MSVC Qt native-contract configuration failed' }
+      - name: Compile real Windows DPAPI, SDK and Qt AUTOMOC sources
+        shell: pwsh
+        timeout-minutes: 5
+        run: |
+          cmake --build build/ci-windows-contracts --config Release --parallel 4 --target snow-shot-community-native-settings-tests snow-shot-community-native-toolbar-policy-tests snow-shot-community-native-windows-qos snow-shot-community-native-canvas-moc snow-shot-community-native-cloud-ocr-widget-tests snow-shot-community-native-webdav-tests
+          if ($LASTEXITCODE -ne 0) { throw 'Windows native C++/Qt contract compilation failed' }
+      - name: Run real Windows Qt and platform policy CTests
+        shell: pwsh
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          ctest --test-dir build/ci-windows-contracts -C Release -R 'snow-shot-community-native-(settings|toolbar-policy|cloud-ocr-widget|webdav)-tests' --output-on-failure --output-junit "$env:RUNNER_TEMP/windows-fast-native-junit.xml"
+          if ($LASTEXITCODE -ne 0) { throw 'Windows-native Qt contract tests failed' }
+      - name: Upload Windows fast-gate CTest diagnostics
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: community-windows-fast-contracts-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: ignore
+          path: |
+            ${{ runner.temp }}/windows-fast-native-junit.xml
+            build/ci-windows-contracts/Testing/Temporary/LastTest.log
+            build/ci-windows-contracts/CMakeFiles/CMakeConfigureLog.yaml
+
+  installer-contracts:
+    name: installer-contracts (pinned Inno and Rust upgrade fixture)
+    needs: [preflight]
+    if: needs.preflight.outputs.native == 'true'
+    runs-on: windows-2022
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Exercise production PE dependency allowlist
+        shell: pwsh
+        run: pwsh -NoProfile -NonInteractive -File ./scripts/test-snow-shot-package-dependencies.ps1
+      - name: Bootstrap hash-pinned Inno compiler
+        shell: pwsh
+        run: ./scripts/bootstrap-community-inno.ps1
+      - name: Verify real Inno version resources for both variants
+        shell: pwsh
+        run: ./scripts/test-community-inno-metadata.ps1
+      - name: Compile and exercise synthetic legacy upgrade
+        shell: pwsh
+        run: ./scripts/test-community-inno-candidate.ps1
+
+  windows:
+    needs: [preflight, native-smoke, windows-contracts, installer-contracts]
+    if: needs.native-smoke.result == 'success' && needs.windows-contracts.result == 'success' && needs.installer-contracts.result == 'success' && (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 360
+    permissions:
+      contents: read
+    env:
+      SNOW_X264_USE_GIT_MIRROR: "1"
+      VCPKG_DOWNLOADS: ${{ github.workspace }}/.tools/vcpkg-downloads
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Bootstrap hash-pinned production Inno 7.1.1
+        shell: pwsh
+        timeout-minutes: 15
+        run: ./scripts/bootstrap-community-inno.ps1
+
+      # Test scripts deliberately exercise failing native commands. Run each
+      # in a separate PowerShell process so the step receives the suite's exit
+      # status rather than the last command's status inside the suite.
+      - name: Validate static Qt policies with executable fixtures
+        shell: pwsh
+        run: pwsh -NoProfile -NonInteractive -File ./scripts/test-static-qt-features.ps1
+
+      - name: Test Qt cache ABI fingerprinting
+        shell: pwsh
+        run: pwsh -NoProfile -NonInteractive -File ./scripts/test-qt-cache-identity.ps1
+
+      # A runner label can move to a newer MSVC/SDK/CMake image while its
+      # literal label remains unchanged. Include actual tool hashes.
+      - name: Identify native Windows toolchain
+        id: toolchain-cache
+        shell: pwsh
+        run: |
+          . ./scripts/snow-build-environment.ps1
+          Add-SnowMsvcToolsToPath -Architecture x64 | Out-Null
+          $inputs = @()
+          foreach ($tool in @('cl.exe', 'link.exe', 'lib.exe', 'cmake.exe')) {
+            $resolved = Get-Command $tool -CommandType Application -ErrorAction Stop | Select-Object -First 1
+            $inputs += (Get-FileHash -LiteralPath $resolved.Source -Algorithm SHA256).Hash.ToLowerInvariant()
+          }
+          $inputs += $env:VCToolsVersion, $env:WindowsSDKVersion, $PSVersionTable.PSVersion.ToString()
+          $digest = [Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData(
+            [System.Text.Encoding]::UTF8.GetBytes(($inputs -join '|')))).ToLowerInvariant()
+          "key=$digest" | Out-File -Append -FilePath $env:GITHUB_OUTPUT -Encoding utf8
+          Write-Host "Windows build toolchain fingerprint: $digest"
+
+      # Ninja does not inherit MSBuild's external SDK-header diagnostics.
+      # Check the actual WinRT template instantiation before expensive bootstrap.
+      - name: Verify cached MSVC SDK header warning boundary
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        shell: pwsh
+        run: |
+          . ./scripts/snow-build-environment.ps1
+          Add-SnowMsvcToolsToPath -Architecture x64 | Out-Null
+          $probe = Join-Path $env:RUNNER_TEMP 'snow-winrt-warning-probe.cpp'
+          $object = Join-Path $env:RUNNER_TEMP 'snow-winrt-warning-probe.obj'
+          @'
+          #include <winrt/Windows.ApplicationModel.h>
+          #include <winrt/Windows.Foundation.h>
+          auto probe(const winrt::Windows::ApplicationModel::IStartupTaskStatics& factory) {
+              return factory.GetAsync(L"SnowShotStartup").get();
+          }
+          '@ | Set-Content -LiteralPath $probe -Encoding utf8
+          & cl.exe /nologo /c /std:c++20 /EHsc /W4 /WX /w14265 /external:env:INCLUDE /external:W0 "/Fo$object" $probe
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $object)) {
+            throw 'The pinned MSVC/SDK WinRT warning-boundary probe failed'
+          }
+          # Project headers and sources are NOT external; preserve /WX.
+          $negative = Join-Path $env:RUNNER_TEMP 'snow-project-warning-probe.cpp'
+          @'
+          struct ProjectType {
+              virtual void method() {}
+              ~ProjectType() {}
+          };
+          void probe() { ProjectType value; value.method(); }
+          '@ | Set-Content -LiteralPath $negative -Encoding utf8
+          $PSNativeCommandUseErrorActionPreference = $false
+          $diagnostic = & cl.exe /nologo /c /std:c++20 /EHsc /W4 /WX /w14265 /external:env:INCLUDE /external:W0 "/Fo$object" $negative 2>&1
+          $exitCode = $LASTEXITCODE
+          $diagnostic | Write-Host
+          if ($exitCode -eq 0 -or ($diagnostic -join "`n") -notmatch 'C4265') {
+            throw 'Project C4265 warning was not rejected under /WX'
+          }
+          # This failure is the expected result of the negative probe; keep it
+          # from becoming the exit code of the enclosing PowerShell action.
+          $global:LASTEXITCODE = 0
+          Write-Host 'External SDK warning boundary and strict project warnings verified'
+
+      - name: Restore vcpkg binary cache
+        id: vcpkg-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .tools/vcpkg-binary-cache
+          key: vcpkg-abi-windows-x64-static-${{ steps.toolchain-cache.outputs.key }}-${{ hashFiles('scripts/bootstrap.ps1', 'scripts/snow-build-environment.ps1', 'scripts/build-toolchain.json', 'vcpkg.json', 'vcpkg-configuration.json', 'cmake/vcpkg-overlay-ports/**', 'cmake/vcpkg-overlay-triplets/**') }}
+      - name: Enable vcpkg binary cache
+        shell: pwsh
+        run: |
+          $cache = Join-Path $PWD '.tools/vcpkg-binary-cache'
+          New-Item -ItemType Directory -Force -Path $cache | Out-Null
+          "VCPKG_BINARY_SOURCES=clear;files,$cache,readwrite" | Out-File -Append -FilePath $env:GITHUB_ENV -Encoding utf8
+
+      - name: Restore Cargo sources
+        id: cargo-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: cargo-sources-windows-x64-${{ hashFiles('snow-crates/Cargo.lock', 'snow_draw_engine_qt/Cargo.lock', 'snow_rust_ffi/Cargo.lock', 'snow_shot/rust/snow-shot-mcp/Cargo.lock', 'snow_shot/rust/snow-shot-updater/Cargo.lock', 'scripts/snow-ocr-toolchain.ps1', 'scripts/snow-community-release-cargo-licenses.ps1', 'scripts/build-toolchain.json') }}
+
+      - name: Install pinned build dependencies
+        shell: pwsh
+        run: ./scripts/bootstrap.ps1 -Preset snow-shot-msvc-release -VcpkgVariants Static -SkipQtValidation
+
+      - name: Save vcpkg binary cache
+        if: steps.vcpkg-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .tools/vcpkg-binary-cache
+          key: vcpkg-abi-windows-x64-static-${{ steps.toolchain-cache.outputs.key }}-${{ hashFiles('scripts/bootstrap.ps1', 'scripts/snow-build-environment.ps1', 'scripts/build-toolchain.json', 'vcpkg.json', 'vcpkg-configuration.json', 'cmake/vcpkg-overlay-ports/**', 'cmake/vcpkg-overlay-triplets/**') }}
+
+      # Qt binaries are derived from the resolved vcpkg ABI and the exact
+      # host compiler, not from manually bumped cache generations.
+      - name: Compute static Qt cache identity
+        id: qt-identity
+        shell: pwsh
+        run: |
+          ./scripts/qt-cache-identity.ps1 -Architecture x64 -Configuration Release -DevelopmentModules -IdentityReportPath "$env:RUNNER_TEMP/community-qt-cache-identity.json"
+
+      - name: Restore static Qt
+        id: qt-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.qt-identity.outputs.prefix }}
+          key: qt-static-windows-${{ steps.qt-identity.outputs.key }}
+          # No restore-keys: using a kit from a different ABI is unsafe.
+
+      - name: Build or validate static Qt
+        shell: pwsh
+        env:
+          QT_INSTALL_PREFIX: ${{ steps.qt-identity.outputs.prefix }}
+        run: |
+          # An exact cache hit must pass the audited source/feature/ABI checks.
+          # A mismatch is a key-design or cache-integrity error, not an excuse
+          # to mutate an immutable cache entry and claim the build is green.
+          ./scripts/build-static-qt.ps1 -InstallPrefix $env:QT_INSTALL_PREFIX -Architecture x64 -Configuration Release -DevelopmentModules -Parallelism 8
+          if ($LASTEXITCODE -ne 0) { throw 'Static Qt build failed' }
+          $qt6Dir = Join-Path $env:QT_INSTALL_PREFIX 'lib/cmake/Qt6'
+          if (-not (Test-Path (Join-Path $qt6Dir 'Qt6Config.cmake'))) { throw 'Qt6Config.cmake missing' }
+          "SNOW_QT_STATIC_DIR=$qt6Dir" | Out-File -Append -FilePath $env:GITHUB_ENV -Encoding utf8
+          "Qt6_DIR=$qt6Dir" | Out-File -Append -FilePath $env:GITHUB_ENV -Encoding utf8
+      - name: Save validated static Qt
+        if: steps.qt-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.qt-identity.outputs.prefix }}
+          key: ${{ steps.qt-cache.outputs.cache-primary-key }}
+
+      - name: Verify release license graph before expensive native linking
+        shell: pwsh
+        run: ./scripts/preflight-community-release-licenses.ps1
+
+      # The locked license preflight fetches every release Cargo workspace.
+      # Save immediately, before any expensive compilation can fail.
+      - name: Save complete Cargo sources
+        if: steps.cargo-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: cargo-sources-windows-x64-${{ hashFiles('snow-crates/Cargo.lock', 'snow_draw_engine_qt/Cargo.lock', 'snow_rust_ffi/Cargo.lock', 'snow_shot/rust/snow-shot-mcp/Cargo.lock', 'snow_shot/rust/snow-shot-updater/Cargo.lock', 'scripts/snow-ocr-toolchain.ps1', 'scripts/snow-community-release-cargo-licenses.ps1', 'scripts/build-toolchain.json') }}
+
+      # Cache only content-addressed compiler outputs, never CMake workspaces,
+      # signing data or final release files. Prefer the exact Qt identity; a
+      # toolchain-only fallback seeds sccache, which validates compiler inputs.
+      # The static Qt kit itself must still match its exact ABI identity.
+      - name: Restore bounded compiler cache
+        id: compiler-cache
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/snow-sccache
+          key: snow-sccache-v1-${{ steps.toolchain-cache.outputs.key }}-${{ steps.qt-identity.outputs.key }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            snow-sccache-v1-${{ steps.toolchain-cache.outputs.key }}-${{ steps.qt-identity.outputs.key }}-
+            snow-sccache-v1-${{ steps.toolchain-cache.outputs.key }}-
+      - name: Configure bounded compiler cache
+        if: steps.compiler-cache.outcome == 'success'
+        shell: pwsh
+        run: |
+          "SCCACHE_DIR=$env:RUNNER_TEMP/snow-sccache" | Out-File -Append -FilePath $env:GITHUB_ENV -Encoding utf8
+          "SCCACHE_CACHE_SIZE=3G" | Out-File -Append -FilePath $env:GITHUB_ENV -Encoding utf8
+          "SCCACHE_IDLE_TIMEOUT=0" | Out-File -Append -FilePath $env:GITHUB_ENV -Encoding utf8
+          "SCCACHE_IGNORE_SERVER_IO_ERROR=1" | Out-File -Append -FilePath $env:GITHUB_ENV -Encoding utf8
+          "SCCACHE_ERROR_LOG=$env:RUNNER_TEMP/community-sccache-native-server.log" | Out-File -Append -FilePath $env:GITHUB_ENV -Encoding utf8
+          "SCCACHE_LOG=warn" | Out-File -Append -FilePath $env:GITHUB_ENV -Encoding utf8
+      - name: Install pinned sccache
+        id: install-sccache
+        if: steps.compiler-cache.outcome == 'success'
+        uses: mozilla-actions/sccache-action@9e7fa8a12102821edf02ca5dbea1acd0f89a2696 # v0.0.10
+        with:
+          version: v0.16.0
+          # The explicit statistics artifact is authoritative after stopping the server.
+          disable_annotations: true
+      - name: Enable compiler caching for same-repository PRs
+        if: steps.install-sccache.outcome == 'success'
+        shell: pwsh
+        run: |
+          sccache --zero-stats
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot initialize compiler cache' }
+          "SNOW_CACHED_TESTS=1" | Out-File -Append -FilePath $env:GITHUB_ENV -Encoding utf8
+
+      - name: Configure goal acceptance native tests
+        shell: pwsh
+        run: |
+          if ($env:SNOW_CACHED_TESTS -eq '1') {
+            # Scope the experimental Rust wrapper to native acceptance only.
+            $env:RUSTC_WRAPPER = 'sccache'
+            $env:CARGO_INCREMENTAL = '0'
+            . ./scripts/snow-build-environment.ps1
+            Set-SnowBuildEnvironment -Preset snow-shot-msvc-fast | Out-Null
+            cmake --preset snow-shot-msvc-cached-test
+          } else {
+            cmake --preset snow-shot-msvc-test
+          }
+          if ($LASTEXITCODE -ne 0) { throw 'Native test configuration failed' }
+      # The actual schema executable was already linked ~34 minutes before the
+      # last large UI test in #135. Catch its failures before those other links.
+      - name: Build focused Windows schema contract first
+        timeout-minutes: 75
+        shell: pwsh
+        run: |
+          if ($env:SNOW_CACHED_TESTS -eq '1') {
+            # Scope the experimental Rust wrapper to native acceptance only.
+            $env:RUSTC_WRAPPER = 'sccache'
+            $env:CARGO_INCREMENTAL = '0'
+            . ./scripts/snow-build-environment.ps1
+            Set-SnowBuildEnvironment -Preset snow-shot-msvc-fast | Out-Null
+            cmake --build --preset build-snow-shot-msvc-cached-test --target snow-shot-configuration-schema-tests --parallel 8
+          } else {
+            cmake --build --preset build-snow-shot-msvc-test --target snow-shot-configuration-schema-tests --parallel 8 -- "/bl:$env:RUNNER_TEMP/community-schema-msbuild.binlog"
+          }
+          if ($LASTEXITCODE -ne 0) { throw 'Schema build failed' }
+      - name: Record schema compiler cache statistics
+        if: always() && !cancelled() && steps.install-sccache.outcome == 'success'
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $false
+          sccache --show-stats 2>&1 | Tee-Object -FilePath "$env:RUNNER_TEMP/community-sccache-schema-stats.txt"
+          if ($LASTEXITCODE -ne 0) { Write-Warning 'Compiler cache statistics unavailable' }
+          $global:LASTEXITCODE = 0
+      - name: Run focused Windows schema contract first
+        shell: pwsh
+        env:
+          QT_QPA_FONTDIR: C:\Windows\Fonts
+        run: |
+          $preset = if ($env:SNOW_CACHED_TESTS -eq '1') { 'test-snow-shot-msvc-cached-community' } else { 'test-snow-shot-msvc-community' }
+          ctest --preset $preset -R "^snow-shot-configuration-schema-tests$" --no-tests=error --output-on-failure --output-junit "$env:RUNNER_TEMP/community-windows-schema-junit.xml"
+          if ($LASTEXITCODE -ne 0) { throw 'Schema contract failed' }
+      - name: Build remaining Community native acceptance tests
+        timeout-minutes: 120
+        shell: pwsh
+        run: |
+          if ($env:SNOW_CACHED_TESTS -eq '1') {
+            # Scope the experimental Rust wrapper to native acceptance only.
+            $env:RUSTC_WRAPPER = 'sccache'
+            $env:CARGO_INCREMENTAL = '0'
+            . ./scripts/snow-build-environment.ps1
+            Set-SnowBuildEnvironment -Preset snow-shot-msvc-fast | Out-Null
+            cmake --build --preset build-snow-shot-msvc-cached-test --parallel 8
+          } else {
+            cmake --build --preset build-snow-shot-msvc-test --parallel 8 -- "/bl:$env:RUNNER_TEMP/community-tests-msbuild.binlog"
+          }
+          if ($LASTEXITCODE -ne 0) { throw 'Native acceptance build failed' }
+      - name: Record remaining native compiler cache statistics
+        if: always() && !cancelled() && steps.install-sccache.outcome == 'success'
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $false
+          sccache --show-stats 2>&1 | Tee-Object -FilePath "$env:RUNNER_TEMP/community-sccache-native-stats.txt"
+          if ($LASTEXITCODE -ne 0) { Write-Warning 'Compiler cache statistics unavailable' }
+          $global:LASTEXITCODE = 0
+      - name: Run Community native acceptance tests
+        shell: pwsh
+        env:
+          QT_QPA_FONTDIR: C:\Windows\Fonts
+        run: |
+          $preset = if ($env:SNOW_CACHED_TESTS -eq '1') { 'test-snow-shot-msvc-cached-community' } else { 'test-snow-shot-msvc-community' }
+          ctest --preset $preset --no-tests=error --output-on-failure --output-junit "$env:RUNNER_TEMP/community-windows-native-junit.xml"
+          if ($LASTEXITCODE -ne 0) { throw 'Native acceptance tests failed' }
+      # Checkpoint native outputs before entering the independent production
+      # build. An unavailable cache server must not override test/build results.
+      - name: Collect compiler cache statistics and close server
+        if: always() && !cancelled() && steps.install-sccache.outcome == 'success'
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $false
+          $stats = sccache --show-stats 2>&1
+          $statsExit = $LASTEXITCODE
+          $stats | Tee-Object -FilePath "$env:RUNNER_TEMP/community-sccache-stats.txt"
+          if ($statsExit -ne 0) {
+            Write-Warning "sccache statistics unavailable (exit $statsExit)"
+          }
+          $stop = sccache --stop-server 2>&1
+          $stopExit = $LASTEXITCODE
+          $stop | Write-Host
+          if ($stopExit -ne 0) {
+            Write-Warning "sccache server already unavailable or stop failed (exit $stopExit)"
+          }
+          $global:LASTEXITCODE = 0
+      - name: Save successful compiler outputs even after a later failure
+        if: always() && !cancelled() && steps.install-sccache.outcome == 'success'
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/snow-sccache
+          key: ${{ steps.compiler-cache.outputs.cache-primary-key }}
+
+      # Separate production Rust cache pilot: only trusted PRs, no release
+      # preset changes and no reuse of native test server or cache directory.
+      - name: Restore bounded production Rust cache
+        id: release-rust-cache
+        if: steps.install-sccache.outcome == 'success'
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/snow-sccache-release-rust
+          key: snow-sccache-release-rust-v1-${{ steps.toolchain-cache.outputs.key }}-${{ steps.qt-identity.outputs.key }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            snow-sccache-release-rust-v1-${{ steps.toolchain-cache.outputs.key }}-${{ steps.qt-identity.outputs.key }}-
+            snow-sccache-release-rust-v1-${{ steps.toolchain-cache.outputs.key }}-
+      - name: Build production Windows x64
+        shell: pwsh
+        env:
+          SCCACHE_DIR: ${{ runner.temp }}/snow-sccache-release-rust
+          SCCACHE_CACHE_SIZE: 2G
+          SCCACHE_SERVER_PORT: '4227'
+          SCCACHE_ERROR_LOG: ${{ runner.temp }}/community-sccache-release-server.log
+          SNOW_RELEASE_CACHE_READY: ${{ steps.release-rust-cache.outcome }}
+        run: |
+          if ($env:SNOW_CACHED_TESTS -eq '1') {
+            Remove-Item Env:RUSTC_WRAPPER -ErrorAction SilentlyContinue
+            Remove-Item Env:CARGO_INCREMENTAL -ErrorAction SilentlyContinue
+          }
+          if ($env:SNOW_RELEASE_CACHE_READY -eq 'success') {
+            # A cache startup/transport failure is not a real compiler failure.
+            # The wrapper's documented local-compiler fallback preserves errors.
+            $oldPreference = $PSNativeCommandUseErrorActionPreference
+            $PSNativeCommandUseErrorActionPreference = $false
+            sccache --start-server
+            $started = $LASTEXITCODE -eq 0
+            $PSNativeCommandUseErrorActionPreference = $oldPreference
+            $global:LASTEXITCODE = 0
+            if ($started) {
+              $env:RUSTC_WRAPPER = 'sccache'
+              "SNOW_RELEASE_CACHE_STARTED=1" | Out-File -Append -FilePath $env:GITHUB_ENV -Encoding utf8
+            } else {
+              Write-Warning 'Production Rust cache server unavailable; compiling without wrapper'
+            }
+          }
+          Start-Transcript -Path "$env:RUNNER_TEMP/community-production-build.log" | Out-Null
+          try {
+            ./scripts/build.ps1 -Preset snow-shot-msvc-release -SkipBootstrap
+            if ($LASTEXITCODE -ne 0) { throw 'Production Windows build returned a nonzero exit code' }
+          } finally {
+            Stop-Transcript | Out-Null
+          }
+      - name: Collect production Rust cache statistics and close server
+        if: always() && !cancelled() && env.SNOW_RELEASE_CACHE_STARTED == '1'
+        shell: pwsh
+        env:
+          SCCACHE_DIR: ${{ runner.temp }}/snow-sccache-release-rust
+          SCCACHE_CACHE_SIZE: 2G
+          SCCACHE_SERVER_PORT: '4227'
+          SCCACHE_ERROR_LOG: ${{ runner.temp }}/community-sccache-release-server.log
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $false
+          sccache --show-stats 2>&1 | Tee-Object -FilePath "$env:RUNNER_TEMP/community-sccache-release-stats.txt"
+          if ($LASTEXITCODE -ne 0) { Write-Warning 'Production Rust cache statistics unavailable' }
+          sccache --stop-server
+          if ($LASTEXITCODE -ne 0) { Write-Warning 'Production Rust cache server already stopped or unavailable' }
+          $global:LASTEXITCODE = 0
+      - name: Checkpoint production Rust compiler outputs
+        if: always() && !cancelled() && env.SNOW_RELEASE_CACHE_STARTED == '1'
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/snow-sccache-release-rust
+          key: ${{ steps.release-rust-cache.outputs.cache-primary-key }}
+      - name: Package production installers
+        shell: pwsh
+        run: |
+          if (-not $env:SNOW_INNO_COMPILER) { throw 'Missing pinned Inno compiler' }
+          ./scripts/package-snow-shot.ps1 -Architecture x64 -SkipBuild -FullOnly -InnoCompiler $env:SNOW_INNO_COMPILER
+      - name: Stage exact verified Inno EXEs and transactional ZIPs
+        shell: pwsh
+        run: python scripts/community_installer_signing.py --stage-candidate --directory build/snow-shot-msvc-release --output community-dist
+
+      - name: Verify unsigned candidate checkpoint
+        shell: pwsh
+        run: python scripts/community_installer_signing.py --verify-candidate --directory community-dist
+
+      - name: Upload exact same-run installer checkpoint
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: community-windows-candidate-${{ github.sha }}
+          retention-days: 14
+          compression-level: 0
+          overwrite: true
+          if-no-files-found: error
+          path: community-dist/*
+
+      - name: Upload Windows native and production diagnostics on every outcome
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: community-windows-diagnostics-${{ github.sha }}
+          overwrite: true
+          retention-days: 14
+          if-no-files-found: ignore
+          path: |
+            ${{ runner.temp }}/community-schema-msbuild.binlog
+            ${{ runner.temp }}/community-windows-schema-junit.xml
+            ${{ runner.temp }}/community-tests-msbuild.binlog
+            ${{ runner.temp }}/community-windows-native-junit.xml
+            ${{ runner.temp }}/community-production-build.log
+            ${{ runner.temp }}/community-qt-cache-identity.json
+            ${{ runner.temp }}/community-sccache-stats.txt
+            ${{ runner.temp }}/community-sccache-schema-stats.txt
+            ${{ runner.temp }}/community-sccache-native-stats.txt
+            ${{ runner.temp }}/community-sccache-native-server.log
+            ${{ runner.temp }}/community-sccache-release-stats.txt
+            ${{ runner.temp }}/community-sccache-release-server.log
+            build/snow-shot-msvc-cached-test/Testing/Temporary/LastTest.log
+            build/snow-shot-msvc-cached-test/CMakeFiles/CMakeConfigureLog.yaml
+            build/snow-shot-msvc-test/Testing/Temporary/LastTest.log
+            build/snow-shot-msvc-test/CMakeFiles/CMakeConfigureLog.yaml
+            build/snow-shot-msvc-release/CMakeFiles/CMakeConfigureLog.yaml
+
+  windows-installer-smoke:
+    name: windows-installer-smoke (same-run verified candidate)
+    needs: [windows]
+    if: needs.windows.result == 'success'
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: community-windows-candidate-${{ github.sha }}
+          path: community-dist
+      - name: Verify downloaded same-run candidate before execution
+        shell: pwsh
+        run: python scripts/community_installer_signing.py --verify-candidate --directory community-dist
+      - name: Smoke-test real Inno installers and pinned Beta 1 migration
+        timeout-minutes: 40
+        shell: pwsh
+        run: ./scripts/test-community-windows-installer-smoke.ps1 -BuildDirectory community-dist
+      - name: Reverify accepted candidate assets
+        shell: pwsh
+        run: python scripts/community_installer_signing.py --verify-candidate --directory community-dist
+
+      - name: Upload release candidates
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: community-windows-x64-${{ github.sha }}
+          retention-days: 14
+          overwrite: true
+          compression-level: 0
+          if-no-files-found: error
+          path: community-dist/*
+
+  publish-prerelease:
+    needs: [preflight, windows, windows-installer-smoke]
+    if: ${{ !cancelled() && needs.preflight.result == 'success' && needs.preflight.outputs.release == 'true' && github.ref == 'refs/heads/main' && needs.windows.result == 'success' && needs.windows-installer-smoke.result == 'success' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: community-windows-x64-${{ github.sha }}
+          path: dist
+      - name: Verify release inputs
+        id: release
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(python3 scripts/community_release.py version)"
+          tag="$(python3 scripts/community_release.py tag)"
+          python3 scripts/community_release.py validate-tag --tag "$tag"
+          python3 scripts/community_installer_signing.py --verify-candidate --directory dist
+          python3 scripts/community_release.py render-notes --output release-notes.md
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - name: Sign accepted Community assets with pinned production key
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_PRIVATE_KEY: ${{ secrets.SNOW_SHOT_RELEASE_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REPOSITORY" == 'wxyu71/snow-shot' && "$GITHUB_REF" == refs/heads/main ]]
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')" == "$GITHUB_SHA" ]]
+          [[ -n "$RELEASE_PRIVATE_KEY" ]] || { echo "::error::Missing SNOW_SHOT_RELEASE_PRIVATE_KEY (RSA-3072 private PEM)."; exit 1; }
+          umask 077
+          key="$(mktemp "$RUNNER_TEMP/snow-shot-release.XXXXXXXX")"
+          trap 'rm -f -- "$key"' EXIT
+          printf '%s\n' "$RELEASE_PRIVATE_KEY" > "$key"
+          unset RELEASE_PRIVATE_KEY
+          python3 scripts/community_installer_signing.py --directory dist --private-key "$key" --key-id community-release-v1 --output dist/latest-version.json
+      - name: Stage verified draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+          RELEASE_VERSION: ${{ steps.release.outputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')" == "$GITHUB_SHA" ]] || { echo "Release source is no longer main." >&2; exit 1; }
+          # ls-remote returns empty output for an absent tag; a transport or
+          # authentication failure exits nonzero. Never interpret a 404 as SHA.
+          remote="$(git ls-remote --refs origin "refs/tags/$RELEASE_TAG")"
+          ref="${remote%%$'\t'*}"
+          if [[ -n "$ref" && "$ref" != "$GITHUB_SHA" ]]; then
+            echo "Tag $RELEASE_TAG already points to $ref." >&2
+            exit 1
+          fi
+          if [[ -z "$ref" ]]; then
+            gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$RELEASE_TAG" -f sha="$GITHUB_SHA" >/dev/null
+          fi
+
+          [[ "$(git ls-remote --refs origin "refs/tags/$RELEASE_TAG")" == "$GITHUB_SHA"$'\t'"refs/tags/$RELEASE_TAG" ]] || { echo "Release tag verification failed." >&2; exit 1; }
+
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            [[ "$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft')" == "true" ]] || {
+              echo "Release $RELEASE_TAG is already published; refusing to replace it." >&2
+              exit 1
+            }
+          else
+            gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --prerelease --latest=false --title "Snow Shot Community $RELEASE_VERSION (Windows x64)" --notes-file release-notes.md
+          fi
+
+          python3 scripts/community_installer_signing.py --verify-signed --directory dist
+          gh release upload "$RELEASE_TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber
+      - name: Verify GitHub-hosted assets and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+          RELEASE_VERSION: ${{ steps.release.outputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir verified
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --dir verified
+          python3 scripts/community_installer_signing.py --verify-signed --directory verified
+          for asset in dist/*; do
+            cmp -- "$asset" "verified/${asset##*/}"
+          done
+          [[ "$(git ls-remote --refs origin "refs/tags/$RELEASE_TAG")" == "$GITHUB_SHA"$'\t'"refs/tags/$RELEASE_TAG" ]] || { echo "Release tag verification failed." >&2; exit 1; }
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')" == "$GITHUB_SHA" ]] || { echo "Release source is no longer main." >&2; exit 1; }
+          gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease --latest=false --title "Snow Shot Community $RELEASE_VERSION (Windows x64)" --notes-file release-notes.md
+
+  retire-obsolete-workflows:
+    needs: [preflight]
+    if: ${{ !cancelled() && needs.preflight.result == 'success' && needs.preflight.outputs.maintenance == 'true' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Disable only reviewed obsolete workflow registrations
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REPOSITORY" == 'wxyu71/snow-shot' ]] || exit 0
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')" == "$GITHUB_SHA" ]]
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/workflows?per_page=100" --jq '.workflows[] | [.id,.name,.path,.state] | @tsv' > "$RUNNER_TEMP/workflows.tsv"
+          while IFS=$'\t' read -r id name path state; do
+            case "$name" in
+              'Community fork safety checks'|'Community quality'|'Offline Rust OCR license and dependency audit'|'Standalone Qt PaddleOCR API contract'|'Live Baidu AI Studio PaddleOCR E2E') ;;
+              *) continue ;;
+            esac
+            [[ "$id" =~ ^[0-9]+$ && "$path" == .github/workflows/* ]] || exit 1
+            if git cat-file -e "$GITHUB_SHA:$path" 2>/dev/null; then
+              echo "::warning::Preserving $name: workflow still exists on main."
+              continue
+            fi
+            if [[ "$state" == active ]]; then
+              gh api --method PUT "repos/$GITHUB_REPOSITORY/actions/workflows/$id/disable" >/dev/null
+              # The registry may report a deleted/disabled state rather than
+              # disabled_manually, or take a moment to reflect the change.
+              for attempt in 1 2 3 4 5; do
+                state="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$id" --jq .state)"
+                case "$state" in
+                  disabled_manually|disabled_inactivity|disabled_fork|deleted) break ;;
+                  *) sleep "$attempt" ;;
+                esac
+              done
+              case "$state" in
+                disabled_manually|disabled_inactivity|disabled_fork|deleted) ;;
+                *) echo "::error::Workflow $id remains $state"; exit 1 ;;
+              esac
+              printf 'Disabled %s (%s)\n' "$name" "$id"
+            else
+              printf 'Already inactive: %s (%s)\n' "$name" "$state"
+            fi
+          done < "$RUNNER_TEMP/workflows.tsv"
+          echo 'Historical runs are intentionally preserved.'
+
+  cleanup-integrated-branches:
+    needs: [preflight, publish-prerelease]
+    if: ${{ !cancelled() && needs.preflight.result == 'success' && github.ref == 'refs/heads/main' && (needs.publish-prerelease.result == 'success' || needs.preflight.outputs.maintenance == 'true') }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Retire the integrated 1.6.3-beta.1 branches
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          # One-time cleanup of this migration, only after a verified release.
+          [[ "$(python3 scripts/community_release.py version)" == '1.6.3-beta.1' ]] || exit 0
+          [[ "$GITHUB_REPOSITORY" == 'wxyu71/snow-shot' ]] || exit 0
+          tag="$(python3 scripts/community_release.py tag)"
+          [[ "$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease --jq '.isDraft == false and .isPrerelease == true')" == true ]]
+          release_ref="$(git ls-remote --refs origin "refs/tags/$tag")"
+          git merge-base --is-ancestor "${release_ref%%$'\t'*}" "$GITHUB_SHA"
+          verified="$(mktemp -d)"
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir "$verified"
+          python3 scripts/community_release.py verify-assets --directory "$verified"
+          pr="$(gh pr view 2 --repo "$GITHUB_REPOSITORY" --json state,headRefName,headRefOid,mergeCommit)"
+          [[ "$(jq -r .state <<< "$pr")" == 'MERGED' ]]
+          merged="$(jq -r .mergeCommit.oid <<< "$pr")"
+          git merge-base --is-ancestor "$merged" "$GITHUB_SHA"
+          candidate="$(jq -r .headRefOid <<< "$pr")"
+          [[ "$(jq -r .headRefName <<< "$pr")" == 'review/upstream-main-4cc4dfe-20261116' ]]
+          git merge-base --is-ancestor "$candidate" "$GITHUB_SHA"
+          gh auth setup-git --hostname github.com
+          retire() {
+            local branch="$1" expected="$2" kind="$3" ref remote actual
+            ref="refs/heads/$branch"
+            remote="$(git ls-remote --heads origin "$ref")"
+            if [[ -z "$remote" ]]; then return 0; fi
+            actual="${remote%%$'\t'*}"
+            if [[ "$actual" != "$expected" ]]; then
+              echo "::warning::Preserving $branch because its head changed."
+              return 0
+            fi
+            if [[ "$kind" == 'integrated' ]]; then
+              if ! git merge-base --is-ancestor "$expected" "$GITHUB_SHA"; then
+                echo "::warning::Preserving $branch: its commits are not integrated."
+                return 0
+              fi
+            fi
+            # Explicit deletion with a lease: do not remove newer human commits.
+            git push --force-with-lease="$ref:$expected" origin ":$ref"
+          }
+          retire 'feat/community-paddleocr-windows' 'f8e49ee0f710dee1fa7f9c3b39b358189c9531ed' integrated
+          retire 'feat/solo-rolling-upstream-sync' 'ef5835b8092a08dbec86fa4150ee0fdd22c84a2d' integrated
+          retire 'fix/upstream-sync-conflict-pr' '91d62ea8886ed6deb646c47d9b73751f1abf1d58' integrated
+          retire 'review/beta-integrated-7f34f246-20261121' 'af6d8e1caab0b3b9b3e0138c75e46c81c15a900b' integrated
+          retire 'review/incoming-upstream-7f34f246-20261121' '7f34f24696c06200bc7d707eab4f35d0a7fbdae1' integrated
+          # This exact, reviewed commit contains only the retired conflict report.
+          retire 'automation/upstream-review' '88107f99667f9cefc30fbac2c4ccaf2fdcb29e77' report-only
+          retire 'review/upstream-main-4cc4dfe-20261116' "$candidate" integrated
+          # Retire only merged one-time publication repairs, never newer heads.
+          for branch in 'fix/promote-accepted-214' 'fix/prerelease-tag-lookup' 'fix/community-actions-housekeeping' 'fix/retire-live-ocr-ci'; do
+            repair="$(gh pr list --repo "$GITHUB_REPOSITORY" --base main --head "$branch" --state merged --json headRefOid,mergeCommit)"
+            if [[ "$(jq 'length' <<< "$repair")" == 1 ]]; then
+              repair_merge="$(jq -r '.[0].mergeCommit.oid' <<< "$repair")"
+              repair_head="$(jq -r '.[0].headRefOid' <<< "$repair")"
+              if git merge-base --is-ancestor "$repair_merge" "$GITHUB_SHA"; then
+                retire "$branch" "$repair_head" integrated
+              fi
+            fi
+          done
+
+      - name: Retire the integrated 1.6.3-beta.2 branches
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$(python3 scripts/community_release.py version)" == '1.6.3-beta.2' ]] || exit 0
+          [[ "$GITHUB_REPOSITORY" == 'wxyu71/snow-shot' ]] || exit 0
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')" == "$GITHUB_SHA" ]]
+          tag="$(python3 scripts/community_release.py tag)"
+          [[ "$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease --jq '.isDraft == false and .isPrerelease == true')" == true ]]
+          [[ "$(git ls-remote --refs origin "refs/tags/$tag")" == "$GITHUB_SHA"$'\t'"refs/tags/$tag" ]]
+          verified="$(mktemp -d)"
+          trap 'rm -rf -- "$verified"' EXIT
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir "$verified"
+          python3 scripts/community_installer_signing.py --verify-signed --directory "$verified"
+
+          # Every stacked CI, review and release PR must have been merged with real ancestry.
+          merged_head() {
+            local number="$1" branch="$2" base="$3" pr merge head
+            pr="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$number")" || return 1
+            jq -e --arg branch "$branch" --arg base "$base" --arg repo "$GITHUB_REPOSITORY" '
+              .merged == true and .head.ref == $branch and .base.ref == $base and
+              .head.repo.full_name == $repo' <<< "$pr" >/dev/null || return 1
+            merge="$(jq -er '.merge_commit_sha' <<< "$pr")" || return 1
+            head="$(jq -er '.head.sha' <<< "$pr")" || return 1
+            git merge-base --is-ancestor "$merge" "$GITHUB_SHA" || return 1
+            git merge-base --is-ancestor "$head" "$GITHUB_SHA" || return 1
+            printf '%s\n' "$head"
+          }
+          release_head="$(merged_head 15 'release/community-1.6.3-beta.2' main)"
+          review_head="$(merged_head 16 'review/upstream-1.6.7-20261128' 'release/community-1.6.3-beta.2')"
+          ci_head="$(merged_head 17 'ci/compiler-cache-artifact-checkpoints' 'review/upstream-1.6.7-20261128')"
+          rust_cache_head="$(merged_head 18 'ci/production-rust-cache-pilot' 'release/community-1.6.3-beta.2')"
+          upstream_head='761fb564df133648c9f8f90573060aa7e82b52c9'
+          webdav_head='541c8ebc94eae68f1f0a16025b8263b721d8129d'
+          git merge-base --is-ancestor "$upstream_head" "$GITHUB_SHA"
+          git merge-base --is-ancestor "$webdav_head" "$GITHUB_SHA"
+
+          # #11 is a tracking dependency, not a second merge of the upstream code.
+          # Close it only if it still refers to the exact integrated review.
+          tracking="$(gh api "repos/$GITHUB_REPOSITORY/pulls/11")"
+          if jq -e --arg head "$upstream_head" --arg repo "$GITHUB_REPOSITORY" '
+              .head.sha == $head and .head.ref == "automation/upstream-sync-59a0ad778038" and
+              .head.repo.full_name == $repo and .base.ref == "main"' <<< "$tracking" >/dev/null; then
+            if [[ "$(jq -r '.state' <<< "$tracking")" == open ]]; then
+              [[ "$(jq -r '.draft' <<< "$tracking")" == true ]]
+              tracking_ref="$(git ls-remote --heads origin refs/heads/automation/upstream-sync-59a0ad778038)"
+              if [[ "$tracking_ref" == "$upstream_head"$'\t'"refs/heads/automation/upstream-sync-59a0ad778038" ]]; then
+                gh pr close 11 --repo "$GITHUB_REPOSITORY"
+              else
+                echo "::warning::Tracking branch moved; preserving #11."
+                upstream_head=''
+              fi
+            fi
+          else
+            echo "::warning::Tracking PR #11 changed; preserving it and its branch."
+            upstream_head=''
+          fi
+
+          gh auth setup-git --hostname github.com
+          retire_beta2() {
+            local branch="$1" expected="$2" ref remote actual open
+            [[ -n "$expected" ]] || return 0
+            ref="refs/heads/$branch"
+            remote="$(git ls-remote --heads origin "$ref")"
+            [[ -n "$remote" ]] || return 0
+            actual="${remote%%$'\t'*}"
+            if [[ "$actual" != "$expected" ]] || ! git merge-base --is-ancestor "$actual" "$GITHUB_SHA"; then
+              echo "::warning::Preserving $branch: its head changed or is not integrated."
+              return 0
+            fi
+            open="$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$branch" --state open --json number --jq 'length')"
+            if [[ "$open" != 0 ]]; then
+              echo "::warning::Preserving $branch: an open PR still references it as head."
+              return 0
+            fi
+            open="$(gh pr list --repo "$GITHUB_REPOSITORY" --base "$branch" --state open --json number --jq 'length')"
+            if [[ "$open" != 0 ]]; then
+              echo "::warning::Preserving $branch: an open PR still references it as base."
+              return 0
+            fi
+            [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')" == "$GITHUB_SHA" ]]
+            git push --force-with-lease="$ref:$expected" origin ":$ref"
+          }
+          retire_beta2 'ci/production-rust-cache-pilot' "$rust_cache_head"
+          retire_beta2 'ci/compiler-cache-artifact-checkpoints' "$ci_head"
+          retire_beta2 'review/upstream-1.6.7-20261128' "$review_head"
+          retire_beta2 'release/community-1.6.3-beta.2' "$release_head"
+          retire_beta2 'feat/community-webdav-settings-sync' "$webdav_head"
+          retire_beta2 'automation/upstream-sync-59a0ad778038' "$upstream_head"
