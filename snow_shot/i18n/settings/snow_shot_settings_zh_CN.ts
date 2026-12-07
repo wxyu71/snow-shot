@@ -153,24 +153,12 @@
     <context>
         <name>CloudOcrSettingsWidget</name>
         <message>
-            <source>Advanced settings</source>
-            <translation>高级设置</translation>
-        </message>
-        <message>
-            <source>Hide advanced settings</source>
-            <translation>收起高级设置</translation>
-        </message>
-        <message>
-            <source>Enter your PaddleOCR access token and API URL, then test the connection. Settings are saved automatically. Online OCR sends images to this service.</source>
-            <translation>填写 PaddleOCR 访问令牌和 API 地址，然后测试连接。设置会自动保存。在线识别会向此服务发送图片。</translation>
-        </message>
-        <message>
-            <source>Enter a valid HTTPS API URL. Changes have not been saved.</source>
-            <translation>请输入有效的 HTTPS API 地址。更改尚未保存。</translation>
-        </message>
-        <message>
             <source>Access Token</source>
             <translation>访问令牌</translation>
+        </message>
+        <message>
+            <source>Advanced settings</source>
+            <translation>高级设置</translation>
         </message>
         <message>
             <source>Automatic</source>
@@ -193,8 +181,16 @@
             <translation>无法安全保存 PaddleOCR 配置。</translation>
         </message>
         <message>
+            <source>Enter a valid HTTPS API URL. Changes have not been saved.</source>
+            <translation>请输入有效的 HTTPS API 地址。更改尚未保存。</translation>
+        </message>
+        <message>
             <source>Enter a valid HTTPS URL and Access Token before testing.</source>
             <translation>请先输入有效的 HTTPS 地址和访问令牌。</translation>
+        </message>
+        <message>
+            <source>Enter your PaddleOCR access token and API URL, then test the connection. Settings are saved automatically. Online OCR sends images to this service.</source>
+            <translation>填写 PaddleOCR 访问令牌和 API 地址，然后测试连接。设置会自动保存。在线识别会向此服务发送图片。</translation>
         </message>
         <message>
             <source>Get Access Token</source>
@@ -203,6 +199,10 @@
         <message>
             <source>HTML (local conversion)</source>
             <translation>HTML（本地转换）</translation>
+        </message>
+        <message>
+            <source>Hide advanced settings</source>
+            <translation>收起高级设置</translation>
         </message>
         <message>
             <source>Open the official AI Studio Access Token page</source>

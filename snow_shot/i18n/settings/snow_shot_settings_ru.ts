@@ -153,24 +153,12 @@
     <context>
         <name>CloudOcrSettingsWidget</name>
         <message>
-            <source>Advanced settings</source>
-            <translation>Дополнительные настройки</translation>
-        </message>
-        <message>
-            <source>Hide advanced settings</source>
-            <translation>Скрыть дополнительные настройки</translation>
-        </message>
-        <message>
-            <source>Enter your PaddleOCR access token and API URL, then test the connection. Settings are saved automatically. Online OCR sends images to this service.</source>
-            <translation>Введите токен доступа и URL API PaddleOCR, затем проверьте подключение. Настройки сохраняются автоматически. Онлайн-OCR отправляет изображения в этот сервис.</translation>
-        </message>
-        <message>
-            <source>Enter a valid HTTPS API URL. Changes have not been saved.</source>
-            <translation>Введите действительный HTTPS URL API. Изменения не сохранены.</translation>
-        </message>
-        <message>
             <source>Access Token</source>
             <translation>Токен доступа</translation>
+        </message>
+        <message>
+            <source>Advanced settings</source>
+            <translation>Дополнительные настройки</translation>
         </message>
         <message>
             <source>Automatic</source>
@@ -193,8 +181,16 @@
             <translation>Не удалось безопасно сохранить настройки PaddleOCR.</translation>
         </message>
         <message>
+            <source>Enter a valid HTTPS API URL. Changes have not been saved.</source>
+            <translation>Введите действительный HTTPS URL API. Изменения не сохранены.</translation>
+        </message>
+        <message>
             <source>Enter a valid HTTPS URL and Access Token before testing.</source>
             <translation>Перед проверкой введите корректный HTTPS URL и токен доступа.</translation>
+        </message>
+        <message>
+            <source>Enter your PaddleOCR access token and API URL, then test the connection. Settings are saved automatically. Online OCR sends images to this service.</source>
+            <translation>Введите токен доступа и URL API PaddleOCR, затем проверьте подключение. Настройки сохраняются автоматически. Онлайн-OCR отправляет изображения в этот сервис.</translation>
         </message>
         <message>
             <source>Get Access Token</source>
@@ -203,6 +199,10 @@
         <message>
             <source>HTML (local conversion)</source>
             <translation>HTML (локальное преобразование)</translation>
+        </message>
+        <message>
+            <source>Hide advanced settings</source>
+            <translation>Скрыть дополнительные настройки</translation>
         </message>
         <message>
             <source>Open the official AI Studio Access Token page</source>

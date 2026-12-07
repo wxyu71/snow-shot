@@ -153,24 +153,12 @@
     <context>
         <name>CloudOcrSettingsWidget</name>
         <message>
-            <source>Advanced settings</source>
-            <translation>進階設定</translation>
-        </message>
-        <message>
-            <source>Hide advanced settings</source>
-            <translation>收起進階設定</translation>
-        </message>
-        <message>
-            <source>Enter your PaddleOCR access token and API URL, then test the connection. Settings are saved automatically. Online OCR sends images to this service.</source>
-            <translation>填寫 PaddleOCR 存取權杖和 API 位址，然後測試連線。設定會自動儲存。線上辨識會向此服務傳送圖片。</translation>
-        </message>
-        <message>
-            <source>Enter a valid HTTPS API URL. Changes have not been saved.</source>
-            <translation>請輸入有效的 HTTPS API 位址。變更尚未儲存。</translation>
-        </message>
-        <message>
             <source>Access Token</source>
             <translation>存取權杖</translation>
+        </message>
+        <message>
+            <source>Advanced settings</source>
+            <translation>進階設定</translation>
         </message>
         <message>
             <source>Automatic</source>
@@ -193,8 +181,16 @@
             <translation>無法安全儲存 PaddleOCR 設定。</translation>
         </message>
         <message>
+            <source>Enter a valid HTTPS API URL. Changes have not been saved.</source>
+            <translation>請輸入有效的 HTTPS API 位址。變更尚未儲存。</translation>
+        </message>
+        <message>
             <source>Enter a valid HTTPS URL and Access Token before testing.</source>
             <translation>請先輸入有效的 HTTPS 位址和存取權杖。</translation>
+        </message>
+        <message>
+            <source>Enter your PaddleOCR access token and API URL, then test the connection. Settings are saved automatically. Online OCR sends images to this service.</source>
+            <translation>填寫 PaddleOCR 存取權杖和 API 位址，然後測試連線。設定會自動儲存。線上辨識會向此服務傳送圖片。</translation>
         </message>
         <message>
             <source>Get Access Token</source>
@@ -203,6 +199,10 @@
         <message>
             <source>HTML (local conversion)</source>
             <translation>HTML（本機轉換）</translation>
+        </message>
+        <message>
+            <source>Hide advanced settings</source>
+            <translation>收起進階設定</translation>
         </message>
         <message>
             <source>Open the official AI Studio Access Token page</source>
