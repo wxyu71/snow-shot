@@ -3013,6 +3013,14 @@ void ScreenshotToolPalette::setSelectionBackgroundOpacityPreview(std::optional<i
     emit selectionBackgroundOpacityPreviewChanged(percent);
 }
 
+void ScreenshotToolPalette::setSelectionBackgroundBlurPercent(int percent) {
+    percent = std::clamp(percent, 0, 100);
+    if (m_backgroundBlurPercent == percent)
+        return;
+    m_backgroundBlurPercent = percent;
+    syncScreenshotToolPaletteNumericSliders(m_backgroundOpacityEditor);
+}
+
 void ScreenshotToolPalette::setLayoutCompactionState(ScreenshotLayoutCompaction options,
                                                      bool available, bool canvasUsesPoints) {
     m_layoutCompaction = options.normalized();
@@ -9898,12 +9906,17 @@ void ScreenshotToolPalette::createMoveActionFamily() {
         m_moveActionControls, QT_TR_NOOP("Add screenshot region"),
         custom_outlined_icons::ScreenshotRegionAdd(), actionButtonMetrics(m_physicalScale));
     m_addRegionButton->setObjectName(QStringLiteral("screenshotAddRegionButton"));
+    applyScreenshotShortcutTooltip(m_addRegionButton, QStringLiteral("Add screenshot region"),
+                                   QStringLiteral("add_screenshot_region"));
     layout->addWidget(m_addRegionButton);
     addStyleToolbarSpacing(layout, STYLE_ITEM_SPACING);
     m_subtractRegionButton = createScreenshotToolPaletteStyleActionButton(
         m_moveActionControls, QT_TR_NOOP("Subtract screenshot region"),
         custom_outlined_icons::ScreenshotRegionReduce(), actionButtonMetrics(m_physicalScale));
     m_subtractRegionButton->setObjectName(QStringLiteral("screenshotSubtractRegionButton"));
+    applyScreenshotShortcutTooltip(m_subtractRegionButton,
+                                   QStringLiteral("Subtract screenshot region"),
+                                   QStringLiteral("subtract_screenshot_region"));
     layout->addWidget(m_subtractRegionButton);
     addStyleToolbarSpacing(layout, STYLE_GROUP_SPACING);
     ScreenshotToolPaletteRadioEditorConfig regionTypeConfig;
@@ -9971,6 +9984,27 @@ void ScreenshotToolPalette::createMoveActionFamily() {
     opacitySlider.cancelPreview = [this] { setSelectionBackgroundOpacityPreview(std::nullopt); };
     opacitySlider.hoverChanged = [this](bool visible) {
         emit selectionBackgroundPreviewVisibleChanged(visible);
+    };
+    auto& blurSlider = opacitySlider.bottomRow.emplace();
+    blurSlider.label = QT_TR_NOOP("Background Blur");
+    blurSlider.maximum = 100;
+    blurSlider.objectName = QStringLiteral("screenshotSelectionBackgroundBlurSlider");
+    blurSlider.readValue = [this] { return m_backgroundBlurPercent; };
+    blurSlider.tooltipFormatter = [](double value) {
+        return QStringLiteral("%1%").arg(qRound(value));
+    };
+    blurSlider.preview = [this](double value) {
+        emit selectionBackgroundBlurPreviewChanged(qRound(value));
+        return true;
+    };
+    blurSlider.cancelPreview = [this] { emit selectionBackgroundBlurPreviewChanged(std::nullopt); };
+    blurSlider.finishPreview = [this] {
+        emit selectionBackgroundBlurPreviewChanged(std::nullopt);
+        return true;
+    };
+    blurSlider.commit = [this](double value) {
+        setSelectionBackgroundBlurPercent(qRound(value));
+        emit selectionBackgroundBlurChanged(m_backgroundBlurPercent);
     };
     bindScreenshotToolPaletteNumericSlider(m_backgroundOpacityEditor, opacitySlider);
     configureScreenshotToolPaletteScrollingIntervalEditor(m_backgroundOpacityEditor,

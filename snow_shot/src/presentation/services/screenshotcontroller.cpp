@@ -285,6 +285,7 @@ struct ScreenshotController::Impl final : public ScreenshotToolbarCommandSink,
     [[nodiscard]] bool ensureScrollingFeature();
     [[nodiscard]] bool ensureRecordingFeature();
     [[nodiscard]] bool ensureExportFeature();
+    void restoreSelectionPreferences();
     [[nodiscard]] bool ensureCanvasSamplingUi();
     void deactivateRecognition(
         ScreenshotToolActivationReason reason = ScreenshotToolActivationReason::Command);
@@ -401,8 +402,7 @@ struct ScreenshotController::Impl final : public ScreenshotToolbarCommandSink,
         updateSelectionBackgroundOpacity(percent, false);
     }
     void previewSelectionBackgroundOpacity(std::optional<int> percent) override {
-        if (percent && (!m_selection.hasPixelSelection() || m_interaction.dragging() ||
-                        m_selection.constructionActive() || m_selection.regionOperationActive()))
+        if (percent && !canEditSelectionBackground())
             return;
         if (m_interaction.setSelectionBackgroundPreviewOpacity(percent))
             m_presentationServices->requestSelectionEffectPresentation();
@@ -412,8 +412,7 @@ struct ScreenshotController::Impl final : public ScreenshotToolbarCommandSink,
             m_selection.backgroundOpacityPercent() + std::clamp(delta, -100, 100), true);
     }
     void updateSelectionBackgroundOpacity(int percent, bool continuous) {
-        if (!m_selection.hasPixelSelection() || m_interaction.dragging() ||
-            m_selection.constructionActive() || m_selection.regionOperationActive())
+        if (!canEditSelectionBackground())
             return;
         if (m_selection.setBackgroundOpacityPercent(percent)) {
             m_selectionSettings->setBackgroundOpacityPercent(
@@ -423,6 +422,25 @@ struct ScreenshotController::Impl final : public ScreenshotToolbarCommandSink,
             else
                 m_presentationServices->updateOverlayState();
         }
+    }
+    void setSelectionBackgroundBlurPercent(int percent) override {
+        const bool clearedPreview = m_interaction.setSelectionBackgroundPreviewBlur(std::nullopt);
+        if (canEditSelectionBackground() && m_selection.setBackgroundBlurPercent(percent)) {
+            m_selectionSettings->setBackgroundBlurPercent(m_selection.backgroundBlurPercent());
+            m_presentationServices->updateOverlayState();
+        } else if (clearedPreview) {
+            m_presentationServices->requestSelectionEffectPresentation();
+        }
+    }
+    void previewSelectionBackgroundBlur(std::optional<int> percent) override {
+        if (percent && !canEditSelectionBackground())
+            return;
+        if (m_interaction.setSelectionBackgroundPreviewBlur(percent))
+            m_presentationServices->requestSelectionEffectPresentation();
+    }
+    bool canEditSelectionBackground() const {
+        return m_selection.hasPixelSelection() && !m_interaction.dragging() &&
+               !m_selection.constructionActive() && !m_selection.regionOperationActive();
     }
     void setSelectionBackgroundPreviewVisible(bool visible) override {
         if (m_interaction.selectionBackgroundPreviewVisible() == visible)
@@ -1026,6 +1044,13 @@ void ScreenshotController::Impl::createHistoryService() {
                     m_overlayCoordinator->applyDisplayModels(m_displaySession);
                 }
                 const bool smartSelecting = m_interaction.intelligentSelecting();
+                const bool hasConfirmedSelection =
+                    !smartSelecting && m_selection.hasPixelSelection();
+                m_captureState.sessionState = hasConfirmedSelection
+                                                  ? ScreenshotSessionState::Editing
+                                                  : ScreenshotSessionState::OverlayVisible;
+                if (m_overlayInputHandler != nullptr)
+                    m_overlayInputHandler->discardReselectionTool();
                 if (smartSelecting && m_overlayCoordinator != nullptr) {
                     m_overlayCoordinator->setCanvasInteractionEnabled(m_displaySession, false);
                 }
@@ -1806,7 +1831,10 @@ void ScreenshotController::Impl::createToolCommandWorkflow() {
         std::make_unique<ScreenshotToolCommandWorkflow>(ScreenshotToolCommandWorkflowContext{
             m_captureState,
             ScreenshotToolCommandActions{
-                [this]() { return m_selectorCoordinator->ready(); },
+                [this]() {
+                    return m_intelligentSelection.smartSelectionEnabled() &&
+                           m_selectorCoordinator->ready();
+                },
                 [this]() { m_selectorWorkflow->startRefresh(); },
                 [this](const QPoint& physicalPoint) {
                     static_cast<void>(m_selectorWorkflow->updateSelectionAt(physicalPoint));
@@ -1924,24 +1952,7 @@ void ScreenshotController::Impl::createCaptureWorkflow() {
                         snow_shot::presentation::screenshotCanvasToolStyleDefaults());
                 }
             },
-            [this]() {
-                m_selection.setLayoutCompaction(m_selectionSettings->layoutCompaction());
-                m_selection.setBackgroundOpacityPercent(
-                    m_selectionSettings->backgroundOpacityPercent());
-                m_selection.setRegionType(m_selectionSettings->regionType());
-                static_cast<void>(m_selection.setCornerRadius(m_selectionSettings->cornerRadius()));
-                static_cast<void>(m_selection.setShadowWidth(m_selectionSettings->shadowWidth()));
-                m_selection.setShadowColor(m_selectionSettings->shadowColor());
-                m_selection.setBorderType(m_selectionSettings->borderType());
-                m_selection.setBorderWidth(m_selectionSettings->borderWidth());
-                m_selection.setBorderColor(m_selectionSettings->borderColor());
-                static_cast<void>(m_selection.setAspectRatioPreset(
-                    m_selectionSettings->aspectRatioPreset(), {},
-                    snow_shot::presentation::kScreenshotSelectionMinimumSize));
-                static_cast<void>(m_selection.setAspectRatioLockEnabled(
-                    m_selectionSettings->aspectRatioLocked(),
-                    snow_shot::presentation::kScreenshotSelectionMinimumSize));
-            },
+            [this]() { restoreSelectionPreferences(); },
             []() { return snow_shot::storage::ScreenshotSettings().restoreOriginalScreenColors(); },
             [this]() {
                 return m_mcpOptions.value(QStringLiteral("capture_cursor"))
@@ -2229,7 +2240,11 @@ void ScreenshotController::Impl::createOverlayInputPipeline() {
         [this]() { return m_historyService != nullptr && m_historyService->navigatePrevious(); },
         [this]() { return m_historyService != nullptr && m_historyService->navigateNext(); },
         [this]() {
-            return m_historyService != nullptr && m_historyService->returnToCurrentScreenshot();
+            if (!m_historyService || !m_historyService->viewingHistoricalScreenshot())
+                return false;
+            m_selectorCoordinator->resetHitTestState();
+            m_selectorWorkflow->returnToManualSelection();
+            return true;
         },
         [this](ScreenshotOverlayWindow* overlay, const QPointF& localPosition) {
             m_presentationServices->requestColorPickerPresentation(overlay, localPosition);
@@ -2346,6 +2361,7 @@ void ScreenshotController::Impl::createOverlayInputPipeline() {
         m_selectionEditWorkflow->adjustSelectionFromToolbar(minDx, minDy, maxDx, maxDy);
     };
     actions.selectNextPreviousSelection = [this] { return selectPreviousSelection(false); };
+    actions.regionOperationAvailable = [this] { return !m_recaptureBusy; };
     m_overlayInputHandler =
         std::make_unique<ScreenshotOverlayInputHandler>(ScreenshotOverlayInputHandlerContext{
             m_captureState,
@@ -6542,6 +6558,25 @@ std::function<void()> ScreenshotController::Impl::beginSelectionCaptureActivity(
     return beforeAcquisition;
 }
 
+void ScreenshotController::Impl::restoreSelectionPreferences() {
+    m_selection.setLayoutCompaction(m_selectionSettings->layoutCompaction());
+    m_selection.setBackgroundOpacityPercent(m_selectionSettings->backgroundOpacityPercent());
+    m_selection.setBackgroundBlurPercent(m_selectionSettings->backgroundBlurPercent());
+    m_selection.setRegionType(m_selectionSettings->regionType());
+    static_cast<void>(m_selection.setCornerRadius(m_selectionSettings->cornerRadius()));
+    static_cast<void>(m_selection.setShadowWidth(m_selectionSettings->shadowWidth()));
+    m_selection.setShadowColor(m_selectionSettings->shadowColor());
+    m_selection.setBorderType(m_selectionSettings->borderType());
+    m_selection.setBorderWidth(m_selectionSettings->borderWidth());
+    m_selection.setBorderColor(m_selectionSettings->borderColor());
+    static_cast<void>(
+        m_selection.setAspectRatioPreset(m_selectionSettings->aspectRatioPreset(), {},
+                                         snow_shot::presentation::kScreenshotSelectionMinimumSize));
+    static_cast<void>(m_selection.setAspectRatioLockEnabled(
+        m_selectionSettings->aspectRatioLocked(),
+        snow_shot::presentation::kScreenshotSelectionMinimumSize));
+}
+
 bool ScreenshotController::Impl::beginCapture(PendingSelectionAction action,
                                               ScreenshotCaptureWorkflow::StartMode mode) {
     if (!canBeginCapture())
@@ -7448,6 +7483,10 @@ ScreenshotControllerTestAccess::selection(ScreenshotController& controller) {
 ScreenshotInteractionState&
 ScreenshotControllerTestAccess::interaction(ScreenshotController& controller) {
     return controller.m_impl->m_interaction;
+}
+
+void ScreenshotControllerTestAccess::restoreSelectionPreferences(ScreenshotController& controller) {
+    controller.m_impl->restoreSelectionPreferences();
 }
 
 ScreenshotIntelligentSelectionModel&

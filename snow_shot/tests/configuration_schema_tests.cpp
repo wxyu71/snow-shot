@@ -128,6 +128,14 @@ QJsonObject communityToolbarBaseline(QJsonObject entry) {
 #endif
 
 void publicMetadataMatchesOriginal(const QJsonArray& actual) {
+    // Retain upstream's region-shortcut schema contract without reintroducing cloud sync.
+    for (const auto& key : {QStringLiteral("screenshot_shortcuts/add_screenshot_region"),
+                            QStringLiteral("screenshot_shortcuts/subtract_screenshot_region")}) {
+        const auto* entry = ConfigurationSchema::entry(key);
+        require(entry && entry->valueKind == ConfigurationValueKind::ShortcutList &&
+                    entry->maximumListItems == 2 && entry->defaultValue == QJsonArray{},
+                "region edits default to unbound shortcuts");
+    }
     require(ConfigurationSchema::defaultValue(QStringLiteral("screenshot_ui/selection_grid_guide_line_color")) ==
                 QStringLiteral("#4096FF00"),
             "selection grid guide retains the upstream RGBA default");

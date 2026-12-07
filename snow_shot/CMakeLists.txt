@@ -123,7 +123,7 @@ if(SNOW_SHOT_ENABLE_STRICT_COMPILE)
 endif()
 snow_enable_clang_tidy()
 
-if(WIN32)
+if(WIN32 AND (SNOW_SHOT_BUILD_TESTS OR SNOW_SHOT_DISTRIBUTION_CHANNEL STREQUAL "store"))
     add_subdirectory(src/platform/windows/explorercommand)
 endif()
 
@@ -2255,7 +2255,7 @@ qt_add_executable(snow_shot
     ${PROJECT_SOURCES}
 )
 snow_shot_link_macos_window_platform(snow_shot)
-if(WIN32)
+if(WIN32 AND SNOW_SHOT_DISTRIBUTION_CHANNEL STREQUAL "store")
     add_dependencies(snow_shot snow_shot_explorer_command)
 endif()
 if(SNOW_SHOT_BUILD_TESTS)
@@ -3238,7 +3238,10 @@ if(SNOW_SHOT_BUILD_TESTS)
         )
         add_test(NAME snow-shot-window-chrome-tests
                  COMMAND snow-shot-window-chrome-tests)
-        set_tests_properties(snow-shot-window-chrome-tests PROPERTIES
+        add_test(NAME snow-shot-window-foreground-activation-tests
+                 COMMAND snow-shot-window-chrome-tests --foreground-activation-only)
+        set_tests_properties(snow-shot-window-chrome-tests
+                             snow-shot-window-foreground-activation-tests PROPERTIES
             ENVIRONMENT
                 "QT_QPA_PLATFORM=windows;QT_QPA_PLATFORM_PLUGIN_PATH=$<TARGET_FILE_DIR:Qt6::QWindowsIntegrationPlugin>"
             ENVIRONMENT_MODIFICATION
@@ -12381,6 +12384,8 @@ if(SNOW_SHOT_BUILD_TESTS)
         ENVIRONMENT "${_snow_controller_clipboard_qpa_environment}")
     add_test(NAME snow-shot-screenshot-controller-clipboard-tests
         COMMAND snow_shot --clipboard-pin-tests -platform offscreen)
+    add_test(NAME snow-shot-selection-background-preferences-tests
+        COMMAND snow_shot --clipboard-pin-tests --selection-background-preferences-only -platform offscreen)
     add_test(NAME snow-shot-recognition-image-outputs-tests
         COMMAND snow_shot --clipboard-pin-tests --recognition-image-outputs-tests -platform offscreen)
     set_tests_properties(snow-shot-recognition-image-outputs-tests PROPERTIES
@@ -12411,6 +12416,7 @@ if(SNOW_SHOT_BUILD_TESTS)
     set_tests_properties(snow-shot-screenshot-ocr-copy-shortcut-tests
         snow-shot-recognition-result-copy-entry-points-tests
         snow-shot-screenshot-controller-clipboard-tests snow-shot-screenshot-export-tasks-tests
+        snow-shot-selection-background-preferences-tests
         snow-shot-clipboard-pin-selection-priority-tests
         snow-shot-clipboard-formula-pin-tests snow-shot-history-pin-admission-tests
         snow-shot-mcp-scrolling-admission-tests snow-shot-mcp-selection-admission-tests PROPERTIES

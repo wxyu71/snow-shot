@@ -1637,6 +1637,106 @@ QByteArray editablePinRectangle(int x, int y, const QColor& color) {
         .toUtf8();
 }
 
+void historicalScreenshotSupportsManualReselection() {
+    using Access = ScreenshotControllerTestAccess;
+    auto& storage = snow_shot::storage::ApplicationStorage::instance();
+    const auto originalPolicy = storage.captureHistoryPolicy();
+    auto policy = originalPolicy;
+    policy.mode = snow_shot::storage::CaptureHistoryMode::Full;
+    require(storage.requestCaptureHistoryPolicyAsync(policy).get().success,
+            "enable full history for manual reselection");
+    const auto restorePolicy = qScopeGuard([&] {
+        require(storage.requestCaptureHistoryPolicyAsync(originalPolicy).get().success,
+                "restore the capture history policy");
+    });
+
+    QImage recorded(240, 180, QImage::Format_RGB32);
+    recorded.fill(Qt::red);
+    QImage live(recorded.size(), recorded.format());
+    live.fill(Qt::blue);
+    ScreenshotSelectionParams historicalSelection;
+    historicalSelection.selection = QRect(40, 40, 120, 100);
+    ScreenshotSelectionParams liveSelection;
+    liveSelection.selection = QRect(20, 30, 90, 60);
+    QString entryId;
+    {
+        ScreenshotController source;
+        Access::prepareSelection(source, recorded, historicalSelection);
+        require(
+            source.mcpApplyAnnotations(editablePinRectangle(60, 60, Qt::green), nullptr, nullptr),
+            "annotate the historical screenshot");
+        auto& history = Access::history(source);
+        auto entry = history.snapshotCurrent(true);
+        require(entry.has_value(), "snapshot the annotated historical screenshot");
+        entryId = entry->id;
+        history.commit(std::move(*entry));
+        history.drainPendingWrites();
+    }
+
+    enum class Outcome { Drag, Close, CloseRapidly, NavigateLive };
+    for (const auto outcome :
+         {Outcome::Drag, Outcome::Close, Outcome::CloseRapidly, Outcome::NavigateLive}) {
+        ScreenshotController controller;
+        Access::prepareSelection(controller, live, liveSelection);
+        const QPointer<ScreenshotOverlayWindow> overlay(Access::presentSelection(controller));
+        require(overlay && overlay->isVisible(), "present the live capture overlay");
+        auto& intelligent = Access::intelligentSelection(controller);
+        intelligent.beginCaptureSession(snow_shot::SmartSelectionMode::WindowSubElement);
+        auto& history = Access::history(controller);
+        require(history.navigateToRecord(entryId), "open the historical screenshot");
+        waitUntil([&] { return !history.navigationInProgress(); }, "finish loading history");
+        auto& selection = Access::selection(controller);
+        auto& interaction = Access::interaction(controller);
+        auto& runtime = Access::runtime(controller);
+        auto* canvas = overlay->canvas();
+        const auto annotations = runtime.serializeDocumentHistory();
+        require(selection.pixelSelection() == historicalSelection.selection && runtime.canUndo(),
+                "restore the historical selection and its annotation");
+
+        const QPointF point(85, 80);
+        sendMouse(*canvas, QEvent::MouseButtonPress, point, Qt::RightButton, Qt::RightButton);
+        require(selection.hasPixelSelection(), "the first right press must await release");
+        sendMouse(*canvas, QEvent::MouseButtonRelease, point, Qt::RightButton, Qt::NoButton);
+        require(
+            overlay->isVisible() && history.viewingHistoricalScreenshot() &&
+                interaction.manualSelecting() && !selection.hasPixelSelection() &&
+                !intelligent.smartSelectionEnabled() &&
+                runtime.serializeDocumentHistory() == annotations,
+            "the first right click must clear only the selection and enter manual history mode");
+
+        if (outcome == Outcome::Drag) {
+            sendMouse(*canvas, QEvent::MouseButtonPress, {60, 60}, Qt::LeftButton, Qt::LeftButton);
+            sendMouse(*canvas, QEvent::MouseMove, {99, 89}, Qt::NoButton, Qt::LeftButton);
+            sendMouse(*canvas, QEvent::MouseButtonRelease, {99, 89}, Qt::LeftButton, Qt::NoButton);
+            const auto replacement = history.snapshotCurrent(false);
+            require(overlay->isVisible() && interaction.movingSelection() &&
+                        selection.pixelSelection() == QRect(60, 60, 40, 30) && replacement &&
+                        replacement->displays.front().image.pixelColor(0, 0) == QColor(Qt::red) &&
+                        runtime.serializeDocumentHistory() == annotations,
+                    "dragging must confirm a new selection on the same annotated screenshot");
+        } else if (outcome == Outcome::NavigateLive) {
+            require(history.navigateNext(), "navigate forward from an empty historical selection");
+            const auto restored = history.snapshotCurrent(false);
+            require(!history.viewingHistoricalScreenshot() && interaction.movingSelection() &&
+                        intelligent.smartSelectionMode() ==
+                            snow_shot::SmartSelectionMode::WindowSubElement &&
+                        selection.pixelSelection() == liveSelection.selection && restored &&
+                        restored->displays.front().image.pixelColor(0, 0) == QColor(Qt::blue),
+                    "forward navigation must restore the live screenshot and its selection state");
+        } else {
+            const auto press = outcome == Outcome::CloseRapidly ? QEvent::MouseButtonDblClick
+                                                                : QEvent::MouseButtonPress;
+            sendMouse(*canvas, press, point, Qt::RightButton, Qt::RightButton);
+            require(overlay->isVisible(), "the second right press must await release");
+            sendMouse(*canvas, QEvent::MouseButtonRelease, point, Qt::RightButton, Qt::NoButton);
+            waitUntil([&] { return !overlay || !overlay->isVisible(); },
+                      "the second right click must close the empty capture overlay");
+            continue;
+        }
+        controller.mcpCancelCapture();
+    }
+}
+
 QImage editablePinImage(ScreenshotPinnedWindow& pin) {
     QImage image;
     bool done = false;
@@ -3378,6 +3478,36 @@ void exportTaskErrorsSurviveCaptureTeardown() {
     }
 }
 
+void selectionBackgroundBlurUsesCommittedCapturePreferences() {
+    using Access = ScreenshotControllerTestAccess;
+    ScreenshotController controller;
+    ScreenshotSelectionSettingsStore settings;
+    ScreenshotSelectionParams params;
+    params.selection = QRect(10, 12, 80, 50);
+    Access::prepareSelection(controller, fixture(), params);
+    auto& commands = Access::commands(controller);
+    auto& interaction = Access::interaction(controller);
+    auto& selection = Access::selection(controller);
+    commands.previewSelectionBackgroundBlur(61);
+    require(interaction.selectionBackgroundPreviewBlur() == 61 &&
+                selection.backgroundBlurPercent() == 0 && settings.backgroundBlurPercent() == 0,
+            "a blur preview changes only transient interaction state");
+    commands.setSelectionBackgroundBlurPercent(61);
+    require(!interaction.selectionBackgroundPreviewBlur() &&
+                selection.resultStyle().backgroundBlurPercent == 61 &&
+                settings.backgroundBlurPercent() == 61 && selection.backgroundOpacityPercent() == 0,
+            "a blur commit updates the result style and preferences at zero opacity");
+
+    commands.previewSelectionBackgroundBlur(84);
+    selection.reset();
+    interaction.beginCapture();
+    Access::restoreSelectionPreferences(controller);
+    require(!interaction.selectionBackgroundPreviewBlur() &&
+                selection.backgroundBlurPercent() == 61 &&
+                selection.backgroundOpacityPercent() == 0,
+            "capture initialization restores the committed blur and clears the abandoned preview");
+}
+
 void scopedCopyTasksFollowTheCurrentExport() {
     using Access = ScreenshotControllerTestAccess;
     namespace storage = snow_shot::storage;
@@ -3782,6 +3912,12 @@ int runScreenshotControllerClipboardTests(int argc, char** argv) {
                 settings.setShowBorderByDefault(true) && settings.setShowShadowByDefault(false),
             "clipboard controller settings must be isolated and deterministic");
     static_cast<void>(snow_shot::presentation::styles::ThemeManager::instance());
+    if (application.arguments().contains(
+            QStringLiteral("--selection-background-preferences-only"))) {
+        const auto shutdown = qScopeGuard([&] { storage.shutdown(); });
+        selectionBackgroundBlurUsesCommittedCapturePreferences();
+        return EXIT_SUCCESS;
+    }
     if (application.arguments().contains(QStringLiteral("--global-mouse-release-only"))) {
         const auto shutdown = qScopeGuard([&] { storage.shutdown(); });
         earlyGlobalReleaseUsesCapturedPixelsBeforeShowing();
@@ -3987,6 +4123,7 @@ int runScreenshotControllerClipboardTests(int argc, char** argv) {
     }
     if (application.arguments().contains(QStringLiteral("--controller-reselection-tests"))) {
         const auto shutdown = qScopeGuard([&] { storage.shutdown(); });
+        historicalScreenshotSupportsManualReselection();
         captureActionsChooseToolBeforeFirstPresentation(directory.path());
         queuedRecognitionDoesNotOverrideReselection(directory.path());
 #if SNOW_SHOT_ENABLE_QR_RECOGNITION
@@ -4048,41 +4185,6 @@ int runScreenshotControllerClipboardTests(int argc, char** argv) {
             require(maintenance == 1, "startup maintenance runs only once");
             closePins();
         }
-#ifdef Q_OS_WIN
-        {
-            const auto previousLocal = qgetenv("LOCALAPPDATA");
-            qputenv("LOCALAPPDATA", directory.path().toUtf8());
-            const auto restoreLocal = qScopeGuard([&] { qputenv("LOCALAPPDATA", previousLocal); });
-            const QDir batches(directory.filePath(QStringLiteral("SnowShot/ExplorerSelections")));
-            require(batches.mkpath(QStringLiteral(".")), "create an isolated Explorer inbox");
-            snow_shot::app::ApplicationController controller(application);
-            const auto submitStitch = [&](const QStringList& paths) {
-                const auto token = QUuid::createUuid().toString();
-                QFile batch(batches.filePath(token));
-                require(batch.open(QIODevice::WriteOnly), "write Explorer selection");
-                QTextStream stream(&batch);
-                stream.setEncoding(QStringConverter::Utf16LE);
-                stream << "2\n";
-                for (const auto& item : paths)
-                    stream << item << '\n';
-                stream.flush();
-                batch.close();
-                controller.handleLaunchRequest({QStringLiteral("--explorer-selection"), token});
-                require(!batch.exists(), "consume the batch exactly once");
-            };
-            submitStitch({path, directory.filePath(QStringLiteral("notes.md")),
-                          directory.filePath(QStringLiteral("missing.png")), path});
-            auto* stitching =
-                controller.findChild<snow_shot::presentation::ImageStitchingWindowCoordinator*>();
-            require(stitching && stitching->window(), "Explorer dispatch opens stitching");
-            auto* window = stitching->window();
-            waitUntil([&] { return window->document()->items().size() == 2; },
-                      "mixed Explorer batch loads all readable images into one document");
-            submitStitch({path});
-            waitUntil([&] { return window->document()->items().size() == 3; },
-                      "another Explorer selection appends to the same open document");
-        }
-#endif
         {
             ScreenshotController controller;
             int completed = 0;
@@ -4097,6 +4199,63 @@ int runScreenshotControllerClipboardTests(int argc, char** argv) {
             require(completed == 3, "empty launches also finish");
             closePins();
         }
+#ifdef Q_OS_WIN
+        {
+            const auto previousLocal = qgetenv("LOCALAPPDATA");
+            qputenv("LOCALAPPDATA", directory.path().toUtf8());
+            const auto restoreLocal = qScopeGuard([&] { qputenv("LOCALAPPDATA", previousLocal); });
+            const QDir batches(directory.filePath(QStringLiteral("SnowShot/ExplorerSelections")));
+            require(batches.mkpath(QStringLiteral(".")), "create an isolated Explorer inbox");
+            snow_shot::app::ApplicationController controller(application);
+            const auto stitch = QStringLiteral("--explorer-file=stitch_images");
+            const auto first = directory.filePath(QStringLiteral("first 图片.png"));
+            const auto second = directory.filePath(QStringLiteral("second image.png"));
+            auto firstImage = fixture();
+            auto secondImage = fixture();
+            firstImage.fill(Qt::red);
+            secondImage.fill(Qt::blue);
+            require(firstImage.save(first, "PNG") && secondImage.save(second, "PNG"),
+                    "write distinct classic Stitch images fixtures");
+            controller.start({stitch, first});
+            auto* stitching =
+                controller.findChild<snow_shot::presentation::ImageStitchingWindowCoordinator*>();
+            require(stitching && stitching->window(), "classic Stitch opens a stitching session");
+            auto* window = stitching->window();
+            controller.handleLaunchRequest({stitch, second});
+            controller.handleLaunchRequest(
+                {stitch, directory.filePath(QStringLiteral("notes.md"))});
+            waitUntil([&] { return window->document()->items().size() == 2; },
+                      "separate classic invocations finish in one document");
+            const auto& items = window->document()->items();
+            require(stitching->window() == window &&
+                        items[0].image.pixelColor(0, 0) == firstImage.pixelColor(0, 0) &&
+                        items[1].image.pixelColor(0, 0) == secondImage.pixelColor(0, 0),
+                    "cold and forwarded launches append to the same window in arrival order");
+
+            const auto submitStitchBatch = [&](const QStringList& paths) {
+                const auto token = QUuid::createUuid().toString();
+                QFile batch(batches.filePath(token));
+                require(batch.open(QIODevice::WriteOnly), "write Explorer selection");
+                QTextStream stream(&batch);
+                stream.setEncoding(QStringConverter::Utf16LE);
+                stream << "2\n";
+                for (const auto& item : paths)
+                    stream << item << '\n';
+                stream.flush();
+                batch.close();
+                controller.handleLaunchRequest({QStringLiteral("--explorer-selection"), token});
+                require(!batch.exists(), "consume the batch exactly once");
+            };
+            submitStitchBatch({path, directory.filePath(QStringLiteral("notes.md")),
+                               directory.filePath(QStringLiteral("missing.png")), path});
+            waitUntil([&] { return window->document()->items().size() == 4; },
+                      "a legacy selection token adds its readable images");
+            controller.handleLaunchRequest({stitch, path});
+            waitUntil([&] { return window->document()->items().size() == 5; },
+                      "another classic invocation appends to the open document");
+            closePins();
+        }
+#endif
         return EXIT_SUCCESS;
     }
     if (application.arguments().contains(QStringLiteral("--image-editor-pin-tests"))) {
