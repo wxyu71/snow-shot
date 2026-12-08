@@ -4,6 +4,7 @@
 #include <QEventLoop>
 #include <QHostAddress>
 #include <QImage>
+#include <QNetworkProxy>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTimer>
@@ -41,12 +42,19 @@ struct RunResult {
     bool pollAuthenticated = false;
     bool downloadIsAnonymous = false;
     int polls = 0;
+    int downloads = 0;
+    QStringList requests;
     QStringList submittedModels;
 };
 
 RunResult runCase(const QString& model, ReplyMode mode,
                   const QString& output = QStringLiteral("markdown"),
                   int repetitions = 1) {
+    // Keep each independent case isolated from the client's process-wide quota cache.
+    // Repetitions within one case deliberately share the same endpoint and token.
+    static int caseNumber = 0;
+    const QString token = QStringLiteral("test-token-%1").arg(++caseNumber);
+    const QByteArray expectedAuthorization = "authorization: bearer " + token.toUtf8();
     QTcpServer server;
     require(server.listen(QHostAddress::LocalHost), "local fake AI Studio server listens");
     const QString root = QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort());
@@ -54,8 +62,14 @@ RunResult runCase(const QString& model, ReplyMode mode,
     QObject::connect(&server, &QTcpServer::newConnection, &server, [&] {
         while (auto* socket = server.nextPendingConnection()) {
             auto payload = std::make_shared<QByteArray>();
-            QObject::connect(socket, &QTcpSocket::readyRead, socket,
-                    [&, socket, payload, root] {
+            auto responded = std::make_shared<bool>(false);
+            // A Windows readyRead notification can arrive after the response has
+            // been queued. Consume each Connection: close request exactly once.
+            const auto readRequest = [&, socket, payload, responded, root] {
+                if (*responded) {
+                    socket->readAll();
+                    return;
+                }
                 payload->append(socket->readAll());
                 const qsizetype divide = payload->indexOf("\r\n\r\n");
                 if (divide < 0)
@@ -71,7 +85,9 @@ RunResult runCase(const QString& model, ReplyMode mode,
                 }
                 if (payload->size() - divide - 4 < expected)
                     return;
-                const bool bearer = lower.contains("authorization: bearer test-token");
+                *responded = true;
+                outcome.requests.append(QString::fromLatin1(headers.split('\n').first().trimmed()));
+                const bool bearer = lower.split('\n').contains(expectedAuthorization + '\r');
                 QByteArray body;
                 QByteArray status = "200 OK";
                 if (headers.startsWith("POST /api/v2/ocr/jobs ")) {
@@ -144,6 +160,7 @@ RunResult runCase(const QString& model, ReplyMode mode,
                             .arg(root).toUtf8();
                     }
                 } else if (headers.startsWith("GET /result ")) {
+                    ++outcome.downloads;
                     outcome.downloadIsAnonymous = !lower.contains("authorization:");
                     if (mode == ReplyMode::InvalidJsonl) {
                         body = "{not-valid-json}";
@@ -165,10 +182,16 @@ RunResult runCase(const QString& model, ReplyMode mode,
                 const QByteArray response = "HTTP/1.1 " + status +
                     "\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: " +
                     QByteArray::number(body.size()) + "\r\n\r\n" + body;
-                socket->write(response);
-                socket->flush();
+                require(socket->write(response) == response.size(), "fixture queues a complete HTTP response");
+                // Qt drains pending bytes before the graceful close. No forced
+                // flush or abort while the HTTP body is still being delivered.
                 socket->disconnectFromHost();
-            });
+            };
+            QObject::connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
+            QObject::connect(socket, &QTcpSocket::readyRead, socket, readRequest);
+            // Data may already have arrived before newConnection is handled.
+            if (socket->bytesAvailable() > 0)
+                readRequest();
         }
     });
 
@@ -182,7 +205,14 @@ RunResult runCase(const QString& model, ReplyMode mode,
         snow_shot::network::BaiduPaddleOcrClient client;
         outcome.finished = false;
         outcome.polls = 0;
-        client.recognize(image, {root, QStringLiteral("test-token"), model, output},
+        outcome.downloads = 0;
+        outcome.pollAuthenticated = false;
+        outcome.downloadIsAnonymous = false;
+        outcome.submitAuthenticated = false;
+        outcome.error.clear();
+        outcome.markdown.clear();
+        outcome.requests.clear();
+        client.recognize(image, {root, token, model, output},
                          [&](QString markdown, QString error) {
             outcome.finished = true;
             outcome.markdown = std::move(markdown);
@@ -194,6 +224,11 @@ RunResult runCase(const QString& model, ReplyMode mode,
             loop.exec();
             deadline.stop();
         }
+        if (!outcome.finished || !outcome.submitAuthenticated)
+            qCritical("PaddleOCR fixture: mode=%d finished=%d submit=%d polls=%d downloads=%d error=%s requests=%s",
+                      static_cast<int>(mode), int(outcome.finished), int(outcome.submitAuthenticated),
+                      outcome.polls, outcome.downloads, qPrintable(outcome.error),
+                      qPrintable(outcome.requests.join(QStringLiteral(" | "))));
         require(outcome.finished, "OCR request completes, never hangs");
         require(outcome.submitAuthenticated, "POST uses the configured token and model");
     }
@@ -203,10 +238,17 @@ RunResult runCase(const QString& model, ReplyMode mode,
 void checkSuccessfulModels() {
     auto asynchronous = runCase(QStringLiteral("PaddleOCR-VL-1.6"),
                                 ReplyMode::SuccessWithoutCode);
-    require(asynchronous.error.isEmpty() && asynchronous.polls == 3 &&
-            asynchronous.pollAuthenticated && asynchronous.downloadIsAnonymous &&
-            asynchronous.markdown == QStringLiteral("# Page 1\n\n# Page 2"),
-            "documented pending/running/done sequence works without an explicit code field");
+    if (!asynchronous.error.isEmpty() || asynchronous.polls != 3 ||
+        !asynchronous.pollAuthenticated || !asynchronous.downloadIsAnonymous ||
+        asynchronous.downloads != 1 ||
+        asynchronous.markdown != QStringLiteral("# Page 1\n\n# Page 2")) {
+        qCritical("PaddleOCR async fixture: error=%s polls=%d authenticated=%d downloads=%d anonymous=%d markdown=%s requests=%s",
+                  qPrintable(asynchronous.error), asynchronous.polls, int(asynchronous.pollAuthenticated),
+                  asynchronous.downloads, int(asynchronous.downloadIsAnonymous),
+                  qPrintable(asynchronous.markdown),
+                  qPrintable(asynchronous.requests.join(QStringLiteral(" | "))));
+        qFatal("PaddleOCR API contract failure: documented pending/running/done sequence works without an explicit code field");
+    }
 
     auto ocr = runCase(QStringLiteral("PP-OCRv6"), ReplyMode::Success);
     require(ocr.error.isEmpty() && ocr.pollAuthenticated && ocr.downloadIsAnonymous,
@@ -308,6 +350,8 @@ void checkUnsafeUrl() {
 
 int main(int argc, char** argv) {
     QCoreApplication app(argc, argv);
+    // This executable exclusively exercises local fake servers, never a proxy.
+    QNetworkProxy::setApplicationProxy(QNetworkProxy(QNetworkProxy::NoProxy));
     checkSuccessfulModels();
     checkErrors();
     checkAutomaticRouting();

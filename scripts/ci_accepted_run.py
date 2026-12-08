@@ -66,6 +66,7 @@ def find_candidate(tree, current_run, get=api, is_ancestor=ancestor, now=None):
                    ("preflight", "native-smoke", "windows-contracts", "installer-contracts")):
             continue
         build = successful_job(jobs, "windows", (
+            "Run focused Windows PaddleOCR contract first",
             "Run focused Windows schema contract first", "Run Community native acceptance tests",
             "Build production Windows x64", "Package production installers",
             "Verify unsigned candidate checkpoint", "Upload exact same-run installer checkpoint",

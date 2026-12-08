@@ -557,14 +557,14 @@ jobs:
         shell: pwsh
         timeout-minutes: 5
         run: |
-          cmake --build build/ci-windows-contracts --config Release --parallel 4 --target snow-shot-community-native-settings-tests snow-shot-community-native-toolbar-policy-tests snow-shot-community-native-windows-qos snow-shot-community-native-canvas-moc snow-shot-community-native-cloud-ocr-widget-tests snow-shot-community-native-webdav-tests
+          cmake --build build/ci-windows-contracts --config Release --parallel 4 --target snow-shot-community-native-paddleocr-tests snow-shot-community-native-settings-tests snow-shot-community-native-toolbar-policy-tests snow-shot-community-native-windows-qos snow-shot-community-native-canvas-moc snow-shot-community-native-cloud-ocr-widget-tests snow-shot-community-native-webdav-tests
           if ($LASTEXITCODE -ne 0) { throw 'Windows native C++/Qt contract compilation failed' }
       - name: Run real Windows Qt and platform policy CTests
         shell: pwsh
         env:
           QT_QPA_PLATFORM: offscreen
         run: |
-          ctest --test-dir build/ci-windows-contracts -C Release -R 'snow-shot-community-native-(settings|toolbar-policy|cloud-ocr-widget|webdav)-tests' --output-on-failure --output-junit "$env:RUNNER_TEMP/windows-fast-native-junit.xml"
+          ctest --test-dir build/ci-windows-contracts -C Release -R 'snow-shot-community-native-(paddleocr|settings|toolbar-policy|cloud-ocr-widget|webdav)-tests' --no-tests=error --output-on-failure --output-junit "$env:RUNNER_TEMP/windows-fast-native-junit.xml"
           if ($LASTEXITCODE -ne 0) { throw 'Windows-native Qt contract tests failed' }
       - name: Upload Windows fast-gate CTest diagnostics
         if: always()
@@ -908,6 +908,33 @@ jobs:
             cmake --preset snow-shot-msvc-test
           }
           if ($LASTEXITCODE -ne 0) { throw 'Native test configuration failed' }
+      # Run the real network contract first: the prior failure was only
+      # discovered after almost an hour of unrelated native compilation.
+      - name: Build focused Windows PaddleOCR contract first
+        timeout-minutes: 45
+        shell: pwsh
+        run: |
+          if ($env:SNOW_SHARED_RELEASE_GRAPH -eq '1') {
+            . ./scripts/snow-build-environment.ps1
+            Set-SnowBuildEnvironment -Preset snow-shot-msvc-release | Out-Null
+            if ($env:SNOW_CACHED_TESTS -eq '1') { $env:RUSTC_WRAPPER = 'sccache'; $env:CARGO_INCREMENTAL = '0' }
+            cmake --build --preset build-snow-shot-msvc-release --target snow-shot-paddleocr-client-tests --parallel 8
+          } elseif ($env:SNOW_CACHED_TESTS -eq '1') {
+            $env:RUSTC_WRAPPER = 'sccache'
+            $env:CARGO_INCREMENTAL = '0'
+            . ./scripts/snow-build-environment.ps1
+            Set-SnowBuildEnvironment -Preset snow-shot-msvc-fast | Out-Null
+            cmake --build --preset build-snow-shot-msvc-cached-test --target snow-shot-paddleocr-client-tests --parallel 8
+          } else {
+            cmake --build --preset build-snow-shot-msvc-test --target snow-shot-paddleocr-client-tests --parallel 8
+          }
+          if ($LASTEXITCODE -ne 0) { throw 'PaddleOCR contract build failed' }
+      - name: Run focused Windows PaddleOCR contract first
+        shell: pwsh
+        run: |
+          $testArgs = if ($env:SNOW_SHARED_RELEASE_GRAPH -eq '1') { @('--test-dir','build/snow-shot-msvc-release','-C','Release') } elseif ($env:SNOW_CACHED_TESTS -eq '1') { @('--preset','test-snow-shot-msvc-cached-community') } else { @('--preset','test-snow-shot-msvc-community') }
+          ctest @testArgs -R '^snow-shot-paddleocr-client-tests$' --no-tests=error --output-on-failure --output-junit "$env:RUNNER_TEMP/community-windows-paddleocr-junit.xml"
+          if ($LASTEXITCODE -ne 0) { throw 'PaddleOCR contract failed' }
       # The actual schema executable was already linked ~34 minutes before the
       # last large UI test in #135. Catch its failures before those other links.
       - name: Build focused Windows schema contract first
@@ -980,8 +1007,8 @@ jobs:
           QT_QPA_FONTDIR: C:\Windows\Fonts
         run: |
           $testArgs = if ($env:SNOW_SHARED_RELEASE_GRAPH -eq '1') { @('--test-dir','build/snow-shot-msvc-release','-C','Release','-L','^community-fast$') } elseif ($env:SNOW_CACHED_TESTS -eq '1') { @('--preset','test-snow-shot-msvc-cached-community') } else { @('--preset','test-snow-shot-msvc-community') }
-          # The schema test has already passed and has its own JUnit report.
-          ctest @testArgs -E '^snow-shot-configuration-schema-tests$' --no-tests=error --output-on-failure --output-junit "$env:RUNNER_TEMP/community-windows-native-junit.xml"
+          # Both focused contracts have already passed and have their own JUnit reports.
+          ctest @testArgs -E '^snow-shot-(configuration-schema|paddleocr-client)-tests$' --no-tests=error --output-on-failure --output-junit "$env:RUNNER_TEMP/community-windows-native-junit.xml"
           if ($LASTEXITCODE -ne 0) { throw 'Native acceptance tests failed' }
       # Checkpoint native outputs before entering the independent production
       # build. An unavailable cache server must not override test/build results.
@@ -1131,6 +1158,7 @@ jobs:
           retention-days: 14
           if-no-files-found: ignore
           path: |
+            ${{ runner.temp }}/community-windows-paddleocr-junit.xml
             ${{ runner.temp }}/community-schema-msbuild.binlog
             ${{ runner.temp }}/community-windows-schema-junit.xml
             ${{ runner.temp }}/community-tests-msbuild.binlog

@@ -30,7 +30,8 @@ def fixture():
            "run_attempt": 1}
     jobs = [job(name) for name in ("preflight", "native-smoke", "windows-contracts", "installer-contracts")]
     jobs.append(job("windows", (
-        "Run focused Windows schema contract first", "Run Community native acceptance tests",
+        "Run focused Windows PaddleOCR contract first",
+            "Run focused Windows schema contract first", "Run Community native acceptance tests",
         "Build production Windows x64", "Package production installers",
         "Verify unsigned candidate checkpoint", "Upload exact same-run installer checkpoint")))
     jobs.append(job("windows-installer-smoke (same-run verified candidate)", (
