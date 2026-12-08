@@ -5017,6 +5017,7 @@ if(SNOW_SHOT_BUILD_TESTS)
         NAME snow-shot-history-metadata-lifecycle-tests
         COMMAND snow-shot-screenshot-history-tests --history-metadata-lifecycle-only
     )
+    set_property(TEST snow-shot-history-metadata-lifecycle-tests APPEND PROPERTY LABELS community community-fast)
     add_test(
         NAME snow-shot-selection-border-resize-tests
         COMMAND snow-shot-screenshot-history-tests --selection-border-resize-only

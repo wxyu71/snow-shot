@@ -381,6 +381,7 @@ void ocrHistoryRetainsOnlyRecognitionPixels(const QString& root) {
             "OCR images must count toward the shared history disk usage");
 
     auto policy = repository->policy();
+    policy.mode = storage::CaptureHistoryMode::ResultsOnly;
     policy.maxEntries = 1;
     require(repository->updatePolicy(policy).get().success, "set shared history count failed");
     ScreenshotHistoryService history(fixture.context(), *repository);
