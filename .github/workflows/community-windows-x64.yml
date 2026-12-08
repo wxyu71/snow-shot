@@ -12,6 +12,11 @@ on:
         required: true
         default: false
         type: boolean
+      legacy_test_graph:
+        description: Compare the independent fast-test and production graphs (non-publishing)
+        required: false
+        default: false
+        type: boolean
       maintenance_only:
         description: Disable retired workflow registrations without building or publishing
         required: false
@@ -40,6 +45,9 @@ jobs:
       reuse: ${{ steps.classify.outputs.reuse }}
       maintenance: ${{ steps.classify.outputs.maintenance }}
       pr_base: ${{ steps.pr-base.outputs.base }}
+      accepted_artifact: ${{ steps.accepted.outputs.artifact }}
+      accepted_digest: ${{ steps.accepted.outputs.digest }}
+      accepted_run: ${{ steps.accepted.outputs.run }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -343,6 +351,7 @@ jobs:
             git diff --check "$head^" "$head"
           fi
           python3 scripts/test-ci-pr-merge-base.py
+          python3 scripts/test-ci-accepted-run.py
           python3 scripts/test-upstream-sync.py
           python3 scripts/upstream_sync.py verify-deletions
           python3 scripts/test-qt-cmake-contract.py
@@ -401,6 +410,14 @@ jobs:
             echo "::error::The published Beta 1 is immutable; use a new beta version."
             exit 1
           }
+
+      - name: Discover a recently accepted identical PR tree
+        id: accepted
+        if: ${{ github.repository == 'wxyu71/snow-shot' && github.ref == 'refs/heads/main' && github.event_name == 'push' && steps.classify.outputs.native == 'true' && steps.classify.outputs.release == 'false' }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci_accepted_run.py
 
   native-smoke:
     name: native-smoke (compiled Qt/C++ before Windows)
@@ -580,8 +597,7 @@ jobs:
         shell: pwsh
         run: pwsh -NoProfile -NonInteractive -File ./scripts/test-snow-shot-package-dependencies.ps1
       - name: Bootstrap hash-pinned Inno compiler
-        shell: pwsh
-        run: ./scripts/bootstrap-community-inno.ps1
+        uses: ./.github/actions/setup-community-inno
       - name: Verify real Inno version resources for both variants
         shell: pwsh
         run: ./scripts/test-community-inno-metadata.ps1
@@ -589,15 +605,65 @@ jobs:
         shell: pwsh
         run: ./scripts/test-community-inno-candidate.ps1
 
-  windows:
+  reuse-accepted:
+    name: Reuse accepted identical non-publication tree
     needs: [preflight, native-smoke, windows-contracts, installer-contracts]
-    if: needs.native-smoke.result == 'success' && needs.windows-contracts.result == 'success' && needs.installer-contracts.result == 'success' && (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+    if: ${{ needs.preflight.outputs.accepted_artifact != '' && needs.native-smoke.result == 'success' && needs.windows-contracts.result == 'success' && needs.installer-contracts.result == 'success' && github.ref == 'refs/heads/main' && needs.preflight.outputs.release == 'false' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      restored: ${{ steps.restore.outputs.restored }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download immutable accepted candidate by artifact ID
+        id: restore
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT: ${{ needs.preflight.outputs.accepted_artifact }}
+          DIGEST: ${{ needs.preflight.outputs.accepted_digest }}
+          ACCEPTED_RUN: ${{ needs.preflight.outputs.accepted_run }}
+        run: |
+          set -euo pipefail
+          [[ "$ARTIFACT" =~ ^[1-9][0-9]*$ && "$ACCEPTED_RUN" =~ ^[1-9][0-9]*$ && "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          if ! gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT/zip" > accepted.zip; then
+            echo '::warning::Accepted artifact no longer available; build normally.'
+            echo 'restored=false' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          printf '%s  accepted.zip\n' "${DIGEST#sha256:}" | sha256sum --check --strict
+          python3 scripts/ci_accepted_run.py --extract accepted.zip community-dist
+          python3 scripts/community_installer_signing.py --verify-candidate --directory community-dist
+          echo 'restored=true' >> "$GITHUB_OUTPUT"
+          printf 'Reused fully accepted identical Git tree from run %s (artifact %s).\n' "$ACCEPTED_RUN" "$ARTIFACT" >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload reverified non-publication candidate
+        if: steps.restore.outputs.restored == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: community-windows-x64-${{ github.sha }}
+          retention-days: 14
+          compression-level: 0
+          overwrite: true
+          if-no-files-found: error
+          path: community-dist/*
+
+  windows:
+    needs: [preflight, native-smoke, windows-contracts, installer-contracts, reuse-accepted]
+    if: ${{ !cancelled() && needs.native-smoke.result == 'success' && needs.windows-contracts.result == 'success' && needs.installer-contracts.result == 'success' && (needs.reuse-accepted.result == 'skipped' || (needs.reuse-accepted.result == 'success' && needs.reuse-accepted.outputs.restored != 'true')) && (github.event_name != 'pull_request' || github.event.pull_request.draft == false) }}
     runs-on: windows-2025-vs2026
     timeout-minutes: 360
     permissions:
       contents: read
     env:
       SNOW_X264_USE_GIT_MIRROR: "1"
+      # Use one release-configured build tree for ordinary checks, but retain
+      # the independent legacy graph for publish and controlled comparisons.
+      SNOW_SHARED_RELEASE_GRAPH: ${{ needs.preflight.outputs.release == 'false' && !inputs.legacy_test_graph && '1' || '0' }}
       VCPKG_DOWNLOADS: ${{ github.workspace }}/.tools/vcpkg-downloads
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -607,9 +673,8 @@ jobs:
           persist-credentials: false
 
       - name: Bootstrap hash-pinned production Inno 7.1.1
-        shell: pwsh
         timeout-minutes: 15
-        run: ./scripts/bootstrap-community-inno.ps1
+        uses: ./.github/actions/setup-community-inno
 
       # Test scripts deliberately exercise failing native commands. Run each
       # in a separate PowerShell process so the step receives the suite's exit
@@ -768,6 +833,17 @@ jobs:
             ~/.cargo/git
           key: cargo-sources-windows-x64-${{ hashFiles('snow-crates/Cargo.lock', 'snow_draw_engine_qt/Cargo.lock', 'snow_rust_ffi/Cargo.lock', 'snow_shot/rust/snow-shot-mcp/Cargo.lock', 'snow_shot/rust/snow-shot-updater/Cargo.lock', 'scripts/snow-ocr-toolchain.ps1', 'scripts/snow-community-release-cargo-licenses.ps1', 'scripts/build-toolchain.json') }}
 
+      - name: Fingerprint installed Rust compiler and profile
+        id: rust-cache-identity
+        shell: pwsh
+        run: |
+          $rust = (rustc -Vv) -join '|'
+          if ($LASTEXITCODE -ne 0) { throw 'Rust compiler fingerprint failed' }
+          $cargo = (cargo -V) -join '|'
+          if ($LASTEXITCODE -ne 0) { throw 'Cargo fingerprint failed' }
+          $digest = [Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData([System.Text.Encoding]::UTF8.GetBytes("$rust|$cargo"))).ToLowerInvariant()
+          "key=$digest" | Out-File -Append -FilePath $env:GITHUB_OUTPUT -Encoding utf8
+
       # Cache only content-addressed compiler outputs, never CMake workspaces,
       # signing data or final release files. Prefer the exact Qt identity; a
       # toolchain-only fallback seeds sccache, which validates compiler inputs.
@@ -781,10 +857,10 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/snow-sccache
-          key: snow-sccache-v1-${{ steps.toolchain-cache.outputs.key }}-${{ steps.qt-identity.outputs.key }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: snow-sccache-v2-graph${{ env.SNOW_SHARED_RELEASE_GRAPH }}-${{ steps.rust-cache-identity.outputs.key }}-${{ steps.toolchain-cache.outputs.key }}-${{ steps.qt-identity.outputs.key }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
-            snow-sccache-v1-${{ steps.toolchain-cache.outputs.key }}-${{ steps.qt-identity.outputs.key }}-
-            snow-sccache-v1-${{ steps.toolchain-cache.outputs.key }}-
+            snow-sccache-v2-graph${{ env.SNOW_SHARED_RELEASE_GRAPH }}-${{ steps.rust-cache-identity.outputs.key }}-${{ steps.toolchain-cache.outputs.key }}-${{ steps.qt-identity.outputs.key }}-
+            snow-sccache-v2-graph${{ env.SNOW_SHARED_RELEASE_GRAPH }}-${{ steps.rust-cache-identity.outputs.key }}-${{ steps.toolchain-cache.outputs.key }}-
       - name: Configure bounded compiler cache
         if: steps.compiler-cache.outcome == 'success'
         shell: pwsh
@@ -814,7 +890,14 @@ jobs:
       - name: Configure goal acceptance native tests
         shell: pwsh
         run: |
-          if ($env:SNOW_CACHED_TESTS -eq '1') {
+          if ($env:SNOW_SHARED_RELEASE_GRAPH -eq '1') {
+            # Use exactly the production Release profile and binary directory.
+            # Only test target registration is enabled for this first configure.
+            . ./scripts/snow-build-environment.ps1
+            Set-SnowBuildEnvironment -Preset snow-shot-msvc-release | Out-Null
+            if ($env:SNOW_CACHED_TESTS -eq '1') { $env:RUSTC_WRAPPER = 'sccache'; $env:CARGO_INCREMENTAL = '0' }
+            cmake --preset snow-shot-msvc-release -DSNOW_APPS_BUILD_TESTS:BOOL=ON
+          } elseif ($env:SNOW_CACHED_TESTS -eq '1') {
             # Scope the experimental Rust wrapper to native acceptance only.
             $env:RUSTC_WRAPPER = 'sccache'
             $env:CARGO_INCREMENTAL = '0'
@@ -831,7 +914,12 @@ jobs:
         timeout-minutes: 75
         shell: pwsh
         run: |
-          if ($env:SNOW_CACHED_TESTS -eq '1') {
+          if ($env:SNOW_SHARED_RELEASE_GRAPH -eq '1') {
+            . ./scripts/snow-build-environment.ps1
+            Set-SnowBuildEnvironment -Preset snow-shot-msvc-release | Out-Null
+            if ($env:SNOW_CACHED_TESTS -eq '1') { $env:RUSTC_WRAPPER = 'sccache'; $env:CARGO_INCREMENTAL = '0' }
+            cmake --build --preset build-snow-shot-msvc-release --target snow-shot-configuration-schema-tests --parallel 8 -- "/bl:$env:RUNNER_TEMP/community-schema-msbuild.binlog"
+          } elseif ($env:SNOW_CACHED_TESTS -eq '1') {
             # Scope the experimental Rust wrapper to native acceptance only.
             $env:RUSTC_WRAPPER = 'sccache'
             $env:CARGO_INCREMENTAL = '0'
@@ -855,14 +943,19 @@ jobs:
         env:
           QT_QPA_FONTDIR: C:\Windows\Fonts
         run: |
-          $preset = if ($env:SNOW_CACHED_TESTS -eq '1') { 'test-snow-shot-msvc-cached-community' } else { 'test-snow-shot-msvc-community' }
-          ctest --preset $preset -R "^snow-shot-configuration-schema-tests$" --no-tests=error --output-on-failure --output-junit "$env:RUNNER_TEMP/community-windows-schema-junit.xml"
+          $testArgs = if ($env:SNOW_SHARED_RELEASE_GRAPH -eq '1') { @('--test-dir','build/snow-shot-msvc-release','-C','Release') } elseif ($env:SNOW_CACHED_TESTS -eq '1') { @('--preset','test-snow-shot-msvc-cached-community') } else { @('--preset','test-snow-shot-msvc-community') }
+          ctest @testArgs -R "^snow-shot-configuration-schema-tests$" --no-tests=error --output-on-failure --output-junit "$env:RUNNER_TEMP/community-windows-schema-junit.xml"
           if ($LASTEXITCODE -ne 0) { throw 'Schema contract failed' }
       - name: Build remaining Community native acceptance tests
         timeout-minutes: 120
         shell: pwsh
         run: |
-          if ($env:SNOW_CACHED_TESTS -eq '1') {
+          if ($env:SNOW_SHARED_RELEASE_GRAPH -eq '1') {
+            . ./scripts/snow-build-environment.ps1
+            Set-SnowBuildEnvironment -Preset snow-shot-msvc-release | Out-Null
+            if ($env:SNOW_CACHED_TESTS -eq '1') { $env:RUSTC_WRAPPER = 'sccache'; $env:CARGO_INCREMENTAL = '0' }
+            cmake --build --preset build-snow-shot-msvc-release --target snow-shot-community-tests --parallel 8 -- "/bl:$env:RUNNER_TEMP/community-tests-msbuild.binlog"
+          } elseif ($env:SNOW_CACHED_TESTS -eq '1') {
             # Scope the experimental Rust wrapper to native acceptance only.
             $env:RUSTC_WRAPPER = 'sccache'
             $env:CARGO_INCREMENTAL = '0'
@@ -886,8 +979,9 @@ jobs:
         env:
           QT_QPA_FONTDIR: C:\Windows\Fonts
         run: |
-          $preset = if ($env:SNOW_CACHED_TESTS -eq '1') { 'test-snow-shot-msvc-cached-community' } else { 'test-snow-shot-msvc-community' }
-          ctest --preset $preset --no-tests=error --output-on-failure --output-junit "$env:RUNNER_TEMP/community-windows-native-junit.xml"
+          $testArgs = if ($env:SNOW_SHARED_RELEASE_GRAPH -eq '1') { @('--test-dir','build/snow-shot-msvc-release','-C','Release','-L','^community-fast$') } elseif ($env:SNOW_CACHED_TESTS -eq '1') { @('--preset','test-snow-shot-msvc-cached-community') } else { @('--preset','test-snow-shot-msvc-community') }
+          # The schema test has already passed and has its own JUnit report.
+          ctest @testArgs -E '^snow-shot-configuration-schema-tests$' --no-tests=error --output-on-failure --output-junit "$env:RUNNER_TEMP/community-windows-native-junit.xml"
           if ($LASTEXITCODE -ne 0) { throw 'Native acceptance tests failed' }
       # Checkpoint native outputs before entering the independent production
       # build. An unavailable cache server must not override test/build results.
@@ -926,10 +1020,10 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/snow-sccache-release-rust
-          key: snow-sccache-release-rust-v1-${{ steps.toolchain-cache.outputs.key }}-${{ steps.qt-identity.outputs.key }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: snow-sccache-release-rust-v2-${{ steps.rust-cache-identity.outputs.key }}-${{ steps.toolchain-cache.outputs.key }}-${{ steps.qt-identity.outputs.key }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
-            snow-sccache-release-rust-v1-${{ steps.toolchain-cache.outputs.key }}-${{ steps.qt-identity.outputs.key }}-
-            snow-sccache-release-rust-v1-${{ steps.toolchain-cache.outputs.key }}-
+            snow-sccache-release-rust-v2-${{ steps.rust-cache-identity.outputs.key }}-${{ steps.toolchain-cache.outputs.key }}-${{ steps.qt-identity.outputs.key }}-
+            snow-sccache-release-rust-v2-${{ steps.rust-cache-identity.outputs.key }}-${{ steps.toolchain-cache.outputs.key }}-
       - name: Build production Windows x64
         shell: pwsh
         env:
@@ -968,8 +1062,18 @@ jobs:
           }
           Start-Transcript -Path "$env:RUNNER_TEMP/community-production-build.log" | Out-Null
           try {
-            ./scripts/build.ps1 -Preset snow-shot-msvc-release -SkipBootstrap
+            if ($env:SNOW_SHARED_RELEASE_GRAPH -eq '1') {
+              # Restore every production preset setting, including tests OFF,
+              # before building any distributable. Reconfigure in place so
+              # unchanged native and Cargo outputs remain incremental.
+              ./scripts/build.ps1 -Preset snow-shot-msvc-release -SkipBootstrap -Reconfigure
+            } else {
+              ./scripts/build.ps1 -Preset snow-shot-msvc-release -SkipBootstrap
+            }
             if ($LASTEXITCODE -ne 0) { throw 'Production Windows build returned a nonzero exit code' }
+            if (-not (Select-String -LiteralPath 'build/snow-shot-msvc-release/CMakeCache.txt' -Pattern '^SNOW_APPS_BUILD_TESTS:BOOL=OFF$' -Quiet)) {
+              throw 'Production configuration did not restore tests OFF'
+            }
           } finally {
             Stop-Transcript | Out-Null
           }
@@ -1044,6 +1148,7 @@ jobs:
             build/snow-shot-msvc-test/Testing/Temporary/LastTest.log
             build/snow-shot-msvc-test/CMakeFiles/CMakeConfigureLog.yaml
             build/snow-shot-msvc-release/CMakeFiles/CMakeConfigureLog.yaml
+            build/snow-shot-msvc-release/Testing/Temporary/LastTest.log
 
   windows-installer-smoke:
     name: windows-installer-smoke (same-run verified candidate)
