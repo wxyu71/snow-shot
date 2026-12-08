@@ -15077,3 +15077,48 @@ if(SNOW_SHOT_BUILD_TESTS)
     set_tests_properties(snow-shot-document-session-tests PROPERTIES LABELS "unit" TIMEOUT 90)
     endif()
 endif()
+
+# The Full Windows application and focused acceptance tests share the exact
+# clipboard publication implementation. Keep instrumented benchmarks and Mini
+# clones on their own compilation paths: their definitions can differ.
+# This is deliberately after source dependency/edition resolution and all
+# fixture source augmentation, so no later pass can re-add the translation unit.
+if(WIN32 AND SNOW_SHOT_RELEASE_STATIC AND NOT SNOW_APPS_BUILD_SNOW_SHOT_MINI)
+    set(_clipboard_source src/presentation/services/screenshotclipboardservice.cpp)
+    add_library(snow_shot_clipboard_service STATIC "${_clipboard_source}")
+    # Tests set directory-level link defaults (including the CLI test guard).
+    # A production component must never inherit that fixture dependency.
+    set_property(TARGET snow_shot_clipboard_service PROPERTY LINK_LIBRARIES "")
+    target_include_directories(snow_shot_clipboard_service PRIVATE include src/image)
+    target_link_libraries(snow_shot_clipboard_service PRIVATE
+        snow_shot_runtime_activity snow_shot_diagnostics snow_shot_image_codec
+        snow_shot_clipboard_placement Qt6::Widgets user32)
+    if(TARGET snow_shot_edition_full)
+        target_link_libraries(snow_shot_clipboard_service PRIVATE snow_shot_edition_full)
+    endif()
+    target_compile_features(snow_shot_clipboard_service PRIVATE cxx_std_20)
+    target_compile_definitions(snow_shot_clipboard_service PRIVATE
+        QT_MESSAGELOGCONTEXT $<$<CONFIG:Release>:QT_NO_DEBUG_OUTPUT>)
+    if(MSVC)
+        target_compile_options(snow_shot_clipboard_service PRIVATE /FS /utf-8
+            $<$<CONFIG:Release>:/Z7>)
+    endif()
+    snow_apply_release_options(snow_shot_clipboard_service POLICY speed)
+    foreach(_consumer IN ITEMS snow_shot
+            snow-shot-settings-page-loading-tests
+            snow-shot-recognition-session-controller-tests
+            snow-shot-settings-slider-commit-tests
+            snow-shot-clipboard-placement-tests)
+        if(TARGET "${_consumer}")
+            get_target_property(_consumer_sources "${_consumer}" SOURCES)
+            if(NOT "${_clipboard_source}" IN_LIST _consumer_sources)
+                message(FATAL_ERROR "Expected clipboard source in ${_consumer}")
+            endif()
+            list(REMOVE_ITEM _consumer_sources "${_clipboard_source}")
+            set_property(TARGET "${_consumer}" PROPERTY SOURCES "${_consumer_sources}")
+            target_link_libraries("${_consumer}" PRIVATE snow_shot_clipboard_service)
+        endif()
+    endforeach()
+    unset(_clipboard_source)
+    unset(_consumer_sources)
+endif()
