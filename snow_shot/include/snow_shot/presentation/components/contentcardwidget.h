@@ -65,6 +65,7 @@ class ContentCardWidget final : public QFrame {
     void
     historyBatchExportRequested(const snow_shot::presentation::HistoryBatchExportRequest& request);
     void screenshotHistoryPinRequested(const QString& recordId);
+    void screenshotHistoryOnlineOcrRequested(const QString& recordId);
     void screenshotHistoryStitchImagesRequested(
         const QVector<snow_shot::storage::CaptureHistoryRecord>& records);
     void screenshotHistorySplitRequested(const snow_shot::storage::CaptureHistoryRecord& record);
