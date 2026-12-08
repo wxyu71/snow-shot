@@ -4,6 +4,7 @@
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDeadlineTimer>
+#include <QDebug>
 #include <QHash>
 #include <QHttpMultiPart>
 #include <QIODevice>
@@ -404,14 +405,26 @@ void BaiduPaddleOcrClient::poll() {
             finish({}, httpFailure(status, body, {}));
             return;
         }
-        const QJsonObject data = object.value(QStringLiteral("data")).toObject();
-        const QString state = data.value(QStringLiteral("state")).toString();
-        if (state == QStringLiteral("pending") || state == QStringLiteral("running")) {
+        // AI Studio's state names are exact ASCII protocol tokens. Use the
+        // Latin-1 JSON key lookup and byte comparison rather than temporary
+        // UTF-16 literal comparisons in the optimized Windows build.
+        const QJsonValue dataValue = object.value(QLatin1StringView("data"));
+        const QJsonObject data = dataValue.toObject();
+        const QJsonValue stateValue = data.value(QLatin1StringView("state"));
+        const QByteArray state = stateValue.toString().toUtf8();
+        if (state == QByteArrayLiteral("pending") || state == QByteArrayLiteral("running")) {
             m_rateLimitRetries = 0;
             m_pollTimer.start(m_pollIntervalMs);
             return;
         }
-        if (state != QStringLiteral("done")) {
+        if (state != QByteArrayLiteral("done")) {
+            // Never log a provider body or an unknown token: it might contain
+            // credentials or user data. Type and length are enough to identify
+            // missing/non-string state versus an unexpected protocol value.
+            if (state != QByteArrayLiteral("failed"))
+                qWarning("PaddleOCR unexpected poll state: dataType=%d stateType=%d stateBytes=%lld",
+                         int(dataValue.type()), int(stateValue.type()),
+                         static_cast<long long>(state.size()));
             const QString detail = responseError(object);
             finish({}, detail.isEmpty() ? QCoreApplication::translate("BaiduPaddleOcrClient", "The PaddleOCR service returned an error")
                                         : detail);

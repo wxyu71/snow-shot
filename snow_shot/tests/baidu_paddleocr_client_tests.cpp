@@ -28,6 +28,9 @@ enum class ReplyMode {
     InvalidJsonl,
     InvalidParameters,
     SuccessWithoutCode,
+    MissingState,
+    InvalidStateType,
+    UnknownState,
     QueueFullThenSuccess,
     AutoQuotaThenSuccess,
     AutoAllQuota,
@@ -44,6 +47,7 @@ struct RunResult {
     int polls = 0;
     int downloads = 0;
     QStringList requests;
+    QStringList pollResponses;
     QStringList submittedModels;
 };
 
@@ -142,6 +146,12 @@ RunResult runCase(const QString& model, ReplyMode mode,
                     if (mode == ReplyMode::PollRateLimitedThenSuccess && outcome.polls == 1) {
                         status = "429 Too Many Requests";
                         body = R"({"code":12002,"msg":"poll frequency too high"})";
+                    } else if (mode == ReplyMode::MissingState) {
+                        body = R"({"data":{}})";
+                    } else if (mode == ReplyMode::InvalidStateType) {
+                        body = R"({"data":{"state":123}})";
+                    } else if (mode == ReplyMode::UnknownState) {
+                        body = R"({"data":{"state":"unexpected"}})";
                     } else if (mode == ReplyMode::SuccessWithoutCode && outcome.polls == 1) {
                         body = R"({"data":{"state":"pending"}})";
                     } else if (mode == ReplyMode::SuccessWithoutCode && outcome.polls == 2) {
@@ -159,6 +169,7 @@ RunResult runCase(const QString& model, ReplyMode mode,
                             R"({"code":0,"data":{"state":"done","resultUrl":{"jsonUrl":"%1/result"}}})")
                             .arg(root).toUtf8();
                     }
+                    outcome.pollResponses.append(QString::fromUtf8(body));
                 } else if (headers.startsWith("GET /result ")) {
                     ++outcome.downloads;
                     outcome.downloadIsAnonymous = !lower.contains("authorization:");
@@ -212,6 +223,7 @@ RunResult runCase(const QString& model, ReplyMode mode,
         outcome.error.clear();
         outcome.markdown.clear();
         outcome.requests.clear();
+        outcome.pollResponses.clear();
         client.recognize(image, {root, token, model, output},
                          [&](QString markdown, QString error) {
             outcome.finished = true;
@@ -242,11 +254,12 @@ void checkSuccessfulModels() {
         !asynchronous.pollAuthenticated || !asynchronous.downloadIsAnonymous ||
         asynchronous.downloads != 1 ||
         asynchronous.markdown != QStringLiteral("# Page 1\n\n# Page 2")) {
-        qCritical("PaddleOCR async fixture: error=%s polls=%d authenticated=%d downloads=%d anonymous=%d markdown=%s requests=%s",
+        qCritical("PaddleOCR async fixture: error=%s polls=%d authenticated=%d downloads=%d anonymous=%d markdown=%s requests=%s responses=%s",
                   qPrintable(asynchronous.error), asynchronous.polls, int(asynchronous.pollAuthenticated),
                   asynchronous.downloads, int(asynchronous.downloadIsAnonymous),
                   qPrintable(asynchronous.markdown),
-                  qPrintable(asynchronous.requests.join(QStringLiteral(" | "))));
+                  qPrintable(asynchronous.requests.join(QStringLiteral(" | "))),
+                  qPrintable(asynchronous.pollResponses.join(QStringLiteral(" | "))));
         qFatal("PaddleOCR API contract failure: documented pending/running/done sequence works without an explicit code field");
     }
 
@@ -296,6 +309,13 @@ void checkErrors() {
     require(failed.markdown.isEmpty() &&
             failed.error.contains(QStringLiteral("unreadable image")),
             "failed job propagates data.errorMsg");
+    for (const auto mode : {ReplyMode::MissingState, ReplyMode::InvalidStateType,
+                            ReplyMode::UnknownState}) {
+        const auto malformed = runCase(model, mode);
+        require(!malformed.error.isEmpty() && malformed.markdown.isEmpty() &&
+                    malformed.polls == 1 && malformed.downloads == 0,
+                "missing, non-string and unknown states fail without another poll or download");
+    }
     auto invalid = runCase(model, ReplyMode::InvalidJsonl);
     require(invalid.markdown.isEmpty() &&
             invalid.error.contains(QStringLiteral("JSONL")),
