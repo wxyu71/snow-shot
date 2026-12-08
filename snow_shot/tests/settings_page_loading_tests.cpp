@@ -553,18 +553,22 @@ void communityCloudOcrSettings(const settings::SettingsRegistry& registry,
     auto* token = page.findChild<QLineEdit*>(QStringLiteral("paddleOcrAccessToken"));
     auto* model = page.findChild<adqt::widgets::AdComboBox*>(QStringLiteral("paddleOcrModel"));
     auto* save = page.findChild<QPushButton*>(QStringLiteral("paddleOcrSave"));
+    auto* advanced = page.findChild<QPushButton*>(QStringLiteral("paddleOcrAdvanced"));
     auto* testConnection = page.findChild<QPushButton*>(QStringLiteral("paddleOcrTestConnection"));
     auto* status = page.findChild<QLabel*>(QStringLiteral("paddleOcrConnectionStatus"));
-    require(widget && engine && output && endpoint && token && model && save && testConnection &&
+    require(widget && output && endpoint && token && model && advanced && testConnection &&
                 status,
             "Online OCR settings materialize the real PaddleOCR controls");
     require(page.findChild<adqt::widgets::AdComboBox*>(QStringLiteral("onlineOcrVisionModel")) ==
                     nullptr &&
-                engine->options().size() == 1 &&
-                engine->currentValue().toString() == QStringLiteral("paddleocr") &&
-                engine->options().first().value.toString() == QStringLiteral("paddleocr") &&
-                !engine->isEnabled(),
-            "Community Online OCR exposes only the fixed PaddleOCR provider");
+                !engine && !save,
+            "Community Online OCR has no redundant engine selector or Save button");
+    require(!model->isVisible() && !output->isVisible(),
+            "Online OCR advanced settings are initially collapsed");
+    advanced->click();
+    drainEvents();
+    require(model->isVisible() && output->isVisible(),
+            "Online OCR advanced settings reveal model and output controls");
     const auto outputOptions = output->options();
     const auto hasOutputFormat = [&outputOptions](const QString& format) {
         return std::any_of(
@@ -592,9 +596,9 @@ void communityCloudOcrSettings(const settings::SettingsRegistry& registry,
 
     endpoint->setText(QStringLiteral("not-a-url"));
     token->setText(QStringLiteral("token"));
-    save->click();
-    drainEvents();
-    require(status->text().contains(QStringLiteral("valid HTTPS URL")),
+    require(QTest::qWaitFor([&] {
+                return status->text().contains(QStringLiteral("valid HTTPS API URL"));
+            }),
             "invalid Cloud OCR settings are rejected by the real widget");
 
     endpoint->setText(QStringLiteral("http://127.0.0.1:5102"));
@@ -607,10 +611,13 @@ void communityCloudOcrSettings(const settings::SettingsRegistry& registry,
                 output->currentValue().toString() == QStringLiteral("text"),
             "PP-OCRv6 exposes only its supported text and JSONL output formats");
     output->setCurrentValue(QStringLiteral("jsonl"));
-    save->click();
-    drainEvents();
+    require(QTest::qWaitFor([] {
+                return snow_shot::network::readCommunityCloudOcrSettings().outputFormat ==
+                       QStringLiteral("jsonl");
+            }),
+            "Online OCR edits are saved automatically");
     const auto stored = snow_shot::network::readCommunityCloudOcrSettings();
-    require(status->text() == QStringLiteral("PaddleOCR configuration saved.") &&
+    require(status->text().isEmpty() &&
                 stored.apiUrl == QStringLiteral("http://127.0.0.1:5102") &&
                 stored.accessToken == QStringLiteral("native-test-token") &&
                 stored.model == QStringLiteral("PP-OCRv6") &&

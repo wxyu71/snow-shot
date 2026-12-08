@@ -51,7 +51,6 @@
     "snow_shot::storage::ApplicationStorage",
     "snow_shot::storage::ConfigurationArchive",
     "snow_shot::storage::ConfigurationStore",
-    "CloudOcrSettingsWidget",
     "MouseOperationRow",
     "MouseOperations",
     "RadialMenuEditor"
@@ -116,8 +115,7 @@
     "ScreenshotRecognitionWindow",
     "ScreenshotRecognitionSessionController",
     "ScreenshotTableConversionController",
-    "ScreenshotTableEditor",
-    "BaiduPaddleOcrClient"
+    "ScreenshotTableEditor"
   ],
   "translation": [
     "FreeTranslation",
@@ -163,5 +161,9 @@
     "UpdateProgress",
     "UpdateService",
     "snow_shot::update::UpdateService"
+  ],
+  "community-ocr": [
+    "BaiduPaddleOcrClient",
+    "CloudOcrSettingsWidget"
   ]
 }
