@@ -79,6 +79,10 @@
             <translation>Загрузка предпросмотра…</translation>
         </message>
         <message>
+            <source>Local OCR</source>
+            <translation>Локальный OCR</translation>
+        </message>
+        <message>
             <source>More</source>
             <translation>Ещё</translation>
         </message>

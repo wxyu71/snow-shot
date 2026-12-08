@@ -5017,6 +5017,7 @@ if(SNOW_SHOT_BUILD_TESTS)
         NAME snow-shot-history-metadata-lifecycle-tests
         COMMAND snow-shot-screenshot-history-tests --history-metadata-lifecycle-only
     )
+    set_property(TEST snow-shot-history-metadata-lifecycle-tests APPEND PROPERTY LABELS community community-fast)
     add_test(
         NAME snow-shot-selection-border-resize-tests
         COMMAND snow-shot-screenshot-history-tests --selection-border-resize-only
@@ -15017,14 +15018,15 @@ if(SNOW_SHOT_BUILD_BENCHMARKS)
 endif()
 
 # The goal-completion CI builds a focused but cross-layer acceptance set:
-# PaddleOCR protocol, actual recognition sessions, Settings UI and persisted
-# configuration schema. These exercise independent app areas without compiling
-# every unrelated benchmark, Mini test executable or interactive harness.
+# PaddleOCR protocol, actual recognition sessions, Settings UI, screenshot
+# history metadata and persisted configuration schema. These exercise
+# independent app areas without compiling unrelated benchmarks or Mini tests.
 if(SNOW_SHOT_BUILD_TESTS)
     add_custom_target(snow-shot-community-tests DEPENDS
         snow-shot-paddleocr-client-tests
         snow-shot-recognition-session-controller-tests
         snow-shot-settings-page-loading-tests
+        snow-shot-screenshot-history-tests
         snow-shot-configuration-schema-tests)
 endif()
 
