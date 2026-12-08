@@ -772,9 +772,12 @@ jobs:
       # signing data or final release files. Prefer the exact Qt identity; a
       # toolchain-only fallback seeds sccache, which validates compiler inputs.
       # The static Qt kit itself must still match its exact ABI identity.
+      # PR caches are scoped to their merge ref. Seed the default branch on
+      # ordinary trusted checks so different PRs can reuse compiler outputs.
+      # Keep publication runs on the existing non-experimental build path.
       - name: Restore bounded compiler cache
         id: compiler-cache
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.ref == 'refs/heads/main' && needs.preflight.outputs.release == 'false' && github.repository == 'wxyu71/snow-shot') }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/snow-sccache
@@ -800,7 +803,7 @@ jobs:
           version: v0.16.0
           # The explicit statistics artifact is authoritative after stopping the server.
           disable_annotations: true
-      - name: Enable compiler caching for same-repository PRs
+      - name: Enable compiler caching for trusted non-publication checks
         if: steps.install-sccache.outcome == 'success'
         shell: pwsh
         run: |
@@ -914,8 +917,8 @@ jobs:
           path: ${{ runner.temp }}/snow-sccache
           key: ${{ steps.compiler-cache.outputs.cache-primary-key }}
 
-      # Separate production Rust cache pilot: only trusted PRs, no release
-      # preset changes and no reuse of native test server or cache directory.
+      # Separate production Rust cache pilot: trusted PRs and non-publication
+      # main checks, no release preset changes or reuse of native test cache.
       - name: Restore bounded production Rust cache
         id: release-rust-cache
         if: steps.install-sccache.outcome == 'success'
@@ -950,6 +953,13 @@ jobs:
             $PSNativeCommandUseErrorActionPreference = $oldPreference
             $global:LASTEXITCODE = 0
             if ($started) {
+              # Measure this phase independently from the native cache phase.
+              $oldPreference = $PSNativeCommandUseErrorActionPreference
+              $PSNativeCommandUseErrorActionPreference = $false
+              sccache --zero-stats
+              if ($LASTEXITCODE -ne 0) { Write-Warning 'Cannot reset production Rust cache statistics' }
+              $PSNativeCommandUseErrorActionPreference = $oldPreference
+              $global:LASTEXITCODE = 0
               $env:RUSTC_WRAPPER = 'sccache'
               "SNOW_RELEASE_CACHE_STARTED=1" | Out-File -Append -FilePath $env:GITHUB_ENV -Encoding utf8
             } else {
