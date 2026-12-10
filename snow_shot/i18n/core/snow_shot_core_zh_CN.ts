@@ -864,6 +864,10 @@ so every moment on screen can be expressed clearly and shared easily</source>
             <translation>翻译服务请求失败（HTTP %1，代码 %2）</translation>
         </message>
         <message>
+            <source>Translation service requires an API key</source>
+            <translation>翻译服务需要 API Key</translation>
+        </message>
+        <message>
             <source>Translation service response is too large</source>
             <translation>翻译服务响应过大</translation>
         </message>
@@ -875,11 +879,7 @@ so every moment on screen can be expressed clearly and shared easily</source>
             <source>Your daily free allowance is exhausted. Try again after it resets</source>
             <translation>今日免费额度已用尽，请在额度重置后重试</translation>
         </message>
-        <message>
-        <source>Translation service requires an API key</source>
-        <translation>翻译服务需要 API Key</translation>
-    </message>
-</context>
+    </context>
     <context>
         <name>SystemTrayController</name>
         <message>

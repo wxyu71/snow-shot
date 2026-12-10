@@ -208,22 +208,22 @@
     <context>
         <name>TranslationService</name>
         <message>
+            <source>API key required</source>
+            <translation>需要 API Key</translation>
+        </message>
+        <message>
             <source>General models</source>
             <translation>通用模型</translation>
+        </message>
+        <message>
+            <source>No API key required</source>
+            <translation>無需 API Key</translation>
         </message>
         <message>
             <source>Translation models</source>
             <translation>翻譯模型</translation>
         </message>
-        <message>
-        <source>No API key required</source>
-        <translation>無需 API Key</translation>
-    </message>
-    <message>
-        <source>API key required</source>
-        <translation>需要 API Key</translation>
-    </message>
-</context>
+    </context>
     <context>
         <name>snow_shot::presentation::StandaloneTranslationWindow</name>
         <message>
@@ -253,6 +253,10 @@
     <context>
         <name>snow_shot::translation::TranslationJob</name>
         <message>
+            <source>No translation services are available</source>
+            <translation>沒有可用的翻譯服務</translation>
+        </message>
+        <message>
             <source>The model returned no content</source>
             <translation>模型未傳回內容</translation>
         </message>
@@ -261,20 +265,24 @@
             <translation>無法準備翻譯請求</translation>
         </message>
         <message>
+            <source>Translation request timed out</source>
+            <translation>翻譯請求逾時</translation>
+        </message>
+        <message>
             <source>Translation service is unavailable</source>
             <translation>翻譯服務無法使用</translation>
         </message>
-        <message>
-        <source>No translation services are available</source>
-        <translation>沒有可用的翻譯服務</translation>
-    </message>
-    <message>
-        <source>Translation request timed out</source>
-        <translation>翻譯請求逾時</translation>
-    </message>
-</context>
+    </context>
     <context>
         <name>snow_shot::translation::TranslationService</name>
+        <message>
+            <source>Automatic selection</source>
+            <translation>自動選擇</translation>
+        </message>
+        <message>
+            <source>Bilibili translation</source>
+            <translation>Bilibili 翻譯</translation>
+        </message>
         <message>
             <source>Fast Translation</source>
             <translation>快速翻譯</translation>
@@ -282,6 +290,10 @@
         <message>
             <source>Free translation</source>
             <translation>免費翻譯</translation>
+        </message>
+        <message>
+            <source>Google translation</source>
+            <translation>Google 翻譯</translation>
         </message>
         <message>
             <source>Model configuration changed. Retry to use the updated settings</source>
@@ -303,17 +315,5 @@
             <source>Unable to save translation preferences. Your previous selections were restored</source>
             <translation>無法儲存翻譯偏好，已還原先前的選擇</translation>
         </message>
-        <message>
-        <source>Bilibili translation</source>
-        <translation>Bilibili 翻譯</translation>
-    </message>
-    <message>
-        <source>Google translation</source>
-        <translation>Google 翻譯</translation>
-    </message>
-    <message>
-        <source>Automatic selection</source>
-        <translation>自動選擇</translation>
-    </message>
-</context>
+    </context>
 </TS>

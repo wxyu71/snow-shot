@@ -2016,6 +2016,10 @@
             <translation>为截图、固定到屏幕窗口、全屏画布和屏幕录制工具栏选择图像。清空路径可移除此皮肤</translation>
         </message>
         <message>
+            <source>Choose and order translation providers</source>
+            <translation>选择翻译服务并调整优先级</translation>
+        </message>
+        <message>
             <source>Choose automatic window or window sub-element selection, or select manually</source>
             <translation>选择自动选取窗口或窗口子元素，或手动选择</translation>
         </message>
@@ -5487,11 +5491,7 @@
             <source>px</source>
             <translation>px</translation>
         </message>
-        <message>
-        <source>Choose and order translation providers</source>
-        <translation>选择翻译服务并调整优先级</translation>
-    </message>
-</context>
+    </context>
     <context>
         <name>SettingsPageWidget</name>
         <message>
@@ -6105,6 +6105,10 @@ Unavailable: %2</source>
             <translation>API 密钥</translation>
         </message>
         <message>
+            <source>API key required</source>
+            <translation>需要 API Key</translation>
+        </message>
+        <message>
             <source>Add configuration</source>
             <translation>添加配置</translation>
         </message>
@@ -6117,8 +6121,20 @@ Unavailable: %2</source>
             <translation>应用密钥</translation>
         </message>
         <message>
+            <source>Automatic selection may send text to multiple enabled services. Key-based services may charge fees.</source>
+            <translation>自动选择可能向多个已启用服务发送文本，Key 服务可能收费。</translation>
+        </message>
+        <message>
+            <source>Azure region</source>
+            <translation>Azure 区域</translation>
+        </message>
+        <message>
             <source>Baidu</source>
             <translation>百度</translation>
+        </message>
+        <message>
+            <source>Bilibili translation</source>
+            <translation>Bilibili 翻译</translation>
         </message>
         <message>
             <source>Cancel</source>
@@ -6157,6 +6173,10 @@ Unavailable: %2</source>
             <translation>删除配置“%1”？如果当前已选用此配置，将改用其他可用服务</translation>
         </message>
         <message>
+            <source>Drag to change priority</source>
+            <translation>拖动调整优先级</translation>
+        </message>
+        <message>
             <source>Edit</source>
             <translation>编辑</translation>
         </message>
@@ -6173,8 +6193,28 @@ Unavailable: %2</source>
             <translation>请输入完整的 HTTP 或 HTTPS 端点，不含嵌入式凭据或片段</translation>
         </message>
         <message>
+            <source>Free translation</source>
+            <translation>免费翻译</translation>
+        </message>
+        <message>
+            <source>Google Cloud</source>
+            <translation>Google Cloud</translation>
+        </message>
+        <message>
+            <source>Google translation</source>
+            <translation>Google 翻译</translation>
+        </message>
+        <message>
             <source>Maximum simultaneous requests for this configuration across translation jobs (1-16)</source>
             <translation>此配置在所有翻译任务中的最大同时请求数（1-16）</translation>
+        </message>
+        <message>
+            <source>Microsoft Translator</source>
+            <translation>微软翻译</translation>
+        </message>
+        <message>
+            <source>No API key required</source>
+            <translation>无需 API Key</translation>
         </message>
         <message>
             <source>No translation configurations added</source>
@@ -6213,54 +6253,14 @@ Unavailable: %2</source>
             <translation>无法保存配置。请检查配置存储是否可写，然后重试</translation>
         </message>
         <message>
+            <source>Use in automatic selection</source>
+            <translation>参与自动切换</translation>
+        </message>
+        <message>
             <source>Youdao</source>
             <translation>有道</translation>
         </message>
-        <message>
-        <source>Bilibili translation</source>
-        <translation>Bilibili 翻译</translation>
-    </message>
-    <message>
-        <source>Google translation</source>
-        <translation>Google 翻译</translation>
-    </message>
-    <message>
-        <source>Free translation</source>
-        <translation>免费翻译</translation>
-    </message>
-    <message>
-        <source>No API key required</source>
-        <translation>无需 API Key</translation>
-    </message>
-    <message>
-        <source>API key required</source>
-        <translation>需要 API Key</translation>
-    </message>
-    <message>
-        <source>Drag to change priority</source>
-        <translation>拖动调整优先级</translation>
-    </message>
-    <message>
-        <source>Use in automatic selection</source>
-        <translation>参与自动切换</translation>
-    </message>
-    <message>
-        <source>Google Cloud</source>
-        <translation>Google Cloud</translation>
-    </message>
-    <message>
-        <source>Microsoft Translator</source>
-        <translation>微软翻译</translation>
-    </message>
-    <message>
-        <source>Azure region</source>
-        <translation>Azure 区域</translation>
-    </message>
-    <message>
-        <source>Automatic selection may send text to multiple enabled services. Key-based services may charge fees.</source>
-        <translation>自动选择可能向多个已启用服务发送文本，Key 服务可能收费。</translation>
-    </message>
-</context>
+    </context>
     <context>
         <name>snow_shot::presentation::GlobalMouseManager</name>
         <message>

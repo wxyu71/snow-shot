@@ -864,6 +864,10 @@ so every moment on screen can be expressed clearly and shared easily</source>
             <translation>Запрос к службе перевода не выполнен (HTTP %1, код %2)</translation>
         </message>
         <message>
+            <source>Translation service requires an API key</source>
+            <translation>Для службы перевода требуется ключ API</translation>
+        </message>
+        <message>
             <source>Translation service response is too large</source>
             <translation>Ответ службы перевода слишком велик</translation>
         </message>
@@ -875,11 +879,7 @@ so every moment on screen can be expressed clearly and shared easily</source>
             <source>Your daily free allowance is exhausted. Try again after it resets</source>
             <translation>Дневной бесплатный лимит исчерпан. Повторите попытку после его сброса</translation>
         </message>
-        <message>
-        <source>Translation service requires an API key</source>
-        <translation>Для службы перевода требуется ключ API</translation>
-    </message>
-</context>
+    </context>
     <context>
         <name>SystemTrayController</name>
         <message>

@@ -208,22 +208,22 @@
     <context>
         <name>TranslationService</name>
         <message>
+            <source>API key required</source>
+            <translation>API key required</translation>
+        </message>
+        <message>
             <source>General models</source>
             <translation>General models</translation>
+        </message>
+        <message>
+            <source>No API key required</source>
+            <translation>No API key required</translation>
         </message>
         <message>
             <source>Translation models</source>
             <translation>Translation models</translation>
         </message>
-        <message>
-        <source>No API key required</source>
-        <translation>No API key required</translation>
-    </message>
-    <message>
-        <source>API key required</source>
-        <translation>API key required</translation>
-    </message>
-</context>
+    </context>
     <context>
         <name>snow_shot::presentation::StandaloneTranslationWindow</name>
         <message>
@@ -253,6 +253,10 @@
     <context>
         <name>snow_shot::translation::TranslationJob</name>
         <message>
+            <source>No translation services are available</source>
+            <translation>No translation services are available</translation>
+        </message>
+        <message>
             <source>The model returned no content</source>
             <translation>The model returned no content</translation>
         </message>
@@ -261,20 +265,24 @@
             <translation>Translation request could not be prepared</translation>
         </message>
         <message>
+            <source>Translation request timed out</source>
+            <translation>Translation request timed out</translation>
+        </message>
+        <message>
             <source>Translation service is unavailable</source>
             <translation>Translation service is unavailable</translation>
         </message>
-        <message>
-        <source>No translation services are available</source>
-        <translation>No translation services are available</translation>
-    </message>
-    <message>
-        <source>Translation request timed out</source>
-        <translation>Translation request timed out</translation>
-    </message>
-</context>
+    </context>
     <context>
         <name>snow_shot::translation::TranslationService</name>
+        <message>
+            <source>Automatic selection</source>
+            <translation>Automatic selection</translation>
+        </message>
+        <message>
+            <source>Bilibili translation</source>
+            <translation>Bilibili translation</translation>
+        </message>
         <message>
             <source>Fast Translation</source>
             <translation>Fast Translation</translation>
@@ -282,6 +290,10 @@
         <message>
             <source>Free translation</source>
             <translation>Free translation</translation>
+        </message>
+        <message>
+            <source>Google translation</source>
+            <translation>Google translation</translation>
         </message>
         <message>
             <source>Model configuration changed. Retry to use the updated settings</source>
@@ -303,17 +315,5 @@
             <source>Unable to save translation preferences. Your previous selections were restored</source>
             <translation>Unable to save translation preferences. Your previous selections were restored</translation>
         </message>
-        <message>
-        <source>Bilibili translation</source>
-        <translation>Bilibili translation</translation>
-    </message>
-    <message>
-        <source>Google translation</source>
-        <translation>Google translation</translation>
-    </message>
-    <message>
-        <source>Automatic selection</source>
-        <translation>Automatic selection</translation>
-    </message>
-</context>
+    </context>
 </TS>
