@@ -163,10 +163,10 @@ void publicMetadataMatchesOriginal(const QJsonArray& allActual) {
     int priorityEntries = 0;
     for (const auto& value : allActual) {
         const auto entry = value.toObject();
-        if (entry.value(QStringLiteral("key")) == u"screenshot_translation/provider_priority") {
+        if (entry.value(QStringLiteral("key")) == QJsonValue(QStringLiteral("screenshot_translation/provider_priority"))) {
             ++priorityEntries;
             require(entry.value(QStringLiteral("defaultValue")) == QJsonObject{} &&
-                        entry.value(QStringLiteral("valueKind")) == u"Structured" &&
+                        entry.value(QStringLiteral("valueKind")) == QJsonValue(QStringLiteral("Structured")) &&
                         entry.value(QStringLiteral("allowedStringValues")).toArray().isEmpty(),
                     "translation priority is an additive structured preference");
             continue;
