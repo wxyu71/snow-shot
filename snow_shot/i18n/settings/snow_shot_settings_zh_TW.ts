@@ -5487,7 +5487,11 @@
             <source>px</source>
             <translation>px</translation>
         </message>
-    </context>
+        <message>
+        <source>Choose and order translation providers</source>
+        <translation>選擇翻譯服務並調整優先順序</translation>
+    </message>
+</context>
     <context>
         <name>SettingsPageWidget</name>
         <message>
@@ -6212,7 +6216,51 @@ Unavailable: %2</source>
             <source>Youdao</source>
             <translation>有道</translation>
         </message>
-    </context>
+        <message>
+        <source>Bilibili translation</source>
+        <translation>Bilibili 翻譯</translation>
+    </message>
+    <message>
+        <source>Google translation</source>
+        <translation>Google 翻譯</translation>
+    </message>
+    <message>
+        <source>Free translation</source>
+        <translation>免費翻譯</translation>
+    </message>
+    <message>
+        <source>No API key required</source>
+        <translation>無需 API Key</translation>
+    </message>
+    <message>
+        <source>API key required</source>
+        <translation>需要 API Key</translation>
+    </message>
+    <message>
+        <source>Drag to change priority</source>
+        <translation>拖曳調整優先順序</translation>
+    </message>
+    <message>
+        <source>Use in automatic selection</source>
+        <translation>參與自動切換</translation>
+    </message>
+    <message>
+        <source>Google Cloud</source>
+        <translation>Google Cloud</translation>
+    </message>
+    <message>
+        <source>Microsoft Translator</source>
+        <translation>微軟翻譯</translation>
+    </message>
+    <message>
+        <source>Azure region</source>
+        <translation>Azure 區域</translation>
+    </message>
+    <message>
+        <source>Automatic selection may send text to multiple enabled services. Key-based services may charge fees.</source>
+        <translation>自動選擇可能向多個已啟用服務傳送文字，Key 服務可能收費。</translation>
+    </message>
+</context>
     <context>
         <name>snow_shot::presentation::GlobalMouseManager</name>
         <message>

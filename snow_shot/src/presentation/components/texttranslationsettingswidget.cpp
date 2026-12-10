@@ -104,6 +104,10 @@ TextTranslationSettingsWidget::TextTranslationSettingsWidget(
     layout->setContentsMargins(0, 0, 0, 0);
     m_title = new QLabel(this);
     layout->addWidget(m_title);
+    auto* disclosure = new QLabel(tr("Automatic selection may send text to multiple enabled services. Key-based services may charge fees."), this);
+    disclosure->setObjectName(QStringLiteral("translationAutomaticDisclosure"));
+    disclosure->setWordWrap(true);
+    layout->addWidget(disclosure);
     m_error = new AdAlert(this);
     m_error->setSeverity(AdAlert::Severity::Error);
     m_error->hide();
@@ -279,8 +283,11 @@ void TextTranslationSettingsWidget::rebuild(bool force) {
         m_rows->addWidget(empty);
     }
     if (!focusedName.isEmpty()) {
-        if (auto* button = findChild<AdButton*>(focusedName)) {
-            button->setFocus();
+        for (auto* button : findChildren<QAbstractButton*>(focusedName)) {
+            if (button->isVisibleTo(this)) {
+                button->setFocus();
+                break;
+            }
         }
     }
 }

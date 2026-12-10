@@ -5487,7 +5487,11 @@
             <source>px</source>
             <translation>px</translation>
         </message>
-    </context>
+        <message>
+        <source>Choose and order translation providers</source>
+        <translation>Выберите службы перевода и задайте их порядок</translation>
+    </message>
+</context>
     <context>
         <name>SettingsPageWidget</name>
         <message>
@@ -6212,7 +6216,51 @@ Unavailable: %2</source>
             <source>Youdao</source>
             <translation>Youdao</translation>
         </message>
-    </context>
+        <message>
+        <source>Bilibili translation</source>
+        <translation>Перевод Bilibili</translation>
+    </message>
+    <message>
+        <source>Google translation</source>
+        <translation>Перевод Google</translation>
+    </message>
+    <message>
+        <source>Free translation</source>
+        <translation>Бесплатный перевод</translation>
+    </message>
+    <message>
+        <source>No API key required</source>
+        <translation>Без ключа API</translation>
+    </message>
+    <message>
+        <source>API key required</source>
+        <translation>Требуется ключ API</translation>
+    </message>
+    <message>
+        <source>Drag to change priority</source>
+        <translation>Перетащите, чтобы изменить приоритет</translation>
+    </message>
+    <message>
+        <source>Use in automatic selection</source>
+        <translation>Использовать при автоматическом выборе</translation>
+    </message>
+    <message>
+        <source>Google Cloud</source>
+        <translation>Google Cloud</translation>
+    </message>
+    <message>
+        <source>Microsoft Translator</source>
+        <translation>Microsoft Translator</translation>
+    </message>
+    <message>
+        <source>Azure region</source>
+        <translation>Регион Azure</translation>
+    </message>
+    <message>
+        <source>Automatic selection may send text to multiple enabled services. Key-based services may charge fees.</source>
+        <translation>Автоматический выбор может отправлять текст нескольким включённым службам. Службы с ключом могут взимать плату.</translation>
+    </message>
+</context>
     <context>
         <name>snow_shot::presentation::GlobalMouseManager</name>
         <message>

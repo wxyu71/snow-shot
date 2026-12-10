@@ -5487,7 +5487,11 @@
             <source>px</source>
             <translation>px</translation>
         </message>
-    </context>
+        <message>
+        <source>Choose and order translation providers</source>
+        <translation>Choose and order translation providers</translation>
+    </message>
+</context>
     <context>
         <name>SettingsPageWidget</name>
         <message>
@@ -6212,7 +6216,51 @@ Unavailable: %2</translation>
             <source>Youdao</source>
             <translation>Youdao</translation>
         </message>
-    </context>
+        <message>
+        <source>Bilibili translation</source>
+        <translation>Bilibili translation</translation>
+    </message>
+    <message>
+        <source>Google translation</source>
+        <translation>Google translation</translation>
+    </message>
+    <message>
+        <source>Free translation</source>
+        <translation>Free translation</translation>
+    </message>
+    <message>
+        <source>No API key required</source>
+        <translation>No API key required</translation>
+    </message>
+    <message>
+        <source>API key required</source>
+        <translation>API key required</translation>
+    </message>
+    <message>
+        <source>Drag to change priority</source>
+        <translation>Drag to change priority</translation>
+    </message>
+    <message>
+        <source>Use in automatic selection</source>
+        <translation>Use in automatic selection</translation>
+    </message>
+    <message>
+        <source>Google Cloud</source>
+        <translation>Google Cloud</translation>
+    </message>
+    <message>
+        <source>Microsoft Translator</source>
+        <translation>Microsoft Translator</translation>
+    </message>
+    <message>
+        <source>Azure region</source>
+        <translation>Azure region</translation>
+    </message>
+    <message>
+        <source>Automatic selection may send text to multiple enabled services. Key-based services may charge fees.</source>
+        <translation>Automatic selection may send text to multiple enabled services. Key-based services may charge fees.</translation>
+    </message>
+</context>
     <context>
         <name>snow_shot::presentation::GlobalMouseManager</name>
         <message>
