@@ -1,4 +1,12 @@
 #include "snow_shot/presentation/components/texttranslationsettingswidget.h"
+#include "toollayouteditor_p.h"
+#include "widgets/checkbox.h"
+#include <QDragEnterEvent>
+#include <QDragMoveEvent>
+#include <QDragLeaveEvent>
+#include <QDropEvent>
+#include <QMimeData>
+#include <QFrame>
 #include "snow_shot/presentation/components/formfields.h"
 #include "snow_shot/presentation/settings/settingsruntimesession.h"
 #include "snow_shot/presentation/styles/mainwindowcomponenttoken.h"
@@ -30,6 +38,7 @@ namespace settings = snow_shot::presentation::settings;
 namespace fields = snow_shot::presentation::components::form_fields;
 
 namespace {
+constexpr char providerMime[] = "application/x-snow-shot-translation-provider";
 class ConfigurationRow final : public QWidget {
   public:
     ConfigurationRow(const presentation::styles::ThemeColorScheme& scheme, QWidget* parent)
@@ -86,6 +95,10 @@ TextTranslationSettingsWidget::TextTranslationSettingsWidget(
     settings::SettingsRuntimeSession& session, QWidget* parent)
     : SettingsCustomWidget(parent), m_session(session) {
     setObjectName(QStringLiteral("textTranslationConfigurationsSettings"));
+    setAcceptDrops(true);
+    m_dropIndicator = new QFrame(this);
+    m_dropIndicator->setAttribute(Qt::WA_TransparentForMouseEvents);
+    m_dropIndicator->hide();
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
     m_title = new QLabel(this);
@@ -115,12 +128,15 @@ TextTranslationSettingsWidget::TextTranslationSettingsWidget(
                     QTimer::singleShot(0, this, [this]() { rebuild(); });
                 }
             });
+    connect(&session, &settings::SettingsRuntimeSession::translationProviderPriorityChanged,
+            this, [this] { QTimer::singleShot(0, this, [this] { rebuild(); }); });
     retranslateUi();
 }
 
 void TextTranslationSettingsWidget::applyTheme(
     const snow_shot::presentation::styles::ThemeColorScheme& scheme) {
     m_scheme = scheme;
+    m_dropIndicator->setStyleSheet(QStringLiteral("background:%1; border:0;").arg(scheme.map.colorPrimary.name()));
     layout()->setSpacing(scheme.metricAlias.margin);
     m_rows->setSpacing(scheme.metricAlias.marginXS);
     m_add->setFixedHeight(scheme.metricAlias.controlHeight);
@@ -143,32 +159,79 @@ void TextTranslationSettingsWidget::applyTheme(
 
 void TextTranslationSettingsWidget::rebuild(bool force) {
     const auto models = m_session.textTranslationConfigurations();
-    // fieldChanged also reports persistence state without changing configurations.
-    if (!force && m_renderedConfigurations == models) {
+    const auto priority = m_session.translationProviderPriority();
+    if (!force && m_renderedConfigurations == models && m_renderedPriority == priority)
         return;
-    }
     m_renderedConfigurations = models;
+    m_renderedPriority = priority;
+    const presentation::components::SettingsLayoutUpdate update(*this);
     const QString focusedName =
         QApplication::focusWidget() != nullptr && isAncestorOf(QApplication::focusWidget())
             ? QApplication::focusWidget()->objectName()
             : QString();
     while (auto* item = m_rows->takeAt(0)) {
-        delete item->widget();
+        if (auto* widget = item->widget()) {
+            widget->hide();
+            widget->deleteLater();
+        }
         delete item;
     }
-    if (models.isEmpty()) {
-        auto* empty = new QLabel(tr("No translation configurations added"), this);
-        empty->setObjectName(QStringLiteral("textTranslationConfigurationsEmpty"));
-        empty->setMargin(12);
-        m_rows->addWidget(empty);
-    }
-    for (const auto& model : models) {
+    struct Entry { QString id; QString name; int group; const TextTranslationConfiguration* config; };
+    QVector<Entry> entries{
+        {translation::freeTranslationId, tr("Bilibili translation"), 0, nullptr},
+        {translation::googleTranslationId, tr("Google translation"), 0, nullptr}};
+    for (const auto& model : models)
+        entries.append({model.selectionId(), model.name,
+                        model.provider == u"deeplx" && model.apiKey.isEmpty() ? 0 : 1, &model});
+    const auto rank = [&priority](const QString& id) {
+        const auto index = priority.order.indexOf(id);
+        return index < 0 ? priority.order.size() : index;
+    };
+    std::stable_sort(entries.begin(), entries.end(), [&rank](const auto& a, const auto& b) {
+        return a.group != b.group ? a.group < b.group : rank(a.id) < rank(b.id);
+    });
+    int previousGroup = -1;
+    for (const auto& entry : entries) {
+        if (entry.group != previousGroup) {
+            m_rows->addWidget(new QLabel(entry.group == 0 ? tr("No API key required")
+                                                        : tr("API key required"), this));
+            previousGroup = entry.group;
+        }
         auto* row = new ConfigurationRow(m_scheme, this);
-        row->setObjectName(QStringLiteral("textTranslationRow:") + model.id);
+        row->setObjectName(QStringLiteral("textTranslationRow:") +
+                           (entry.config ? entry.config->id : entry.id));
+        row->setProperty("translationProviderId", entry.id);
+        row->setProperty("translationProviderGroup", entry.group);
         auto* layout = new QHBoxLayout(row);
         layout->setContentsMargins(12, 8, 12, 8);
         layout->setSpacing(4);
-        layout->addWidget(new ConfigurationNameLabel(model.name, row));
+        auto* handle = new presentation::components::ToolLayoutDragButton(
+            entry.id, QStringLiteral("translation-provider"), row);
+        handle->setDragPayload(QString::fromLatin1(providerMime), entry.id.toUtf8());
+        handle->setIconRef(adqt::icons::antd::outlined::Holder());
+        handle->setToolTip(tr("Drag to change priority"));
+        handle->setAccessibleName(tr("Drag to change priority") + u' ' + entry.name);
+        layout->addWidget(handle);
+        auto* enabled = new AdCheckbox(row);
+        enabled->setObjectName(QStringLiteral("translationAutoEnabled:") + entry.id);
+        enabled->setToolTip(tr("Use in automatic selection"));
+        enabled->setAccessibleName(tr("Use in automatic selection") + u' ' + entry.name);
+        enabled->setChecked(priority.enabled.contains(entry.id));
+        connect(enabled, &QAbstractButton::toggled, this, [this, id = entry.id](bool checked) {
+            auto next = m_session.translationProviderPriority();
+            next.enabled.removeAll(id);
+            if (checked)
+                next.enabled.append(id);
+            savePriority(next);
+        });
+        layout->addWidget(enabled);
+        layout->addWidget(new ConfigurationNameLabel(entry.name, row));
+        if (!entry.config) {
+            layout->addStretch(1);
+            m_rows->addWidget(row);
+            continue;
+        }
+        const auto& model = *entry.config;
         auto* tag = new AdTag(model.provider == QStringLiteral("deepl")    ? tr("DeepL")
                               : model.provider == QStringLiteral("deeplx") ? tr("DeepLX")
                               : model.provider == QStringLiteral("baidu")  ? tr("Baidu")
@@ -205,11 +268,134 @@ void TextTranslationSettingsWidget::rebuild(bool force) {
         }
         m_rows->addWidget(row);
     }
+    if (models.isEmpty()) {
+        m_rows->addWidget(new QLabel(tr("API key required"), this));
+        auto* empty = new QLabel(tr("No translation configurations added"), this);
+        empty->setObjectName(QStringLiteral("textTranslationConfigurationsEmpty"));
+        empty->setMargin(12);
+        m_rows->addWidget(empty);
+    }
     if (!focusedName.isEmpty()) {
         if (auto* button = findChild<AdButton*>(focusedName)) {
             button->setFocus();
         }
     }
+}
+
+QStringList TextTranslationSettingsWidget::visibleProviderIds() const {
+    QStringList ids;
+    for (int i = 0; i < m_rows->count(); ++i) {
+        const auto* row = m_rows->itemAt(i)->widget();
+        if (row && row->property("translationProviderId").isValid())
+            ids.append(row->property("translationProviderId").toString());
+    }
+    return ids;
+}
+
+std::optional<int> TextTranslationSettingsWidget::dropIndex(
+    const QString& id, int y, int* indicatorY) const {
+    int group = -1;
+    for (int i = 0; i < m_rows->count(); ++i) {
+        const auto* row = m_rows->itemAt(i)->widget();
+        if (row && row->property("translationProviderId").toString() == id)
+            group = row->property("translationProviderGroup").toInt();
+    }
+    if (group < 0 || id.isEmpty())
+        return std::nullopt;
+    int first = -1, last = -1, index = 0, line = -1;
+    for (int i = 0; i < m_rows->count(); ++i) {
+        const auto* row = m_rows->itemAt(i)->widget();
+        if (row && row->property("translationProviderId").isValid() &&
+            row->property("translationProviderGroup").toInt() == group) {
+            if (first < 0)
+                first = row->geometry().top();
+            last = row->geometry().bottom();
+        }
+    }
+    if (first < 0 || y < first - 4 || y > last + 4)
+        return std::nullopt;
+    // Count only preceding visible rows, excluding the moving row. End of group
+    // is a valid insertion point, never a crossing into another auth group.
+    index = 0;
+    for (int i = 0; i < m_rows->count(); ++i) {
+        const auto* row = m_rows->itemAt(i)->widget();
+        if (!row || !row->property("translationProviderId").isValid())
+            continue;
+        const int rowGroup = row->property("translationProviderGroup").toInt();
+        if (rowGroup > group)
+            break;
+        if (rowGroup == group && y < row->geometry().center().y()) {
+            line = row->geometry().top();
+            break;
+        }
+        if (row->property("translationProviderId").toString() != id)
+            ++index;
+        if (rowGroup == group)
+            line = row->geometry().bottom() + 1;
+    }
+    if (indicatorY)
+        *indicatorY = line;
+    return index;
+}
+
+void TextTranslationSettingsWidget::dragEnterEvent(QDragEnterEvent* event) {
+    if (event->mimeData()->hasFormat(providerMime) &&
+        visibleProviderIds().contains(QString::fromUtf8(event->mimeData()->data(providerMime))))
+        event->acceptProposedAction();
+    else
+        event->ignore();
+}
+
+void TextTranslationSettingsWidget::dragMoveEvent(QDragMoveEvent* event) {
+    int y = 0;
+    if (event->mimeData()->hasFormat(providerMime) &&
+        dropIndex(QString::fromUtf8(event->mimeData()->data(providerMime)),
+                  qRound(event->position().y()), &y)) {
+        m_dropIndicator->setGeometry(4, y, qMax(0, width() - 8), 2);
+        m_dropIndicator->raise();
+        m_dropIndicator->show();
+        event->acceptProposedAction();
+    } else {
+        m_dropIndicator->hide();
+        event->ignore();
+    }
+}
+
+void TextTranslationSettingsWidget::dragLeaveEvent(QDragLeaveEvent* event) {
+    m_dropIndicator->hide();
+    event->accept();
+}
+
+void TextTranslationSettingsWidget::dropEvent(QDropEvent* event) {
+    m_dropIndicator->hide();
+    if (!event->mimeData()->hasFormat(providerMime)) {
+        event->ignore();
+        return;
+    }
+    const auto id = QString::fromUtf8(event->mimeData()->data(providerMime));
+    const auto index = dropIndex(id, qRound(event->position().y()));
+    if (!index) {
+        event->ignore();
+        return;
+    }
+    const auto old = visibleProviderIds();
+    auto order = old;
+    order.removeAll(id);
+    order.insert(*index, id);
+    if (order != old) {
+        auto next = m_session.translationProviderPriority();
+        next.order = order;
+        savePriority(next);
+    }
+    event->setDropAction(Qt::MoveAction);
+    event->accept();
+}
+
+void TextTranslationSettingsWidget::savePriority(
+    const translation::TranslationProviderPriority& priority) {
+    const bool success = m_session.applyTranslationProviderPriority(priority);
+    m_error->setVisible(!success);
+    QTimer::singleShot(0, this, [this, success] { rebuild(!success); });
 }
 
 bool TextTranslationSettingsWidget::save(const TextTranslationConfigurations& models) {

@@ -2556,6 +2556,12 @@ bool BuiltInSettingsBackend::applyTextTranslationConfigurations(
     const TextTranslationConfigurations& models) {
     return storage::ApiConfigurationSettings().setTextTranslationConfigurations(models);
 }
+translation::TranslationProviderPriority BuiltInSettingsBackend::translationProviderPriority() const {
+    return translation::translationPriorityFromJson(storage::ApplicationStorage::instance().configuration().value(translation::translationPriorityKey));
+}
+bool BuiltInSettingsBackend::applyTranslationProviderPriority(const translation::TranslationProviderPriority& priority) {
+    return storage::ApplicationStorage::instance().configuration().setValue(translation::translationPriorityKey, translation::translationPriorityToJson(priority));
+}
 #endif
 
 CloudUploadSettings BuiltInSettingsBackend::cloudUploadSettings() const {
@@ -2757,7 +2763,12 @@ SettingsResetResult BuiltInSettingsBackend::resetSectionWithResults(SettingsSect
     case SettingsSectionReset::ScreenRecordingInteraction:
     case SettingsSectionReset::ScreenRecordingOutput:
     case SettingsSectionReset::Server:
-    case SettingsSectionReset::TextTranslationConfigurations:
+    case SettingsSectionReset::TextTranslationConfigurations: {
+        auto defaults = sectionDefaults(reset);
+        if (storage::ConfigurationSchema::contains(QStringLiteral("screenshot_translation/provider_priority")))
+            defaults.insert(QStringLiteral("screenshot_translation/provider_priority"), QJsonObject{});
+        return storage::ApplicationStorage::instance().configuration().setValues(defaults);
+    }
     case SettingsSectionReset::CustomAiModels:
     case SettingsSectionReset::ExtendedTranslation:
     case SettingsSectionReset::ScreenshotCaptureBehavior:
