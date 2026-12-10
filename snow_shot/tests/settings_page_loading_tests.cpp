@@ -545,7 +545,8 @@ void translationProviderDragOrder(settings::SettingsRuntimeSession& session) {
     const auto drop = [&widget](const QString& id, const QPoint& point) {
         QMimeData mime;
         mime.setData("application/x-snow-shot-translation-provider", id.toUtf8());
-        QDragEnterEvent enter(point, Qt::MoveAction, &mime, Qt::LeftButton, Qt::NoModifier);
+        QDragEnterEvent enter(QPointF(point), Qt::MoveAction, &mime, Qt::LeftButton,
+                              Qt::NoModifier);
         QCoreApplication::sendEvent(&widget, &enter);
         QDropEvent event(QPointF(point), Qt::MoveAction, &mime, Qt::LeftButton, Qt::NoModifier);
         QCoreApplication::sendEvent(&widget, &event);
