@@ -498,7 +498,8 @@ void officialProviderContracts() {
         const auto& wire = server.textRequests.at(index);
         if (index == 0) {
             require(wire.headers.toLower().contains("x-goog-api-key: fixture-google") &&
-                        QJsonDocument::fromJson(wire.body).object().value(QStringLiteral("target")) == u"zh-TW",
+                        QJsonDocument::fromJson(wire.body).object().value(QStringLiteral("target")) ==
+                            QJsonValue(QStringLiteral("zh-TW")),
                     "Google Cloud authentication and JSON payload");
             server.finishText(index, R"({"data":{"translations":[{"translatedText":"ok"}]}})");
         } else {
