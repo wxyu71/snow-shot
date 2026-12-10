@@ -215,7 +215,15 @@
             <source>Translation models</source>
             <translation>Translation models</translation>
         </message>
-    </context>
+        <message>
+        <source>No API key required</source>
+        <translation>No API key required</translation>
+    </message>
+    <message>
+        <source>API key required</source>
+        <translation>API key required</translation>
+    </message>
+</context>
     <context>
         <name>snow_shot::presentation::StandaloneTranslationWindow</name>
         <message>
@@ -256,7 +264,15 @@
             <source>Translation service is unavailable</source>
             <translation>Translation service is unavailable</translation>
         </message>
-    </context>
+        <message>
+        <source>No translation services are available</source>
+        <translation>No translation services are available</translation>
+    </message>
+    <message>
+        <source>Translation request timed out</source>
+        <translation>Translation request timed out</translation>
+    </message>
+</context>
     <context>
         <name>snow_shot::translation::TranslationService</name>
         <message>
@@ -287,5 +303,17 @@
             <source>Unable to save translation preferences. Your previous selections were restored</source>
             <translation>Unable to save translation preferences. Your previous selections were restored</translation>
         </message>
-    </context>
+        <message>
+        <source>Bilibili translation</source>
+        <translation>Bilibili translation</translation>
+    </message>
+    <message>
+        <source>Google translation</source>
+        <translation>Google translation</translation>
+    </message>
+    <message>
+        <source>Automatic selection</source>
+        <translation>Automatic selection</translation>
+    </message>
+</context>
 </TS>

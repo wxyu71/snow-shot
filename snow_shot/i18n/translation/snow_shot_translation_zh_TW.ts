@@ -215,7 +215,15 @@
             <source>Translation models</source>
             <translation>翻譯模型</translation>
         </message>
-    </context>
+        <message>
+        <source>No API key required</source>
+        <translation>無需 API Key</translation>
+    </message>
+    <message>
+        <source>API key required</source>
+        <translation>需要 API Key</translation>
+    </message>
+</context>
     <context>
         <name>snow_shot::presentation::StandaloneTranslationWindow</name>
         <message>
@@ -256,7 +264,15 @@
             <source>Translation service is unavailable</source>
             <translation>翻譯服務無法使用</translation>
         </message>
-    </context>
+        <message>
+        <source>No translation services are available</source>
+        <translation>沒有可用的翻譯服務</translation>
+    </message>
+    <message>
+        <source>Translation request timed out</source>
+        <translation>翻譯請求逾時</translation>
+    </message>
+</context>
     <context>
         <name>snow_shot::translation::TranslationService</name>
         <message>
@@ -287,5 +303,17 @@
             <source>Unable to save translation preferences. Your previous selections were restored</source>
             <translation>無法儲存翻譯偏好，已還原先前的選擇</translation>
         </message>
-    </context>
+        <message>
+        <source>Bilibili translation</source>
+        <translation>Bilibili 翻譯</translation>
+    </message>
+    <message>
+        <source>Google translation</source>
+        <translation>Google 翻譯</translation>
+    </message>
+    <message>
+        <source>Automatic selection</source>
+        <translation>自動選擇</translation>
+    </message>
+</context>
 </TS>
