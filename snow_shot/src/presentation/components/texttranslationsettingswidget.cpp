@@ -182,8 +182,15 @@ void TextTranslationSettingsWidget::rebuild(bool force) {
         delete item;
     }
     struct Entry { QString id; QString name; int group; const TextTranslationConfiguration* config; };
+    QString freeName = tr("Free translation");
+    for (const auto& option : m_session.dynamicSelectOptions(settings::SettingsSelectBinding::TranslationService)) {
+        if (option.value.toString() == translation::freeTranslationId) {
+            freeName = option.label;
+            break;
+        }
+    }
     QVector<Entry> entries{
-        {translation::freeTranslationId, tr("Bilibili translation"), 0, nullptr},
+        {translation::freeTranslationId, freeName, 0, nullptr},
         {translation::googleTranslationId, tr("Google translation"), 0, nullptr}};
     for (const auto& model : models)
         entries.append({model.selectionId(), model.name,
@@ -762,6 +769,8 @@ void TextTranslationSettingsWidget::translateModal() {
 }
 
 void TextTranslationSettingsWidget::retranslateUi() {
+    if (auto* disclosure = findChild<QLabel*>(QStringLiteral("translationAutomaticDisclosure")))
+        disclosure->setText(tr("Automatic selection may send text to multiple enabled services. Key-based services may charge fees."));
     m_error->setText(tr("Unable to save configurations. Check that configuration storage is "
                         "writable and try again"));
     m_add->setText(tr("Add configuration"));

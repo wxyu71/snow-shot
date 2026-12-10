@@ -875,7 +875,11 @@ so every moment on screen can be expressed clearly and shared easily</source>
             <source>Your daily free allowance is exhausted. Try again after it resets</source>
             <translation>今日免费额度已用尽，请在额度重置后重试</translation>
         </message>
-    </context>
+        <message>
+        <source>Translation service requires an API key</source>
+        <translation>翻译服务需要 API Key</translation>
+    </message>
+</context>
     <context>
         <name>SystemTrayController</name>
         <message>
