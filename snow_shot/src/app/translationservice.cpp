@@ -453,7 +453,7 @@ void TranslationJob::retry() {
             m_service->m_settings->value(translationPriorityKey));
         for (const auto& model : m_service->models()) {
             if (validTranslationProviderId(model.id) && priority.enabled.contains(model.id) &&
-                (model.id == freeTranslationId || m_client->isTextTranslation(model.id)))
+                (model.id == freeTranslationId || m_client->textTranslationAvailableForAutomatic(model.id)))
                 m_autoCandidates.append(model.id);
         }
         if (!m_autoCandidates.isEmpty())
@@ -594,7 +594,8 @@ void TranslationJob::pump() {
                 if (automatic && !result.succeeded()) {
                     const int status = result.httpStatus;
                     if (!result.cancelled && result.code != u"text_too_large" &&
-                        (status == 0 || status == 401 || status == 402 || status == 403 ||
+                        (status == 0 || (status >= 200 && status < 300) ||
+                         status == 401 || status == 402 || status == 403 ||
                          status == 408 || status == 429 || status >= 500)) {
                         advanceAutomaticProvider(result);
                     } else {

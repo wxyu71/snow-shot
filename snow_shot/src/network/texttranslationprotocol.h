@@ -26,6 +26,8 @@ inline std::optional<QString> language(const QString& provider, const QString& c
             return QStringLiteral("zh-TW");
         return code;
     }
+    if (provider == QStringLiteral("microsoft"))
+        return code;
     if (provider == QStringLiteral("deepl") || provider == QStringLiteral("deeplx")) {
         if (index == 0)
             return provider == QStringLiteral("deeplx") ? QStringLiteral("AUTO") : QString();
@@ -69,6 +71,17 @@ inline QByteArray body(const TextTranslationConfiguration& config,
         encoded += "&q=" + QUrl::toPercentEncoding(request.text);
         return encoded;
     }
+    if (config.provider == QStringLiteral("google-cloud")) {
+        QJsonObject object{{QStringLiteral("q"), request.text},
+                           {QStringLiteral("target"), *target},
+                           {QStringLiteral("format"), QStringLiteral("text")}};
+        if (*source != u"auto")
+            object.insert(QStringLiteral("source"), *source);
+        return QJsonDocument(object).toJson(QJsonDocument::Compact);
+    }
+    if (config.provider == QStringLiteral("microsoft"))
+        return QJsonDocument(QJsonArray{QJsonObject{{QStringLiteral("Text"), request.text}}})
+            .toJson(QJsonDocument::Compact);
     if (config.provider == QStringLiteral("deeplx")) {
         return QJsonDocument(QJsonObject{{QStringLiteral("text"), request.text},
                                          {QStringLiteral("source_lang"), *source},
@@ -141,9 +154,35 @@ inline Response parse(const QString& provider, const QByteArray& bytes) {
         result.valid = !result.text.trimmed().isEmpty();
         return result;
     }
+    if (provider == QStringLiteral("microsoft")) {
+        if (!document.isArray() || document.array().size() != 1 ||
+            !document.array().first().isObject())
+            return result;
+        const auto values = document.array().first().toObject().value(QStringLiteral("translations"));
+        if (!values.isArray() || values.toArray().size() != 1)
+            return result;
+        const auto text = values.toArray().first().toObject().value(QStringLiteral("text"));
+        if (text.isString()) {
+            result.text = text.toString();
+            result.valid = !result.text.trimmed().isEmpty();
+        }
+        return result;
+    }
     if (!document.isObject())
         return result;
     const auto object = document.object();
+    if (provider == QStringLiteral("google-cloud")) {
+        const auto values = object.value(QStringLiteral("data")).toObject()
+                                .value(QStringLiteral("translations"));
+        if (!values.isArray() || values.toArray().size() != 1)
+            return result;
+        const auto text = values.toArray().first().toObject().value(QStringLiteral("translatedText"));
+        if (text.isString()) {
+            result.text = text.toString();
+            result.valid = !result.text.trimmed().isEmpty();
+        }
+        return result;
+    }
     if (provider == QStringLiteral("deeplx")) {
         const auto code = object.value(QStringLiteral("code"));
         if (!code.isDouble() || code.toDouble() != code.toInt(-1))

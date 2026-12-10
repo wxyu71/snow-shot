@@ -1,3 +1,4 @@
+#include <QUrlQuery>
 #include "snow_shot/network/proxyconfiguration.h"
 #include "snow_draw_engine_qt/snow_canvas_image.h"
 #include "snow_shot/platform/applicationqos.h"
@@ -2497,6 +2498,16 @@ SnowShotApiClient::textTranslation(const QString& id) const {
 bool SnowShotApiClient::isTextTranslation(const QString& id) const {
     return textTranslation(id) != nullptr;
 }
+bool SnowShotApiClient::textTranslationAvailableForAutomatic(const QString& id) const {
+    const auto* config = textTranslation(id);
+    if (!config)
+        return false;
+    if (id == snow_shot::translation::googleTranslationId || config->provider == u"deeplx")
+        return true;
+    return !config->apiKey.isEmpty() &&
+           ((config->provider != u"baidu" && config->provider != u"youdao") ||
+            !config->applicationId.isEmpty());
+}
 
 int SnowShotApiClient::translationConcurrency(const QString& id) const {
     const auto* config = textTranslation(id);
@@ -2518,7 +2529,7 @@ void SnowShotApiClient::setTextTranslationConfigurations(
         const auto* current = textTranslation(old.selectionId());
         if (current != nullptr && current->endpoint == old.endpoint &&
             current->provider == old.provider && current->apiKey == old.apiKey &&
-            current->applicationId == old.applicationId)
+            current->applicationId == old.applicationId && current->region == old.region)
             continue;
         const auto tokens = m_requests.keys();
         for (const auto token : tokens) {
@@ -2595,6 +2606,14 @@ void SnowShotApiClient::startTextTranslation(RequestToken token) {
         return;
     }
     const auto config = *configuration;
+    if ((config.provider == u"google-cloud" || config.provider == u"microsoft") &&
+        config.apiKey.isEmpty()) {
+        SnowShotTranslationResult result;
+        result.httpStatus = 401;
+        result.error = tr("Translation service requires an API key");
+        finishTranslation(token, result);
+        return;
+    }
     const QByteArray body = snow_shot::text_translation::body(
         config, state->translationInput, QUuid::createUuid().toString(QUuid::WithoutBraces),
         QString::number(QDateTime::currentSecsSinceEpoch()));
@@ -2621,6 +2640,17 @@ void SnowShotApiClient::startTextTranslation(RequestToken token) {
         }
         endpoint.setQuery(QString::fromLatin1(body), QUrl::StrictMode);
     }
+    if (config.provider == u"microsoft") {
+        QUrlQuery query(endpoint);
+        query.removeAllQueryItems(QStringLiteral("api-version"));
+        query.removeAllQueryItems(QStringLiteral("from"));
+        query.removeAllQueryItems(QStringLiteral("to"));
+        query.addQueryItem(QStringLiteral("api-version"), QStringLiteral("3.0"));
+        if (state->translationInput.sourceLanguage != u"auto")
+            query.addQueryItem(QStringLiteral("from"), state->translationInput.sourceLanguage);
+        query.addQueryItem(QStringLiteral("to"), state->translationInput.targetLanguage);
+        endpoint.setQuery(query);
+    }
     QNetworkRequest request(endpoint);
     QHttp1Configuration http1;
     http1.setNumberOfConnectionsPerHost(16);
@@ -2629,7 +2659,8 @@ void SnowShotApiClient::startTextTranslation(RequestToken token) {
                          QNetworkRequest::SameOriginRedirectPolicy);
     request.setHeader(
         QNetworkRequest::ContentTypeHeader,
-        (config.provider == QStringLiteral("deepl") || config.provider == QStringLiteral("deeplx"))
+        (config.provider == u"deepl" || config.provider == u"deeplx" ||
+         config.provider == u"google-cloud" || config.provider == u"microsoft")
             ? QStringLiteral("application/json")
             : QStringLiteral("application/x-www-form-urlencoded"));
     request.setRawHeader("Accept", "application/json");
@@ -2637,6 +2668,13 @@ void SnowShotApiClient::startTextTranslation(RequestToken token) {
         request.setRawHeader("Authorization", "DeepL-Auth-Key " + config.apiKey.toUtf8());
     if (config.provider == QStringLiteral("deeplx") && !config.apiKey.isEmpty())
         request.setRawHeader("Authorization", "Bearer " + config.apiKey.toUtf8());
+    if (config.provider == u"google-cloud" && !config.apiKey.isEmpty())
+        request.setRawHeader("x-goog-api-key", config.apiKey.toUtf8());
+    if (config.provider == u"microsoft" && !config.apiKey.isEmpty()) {
+        request.setRawHeader("Ocp-Apim-Subscription-Key", config.apiKey.toUtf8());
+        if (!config.region.isEmpty())
+            request.setRawHeader("Ocp-Apim-Subscription-Region", config.region.toUtf8());
+    }
     state->transport.start();
     auto* reply = googleWeb ? networkAccessManager()->get(request)
                             : networkAccessManager()->post(request, body);

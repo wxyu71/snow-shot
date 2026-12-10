@@ -234,6 +234,7 @@ class SnowShotApiClient final : public QObject {
     [[nodiscard]] bool isQueued(RequestToken token) const;
     void setTextTranslationConfigurations(const snow_shot::TextTranslationConfigurations& values);
     [[nodiscard]] bool isTextTranslation(const QString& id) const;
+    [[nodiscard]] bool textTranslationAvailableForAutomatic(const QString& id) const;
     [[nodiscard]] int translationConcurrency(const QString& id) const;
     void setCustomModels(const snow_shot::CustomAiModels& models);
     [[nodiscard]] bool isCustomModel(const QString& id) const;
