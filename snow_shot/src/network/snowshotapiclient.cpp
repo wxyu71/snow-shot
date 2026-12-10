@@ -1130,7 +1130,10 @@ void SnowShotApiClient::rebuildAvailableModels() {
 void SnowShotApiClient::appendLocalModels(QVector<SnowShotChatModel>& models) const {
     for (const auto& config : m_textTranslations)
         models.push_back(
-            {config.selectionId(), config.name, false, QStringLiteral("text-translation"), false});
+            {config.selectionId(), config.name, false,
+             config.provider == u"deeplx" && config.apiKey.isEmpty()
+                 ? QStringLiteral("text-translation-no-key")
+                 : QStringLiteral("text-translation"), false});
     for (const auto& model : m_customModels) {
         models.push_back({model.selectionId(), model.name, model.supportsReasoning,
                           QStringLiteral("default"), model.supportsVision});
@@ -2483,11 +2486,8 @@ void SnowShotApiClient::finishTranslation(RequestToken token, SnowShotTranslatio
 const snow_shot::TextTranslationConfiguration*
 SnowShotApiClient::textTranslation(const QString& id) const {
     // Built-in public service is not a persisted user credential profile.
-    static const snow_shot::TextTranslationConfiguration google{
-        QStringLiteral("google-web"), QStringLiteral("Google"), QStringLiteral("google-web"),
-        QStringLiteral("https://translate.googleapis.com/translate_a/single"), {}, {}, 2};
     if (id == snow_shot::translation::googleTranslationId)
-        return &google;
+        return &m_googleTranslation;
     for (const auto& config : m_textTranslations)
         if (config.selectionId() == id)
             return &config;
@@ -2603,6 +2603,8 @@ void SnowShotApiClient::startTextTranslation(RequestToken token) {
         result.error = body.isEmpty()
                            ? tr("This service does not support the selected language combination")
                            : tr("The text is too large to translate");
+        result.code = body.isEmpty() ? QStringLiteral("unsupported_language")
+                                     : QStringLiteral("text_too_large");
         finishTranslation(token, result);
         return;
     }
@@ -2613,6 +2615,7 @@ void SnowShotApiClient::startTextTranslation(RequestToken token) {
         if (body.size() > 7000) {
             SnowShotTranslationResult result;
             result.error = tr("The text is too large to translate");
+            result.code = QStringLiteral("provider_text_too_large");
             finishTranslation(token, result);
             return;
         }

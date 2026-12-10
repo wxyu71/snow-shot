@@ -1,6 +1,7 @@
 #include "snow_shot/translation/translationservice.h"
 #include "snow_shot/translation/fasttranslation.h"
 #include "snow_shot/translation/freetranslation.h"
+#include "snow_shot/translation/translationproviderpriority.h"
 
 #include "snow_shot/translation/translationlanguages.h"
 #include "snow_shot/storage/configurationstore.h"
@@ -98,6 +99,8 @@ TranslationService::TranslationService(SnowShotApiClient& client,
                 } else if (key == textKey) {
                     m_client->setTextTranslationConfigurations(
                         textTranslationConfigurationsFromJson(m_settings->value(textKey)));
+                } else if (key == translationPriorityKey) {
+                    publishModels(false);
                 } else if (key == proxyKey || key == httpProxyKey) {
                     m_client->setProxyConfiguration(m_settings->value(proxyKey).toString(),
                                                     m_settings->value(httpProxyKey).toString());
@@ -216,10 +219,17 @@ void TranslationService::publishModels(bool resolveSelection) {
     if (m_fastAvailable)
         m_models.insert(
             1, {fastTranslationId, tr("Fast Translation"), false, fastTranslationId, false});
-    // Select renders a header for each contiguous group. Keep custom and server general
-    // models together while preserving their order within each translation category.
-    std::stable_partition(m_models.begin(), m_models.end(), [](const auto& model) {
-        return model.translationMode == QStringLiteral("default");
+    m_models.prepend({automaticTranslationId, tr("Automatic selection"), false,
+                      automaticTranslationId, false});
+    const auto priority = translationPriorityFromJson(m_settings->value(translationPriorityKey));
+    const auto rank = [&priority](const QString& id) {
+        const auto index = priority.order.indexOf(id);
+        return index < 0 ? priority.order.size() : index;
+    };
+    std::stable_sort(m_models.begin(), m_models.end(), [&rank](const auto& first, const auto& second) {
+        const int a = translationModelGroupRank(first);
+        const int b = translationModelGroupRank(second);
+        return a != b ? a < b : rank(first.id) < rank(second.id);
     });
     const auto reason =
         m_modelInvalidationPending ? ChangeReason::ModelInvalidated : ChangeReason::Catalog;
@@ -435,6 +445,25 @@ void TranslationJob::retry() {
         m_detectedLanguage = m_service->m_languageDetector(sources.join(u'\n'));
     }
     m_effectiveTargetLanguage = resolveTranslationTarget(m_preferences, m_detectedLanguage);
+    m_autoCandidates.clear();
+    m_autoIndex = 0;
+    m_activeModelId.clear();
+    if (m_preferences.modelId == automaticTranslationId) {
+        const auto priority = translationPriorityFromJson(
+            m_service->m_settings->value(translationPriorityKey));
+        for (const auto& model : m_service->models()) {
+            if (validTranslationProviderId(model.id) && priority.enabled.contains(model.id) &&
+                (model.id == freeTranslationId || m_client->isTextTranslation(model.id)))
+                m_autoCandidates.append(model.id);
+        }
+        if (!m_autoCandidates.isEmpty())
+            m_activeModelId = m_autoCandidates.first();
+        const auto generation = m_generation;
+        QTimer::singleShot(90000, this, [this, generation] {
+            if (generation == m_generation && busy())
+                fail(tr("Translation request timed out"));
+        });
+    }
     m_state = State::WaitingForModels;
     const auto generation = m_generation;
     const QPointer<TranslationJob> guard(this);
@@ -457,6 +486,16 @@ void TranslationJob::prepare() {
                     [](const auto& unit) { return unit.state == State::Completed; })) {
         m_state = State::Completed;
         publishState();
+        return;
+    }
+    if (m_preferences.modelId == automaticTranslationId) {
+        if (m_activeModelId.isEmpty()) {
+            fail(tr("No translation services are available"));
+            return;
+        }
+        m_translationMode = m_activeModelId;
+        m_state = State::Streaming;
+        pump();
         return;
     }
     if (m_preferences.modelId == fastTranslationId) {
@@ -510,9 +549,11 @@ void TranslationJob::pump() {
     if (m_state != State::Streaming || m_client == nullptr)
         return;
     const auto generation = m_generation;
+    const bool automatic = m_preferences.modelId == automaticTranslationId;
+    const QString model = automatic ? m_activeModelId : m_preferences.modelId;
     for (int group = 0;
          group < m_unitGroups.size() &&
-         m_requests.size() < (m_client->isTextTranslation(m_preferences.modelId) ? 16 : 8) &&
+         m_requests.size() < (automatic ? 1 : m_client->isTextTranslation(model) ? 16 : 8) &&
          !m_dispatchBlocked;
          ++group) {
         const auto indices = m_unitGroups[group];
@@ -524,7 +565,7 @@ void TranslationJob::pump() {
             m_units[index].text.clear();
         }
         const SnowShotTranslationRequest request{
-            m_preferences.modelId, m_preferences.sourceLanguage, m_effectiveTargetLanguage,
+            model, m_preferences.sourceLanguage, m_effectiveTargetLanguage,
             unit.sourceText, m_translationMode};
         const auto token = m_client->streamTranslation(
             request, this,
@@ -543,13 +584,24 @@ void TranslationJob::pump() {
                         return;
                 }
             },
-            [this, generation, group, indices](SnowShotTranslationResult result) {
+            [this, generation, group, indices, automatic](SnowShotTranslationResult result) {
                 if (generation != m_generation || !m_requests.remove(group))
                     return;
                 if (result.succeeded() && m_units[indices.first()].text.trimmed().isEmpty())
                     result.error = tr("The model returned no content");
                 for (const int index : indices)
                     m_units[index].state = result.succeeded() ? State::Completed : State::Failed;
+                if (automatic && !result.succeeded()) {
+                    const int status = result.httpStatus;
+                    if (!result.cancelled && result.code != u"text_too_large" &&
+                        (status == 0 || status == 401 || status == 402 || status == 403 ||
+                         status == 408 || status == 429 || status >= 500)) {
+                        advanceAutomaticProvider(result);
+                    } else {
+                        fail(result.error);
+                    }
+                    return;
+                }
                 const bool terminalServiceRejection =
                     result.httpStatus == 401 || result.httpStatus == 402;
                 if (!result.succeeded() && !m_dispatchBlocked)
@@ -576,12 +628,28 @@ void TranslationJob::pump() {
                 }
                 pump();
             });
-        if (token != 0)
+        if (token != 0) {
             m_requests.insert(group, token);
-        else {
+            if (automatic) {
+                QTimer::singleShot(15000, this, [this, generation, group, token] {
+                    if (generation != m_generation || m_state != State::Streaming ||
+                        m_requests.value(group) != token || !m_client)
+                        return;
+                    m_requests.remove(group);
+                    m_client->cancel(token);
+                    SnowShotTranslationResult result;
+                    result.error = tr("Translation request timed out");
+                    advanceAutomaticProvider(result);
+                });
+            }
+        } else {
             for (const int index : indices)
                 m_units[index].state = State::Failed;
             m_result.error = tr("Translation request could not be prepared");
+            if (automatic) {
+                advanceAutomaticProvider(m_result);
+                return;
+            }
         }
     }
     if (m_requests.isEmpty()) {
@@ -592,6 +660,37 @@ void TranslationJob::pump() {
     }
     if (generation == m_generation)
         publishState();
+}
+
+void TranslationJob::advanceAutomaticProvider(const SnowShotTranslationResult& result) {
+    m_result = result;
+    if (++m_autoIndex >= m_autoCandidates.size()) {
+        fail(tr("No translation services are available"));
+        return;
+    }
+    m_activeModelId = m_autoCandidates.at(m_autoIndex);
+    m_translationMode = m_activeModelId;
+    m_result = {};
+    const auto generation = m_generation;
+    const QPointer<TranslationJob> guard(this);
+    QVector<int> changed;
+    for (int i = 0; i < m_units.size(); ++i) {
+        if (m_units[i].state != State::Completed) {
+            if (!m_units[i].text.isEmpty())
+                changed.append(i);
+            m_units[i].text.clear();
+            m_units[i].state = State::Idle;
+        }
+    }
+    for (int index : changed) {
+        emit unitChanged(index);
+        if (!guard || generation != m_generation || m_state != State::Streaming)
+            return;
+    }
+    QTimer::singleShot(0, this, [this, generation] {
+        if (generation == m_generation && m_state == State::Streaming)
+            pump();
+    });
 }
 
 void TranslationJob::prepareFastChunks() {
@@ -715,7 +814,7 @@ void TranslationJob::fail(const QString& error) {
 }
 
 void TranslationJob::invalidateModel(const QString& id) {
-    if (m_preferences.modelId != id)
+    if (m_preferences.modelId != id && m_activeModelId != id)
         return;
     cancel();
     for (auto& unit : m_units) {

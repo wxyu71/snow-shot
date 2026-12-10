@@ -304,6 +304,9 @@ class SnowShotApiClient final : public QObject {
     void pumpTextTranslations();
     void startTextTranslation(RequestToken token);
     snow_shot::TextTranslationConfigurations m_textTranslations;
+    snow_shot::TextTranslationConfiguration m_googleTranslation{
+        QStringLiteral("google-web"), QStringLiteral("Google"), QStringLiteral("google-web"),
+        QStringLiteral("https://translate.googleapis.com/translate_a/single"), {}, {}, 2};
     QList<RequestToken> m_translationQueue;
     QList<RequestToken> m_customChatQueue;
     QList<RequestToken> m_builtinChatQueue;
