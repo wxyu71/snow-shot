@@ -2757,18 +2757,18 @@ SettingsResetResult BuiltInSettingsBackend::resetSectionWithResults(SettingsSect
         }
         return resetValues(defaults);
     }
-    case SettingsSectionReset::ScreenshotOutput:
-    case SettingsSectionReset::Translation:
-    case SettingsSectionReset::Tray:
-    case SettingsSectionReset::ScreenRecordingInteraction:
-    case SettingsSectionReset::ScreenRecordingOutput:
-    case SettingsSectionReset::Server:
     case SettingsSectionReset::TextTranslationConfigurations: {
         auto defaults = sectionDefaults(reset);
         if (storage::ConfigurationSchema::contains(QStringLiteral("screenshot_translation/provider_priority")))
             defaults.insert(QStringLiteral("screenshot_translation/provider_priority"), QJsonObject{});
         return storage::ApplicationStorage::instance().configuration().setValues(defaults);
     }
+    case SettingsSectionReset::ScreenshotOutput:
+    case SettingsSectionReset::Translation:
+    case SettingsSectionReset::Tray:
+    case SettingsSectionReset::ScreenRecordingInteraction:
+    case SettingsSectionReset::ScreenRecordingOutput:
+    case SettingsSectionReset::Server:
     case SettingsSectionReset::CustomAiModels:
     case SettingsSectionReset::ExtendedTranslation:
     case SettingsSectionReset::ScreenshotCaptureBehavior:

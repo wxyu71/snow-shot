@@ -31,6 +31,7 @@
 #include <QTimer>
 #include <QVBoxLayout>
 #include <algorithm>
+#include <utility>
 
 using namespace adqt::widgets;
 using namespace snow_shot;
@@ -234,8 +235,10 @@ void TextTranslationSettingsWidget::rebuild(bool force) {
         const auto& model = *entry.config;
         auto* tag = new AdTag(model.provider == QStringLiteral("deepl")    ? tr("DeepL")
                               : model.provider == QStringLiteral("deeplx") ? tr("DeepLX")
-                              : model.provider == QStringLiteral("baidu")  ? tr("Baidu")
-                                                                           : tr("Youdao"),
+                              : model.provider == u"baidu" ? tr("Baidu")
+                              : model.provider == u"google-cloud" ? tr("Google Cloud")
+                              : model.provider == u"microsoft" ? tr("Microsoft Translator")
+                                                              : tr("Youdao"),
                               row);
         layout->addWidget(tag);
         layout->addStretch(1);
@@ -509,7 +512,8 @@ void TextTranslationSettingsWidget::openEditor(const QString& id) {
             });
     const QStringList names{QStringLiteral("modelName"), QStringLiteral("apiUrl"),
                             QStringLiteral("apiKey"), QStringLiteral("applicationId")};
-    const QStringList values{value.name, value.endpoint, value.apiKey, value.applicationId};
+    const QStringList values{value.name, value.endpoint, value.apiKey,
+                             value.provider == u"microsoft" ? value.region : value.applicationId};
     for (size_t i = 0; i < m_inputs.size(); ++i) {
         fields::Options options;
         options.parent = form;
@@ -553,7 +557,18 @@ void TextTranslationSettingsWidget::openEditor(const QString& id) {
     static_cast<QVBoxLayout*>(form->layout())->addLayout(grid);
     translateModal();
     providerField.field->syncValue(value.provider);
-    connect(m_provider, &AdComboBox::currentValueChanged, this, [this]() { translateModal(); });
+    connect(m_provider, &AdComboBox::currentValueChanged, this, [this]() {
+        const auto provider = m_provider->currentValue().toString();
+        m_inputs[2]->clear();
+        m_inputs[3]->clear();
+        if (provider == u"google-cloud")
+            m_inputs[1]->setText(QStringLiteral("https://translation.googleapis.com/language/translate/v2"));
+        else if (provider == u"microsoft")
+            m_inputs[1]->setText(QStringLiteral("https://api.cognitive.microsofttranslator.com/translate"));
+        else
+            m_inputs[1]->clear();
+        translateModal();
+    });
     layout->addWidget(form);
     m_modalError = new AdAlert(body);
     m_modalError->setSeverity(AdAlert::Severity::Error);
@@ -597,6 +612,11 @@ void TextTranslationSettingsWidget::submitEditor(bool saveChanges) {
                                        m_inputs[2]->text().trimmed(),
                                        m_inputs[3]->text().trimmed(),
                                        static_cast<int>(m_concurrency->value())};
+    if (value.provider == u"microsoft") {
+        value.region = std::exchange(value.applicationId, QString());
+    } else if (value.provider == u"google-cloud") {
+        value.applicationId.clear();
+    }
     auto models = m_session.textTranslationConfigurations();
     std::array<QString, 4> errors;
     if (value.name.isEmpty()) {
@@ -669,13 +689,16 @@ void TextTranslationSettingsWidget::translateModal() {
         const QString provider = m_provider->currentValue().toString();
         const bool deepL = provider.isEmpty() || provider == QStringLiteral("deepl");
         const bool deepLX = provider == QStringLiteral("deeplx");
+        const bool googleCloud = provider == u"google-cloud";
+        const bool microsoft = provider == u"microsoft";
         const char* labels[] = {
             QT_TRANSLATE_NOOP("TextTranslationSettingsWidget", "Configuration name"),
             QT_TRANSLATE_NOOP("TextTranslationSettingsWidget", "API URL"),
-            (deepL || deepLX)
+            (deepL || deepLX || googleCloud || microsoft)
                 ? QT_TRANSLATE_NOOP("TextTranslationSettingsWidget", "API key")
                 : QT_TRANSLATE_NOOP("TextTranslationSettingsWidget", "Application secret"),
-            QT_TRANSLATE_NOOP("TextTranslationSettingsWidget", "Application ID"),
+            microsoft ? QT_TRANSLATE_NOOP("TextTranslationSettingsWidget", "Azure region")
+                      : QT_TRANSLATE_NOOP("TextTranslationSettingsWidget", "Application ID"),
             QT_TRANSLATE_NOOP("TextTranslationSettingsWidget", "Service format"),
             QT_TRANSLATE_NOOP("TextTranslationSettingsWidget", "Concurrency")};
         const char* descriptions[] = {
@@ -698,12 +721,14 @@ void TextTranslationSettingsWidget::translateModal() {
             metadata.description = {"TextTranslationSettingsWidget", descriptions[i]};
             m_formFields[i]->setMetadata(metadata);
         }
-        m_formFields[3]->setFieldVisible(!deepL && !deepLX);
+        m_formFields[3]->setFieldVisible(!deepL && !deepLX && !googleCloud);
         const QSignalBlocker blocker(m_provider);
         QVector<AdComboBox::Option> options;
         const QStringList ids{QStringLiteral("deepl"), QStringLiteral("deeplx"),
-                              QStringLiteral("baidu"), QStringLiteral("youdao")};
-        const QStringList names{tr("DeepL"), tr("DeepLX"), tr("Baidu"), tr("Youdao")};
+                              QStringLiteral("baidu"), QStringLiteral("youdao"),
+                              QStringLiteral("google-cloud"), QStringLiteral("microsoft")};
+        const QStringList names{tr("DeepL"), tr("DeepLX"), tr("Baidu"), tr("Youdao"),
+                                tr("Google Cloud"), tr("Microsoft Translator")};
         for (int i = 0; i < ids.size(); ++i) {
             AdComboBox::Option option;
             option.value = ids[i];
