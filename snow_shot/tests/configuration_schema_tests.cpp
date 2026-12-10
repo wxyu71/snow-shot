@@ -127,7 +127,7 @@ QJsonObject communityToolbarBaseline(QJsonObject entry) {
 }
 #endif
 
-void publicMetadataMatchesOriginal(const QJsonArray& actual) {
+void publicMetadataMatchesOriginal(const QJsonArray& allActual) {
     require(ConfigurationSchema::defaultValue(QStringLiteral("screenshot_ui/selection_grid_guide_line_color")) ==
                 QStringLiteral("#4096FF00"),
             "selection grid guide retains the upstream RGBA default");
@@ -158,6 +158,23 @@ void publicMetadataMatchesOriginal(const QJsonArray& actual) {
                 (snow_shot::app::edition::isMini ? QStringLiteral("mini") : QStringLiteral("full")),
             "the reference must match the linked storage edition");
     const auto expected = fixture.value(QStringLiteral("entries")).toArray();
+    // Validate the one additive Community translation preference separately.
+    QJsonArray actual;
+    int priorityEntries = 0;
+    for (const auto& value : allActual) {
+        const auto entry = value.toObject();
+        if (entry.value(QStringLiteral("key")) == u"screenshot_translation/provider_priority") {
+            ++priorityEntries;
+            require(entry.value(QStringLiteral("defaultValue")) == QJsonObject{} &&
+                        entry.value(QStringLiteral("valueKind")) == u"Structured" &&
+                        entry.value(QStringLiteral("allowedStringValues")).toArray().isEmpty(),
+                    "translation priority is an additive structured preference");
+            continue;
+        }
+        actual.append(value);
+    }
+    require(priorityEntries == (snow_shot::app::edition::isMini ? 0 : 1),
+            "only the Full edition adds the translation priority preference");
     // Both frozen Windows fixtures already contain the annotation cycle shortcut.
     // Validate its runtime contract independently and compare every baseline row.
     const QString communityKey =
@@ -236,7 +253,7 @@ void publicMetadataMatchesOriginal(const QJsonArray& actual) {
 #else
     // The frozen field-by-field references are native Windows Full/Mini runs.
     // Other hosts still exercise the common contracts and native defaults below.
-    require(actual.size() == ConfigurationSchema::entries().size(),
+    require(allActual.size() == ConfigurationSchema::entries().size(),
             "every native entry must expose complete metadata");
 #endif
 }

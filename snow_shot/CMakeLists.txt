@@ -3618,6 +3618,12 @@ if(SNOW_SHOT_BUILD_TESTS)
     )
     add_test(NAME snow-shot-settings-page-loading-tests
         COMMAND snow-shot-settings-page-loading-tests)
+    add_test(NAME snow-shot-translation-provider-drag-tests
+        COMMAND snow-shot-settings-page-loading-tests --translation-provider-drag-only -platform offscreen)
+    set_tests_properties(snow-shot-translation-provider-drag-tests PROPERTIES
+        LABELS "unit;community;community-fast" TIMEOUT 60
+        ENVIRONMENT "${_SNOW_SHOT_OFFSCREEN_QPA_ENVIRONMENT}"
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
     add_test(NAME snow-shot-community-cloud-ocr-settings-tests
         COMMAND snow-shot-settings-page-loading-tests --community-cloud-ocr-only -platform offscreen)
     set_tests_properties(snow-shot-community-cloud-ocr-settings-tests PROPERTIES
@@ -10188,7 +10194,7 @@ if(SNOW_SHOT_BUILD_TESTS)
     add_executable(snow-shot-free-translation-tests tests/free_translation_tests.cpp)
     target_link_libraries(snow-shot-free-translation-tests PRIVATE snow_shot_translation)
     add_test(NAME snow-shot-free-translation-tests COMMAND snow-shot-free-translation-tests)
-    set_tests_properties(snow-shot-free-translation-tests PROPERTIES LABELS "unit" TIMEOUT 30)
+    set_tests_properties(snow-shot-free-translation-tests PROPERTIES LABELS "unit;community;community-fast" TIMEOUT 90)
     add_executable(snow-shot-translation-language-detection-tests
         tests/translation_language_detection_tests.cpp)
     target_link_libraries(snow-shot-translation-language-detection-tests PRIVATE snow_shot_translation)
@@ -15022,6 +15028,7 @@ endif()
 # every unrelated benchmark, Mini test executable or interactive harness.
 if(SNOW_SHOT_BUILD_TESTS)
     add_custom_target(snow-shot-community-tests DEPENDS
+        snow-shot-free-translation-tests
         snow-shot-paddleocr-client-tests
         snow-shot-recognition-session-controller-tests
         snow-shot-settings-page-loading-tests

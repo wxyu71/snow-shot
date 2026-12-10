@@ -29,10 +29,10 @@ inline void flushEvents() {
     QCoreApplication::processEvents(QEventLoop::AllEvents);
 }
 
-inline void waitUntil(const std::function<bool()>& condition, const char* message) {
+inline void waitUntil(const std::function<bool()>& condition, const char* message, int timeoutMs = 5000) {
     QElapsedTimer timer;
     timer.start();
-    while (!condition() && timer.elapsed() < 5000) {
+    while (!condition() && timer.elapsed() < timeoutMs) {
         flushEvents();
         QThread::msleep(1);
     }
@@ -46,6 +46,19 @@ class Server final : public QObject {
         QJsonObject body;
         QByteArray headers;
     };
+    struct TextRequest {
+        QPointer<QTcpSocket> socket;
+        QByteArray body;
+        QByteArray headers;
+    };
+    QVector<TextRequest> textRequests;
+    void finishText(int index, const QByteArray& body, const QByteArray& status = "200 OK") {
+        const auto socket = textRequests.at(index).socket;
+        require(socket != nullptr, "text request remains connected");
+        socket->write("HTTP/1.1 " + status + "\r\nContent-Type: application/json\r\nContent-Length: " +
+                      QByteArray::number(body.size()) + "\r\nConnection: close\r\n\r\n" + body);
+        socket->disconnectFromHost();
+    }
     Server() {
         require(m_server.listen(QHostAddress::LocalHost), "listen on local translation test port");
         connect(&m_server, &QTcpServer::newConnection, this, [this]() {
@@ -209,6 +222,10 @@ class Server final : public QObject {
         } else if (bytes.startsWith("POST /api/v2/translation/translate ")) {
             fastRequests.append(
                 {socket, QJsonDocument::fromJson(bytes.mid(end + 4)).object(), bytes.left(end)});
+        } else if (bytes.startsWith("GET /translate_a/single?") ||
+                   bytes.startsWith("POST /language/translate/v2 ") ||
+                   bytes.startsWith("POST /translate?")) {
+            textRequests.append({socket, bytes.mid(end + 4, length), bytes.left(end)});
         } else {
             require(
                 bytes.startsWith(QByteArrayLiteral("POST ") + streamPath + QByteArrayLiteral(" ")),
