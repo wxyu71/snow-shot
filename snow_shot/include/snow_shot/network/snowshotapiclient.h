@@ -241,6 +241,7 @@ class SnowShotApiClient final : public QObject {
     [[nodiscard]] QString builtInVisionModel() const;
     [[nodiscard]] bool hasBuiltInModels(const QString& locale) const;
     [[nodiscard]] QString modelFingerprint(const QString& id) const;
+    [[nodiscard]] QString freeTranslationBaseUrl() const { return m_freeTranslationBaseUrl; }
 
   signals:
     void proxyConfigurationChanged();

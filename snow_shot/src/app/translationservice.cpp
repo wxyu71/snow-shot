@@ -203,9 +203,16 @@ void TranslationService::publishModels(bool resolveSelection) {
         return;
     m_models = m_client->cachedChatModels();
     m_models.removeIf([](const auto& model) {
-        return model.id == freeTranslationId || model.id == fastTranslationId;
+        return model.id == freeTranslationId || model.id == fastTranslationId ||
+               model.id == googleTranslationId || model.id == automaticTranslationId;
     });
-    m_models.prepend({freeTranslationId, tr("Free translation"), false, freeTranslationId, false});
+    m_models.prepend({googleTranslationId, tr("Google translation"), false,
+                      googleTranslationId, false});
+    const bool bilibili = m_client->freeTranslationBaseUrl() ==
+                          QStringLiteral("https://index-translate.bilibili.com/v1");
+    m_models.prepend({freeTranslationId, bilibili ? tr("Bilibili translation")
+                                                : tr("Free translation"),
+                      false, freeTranslationId, false});
     if (m_fastAvailable)
         m_models.insert(
             1, {fastTranslationId, tr("Fast Translation"), false, fastTranslationId, false});
