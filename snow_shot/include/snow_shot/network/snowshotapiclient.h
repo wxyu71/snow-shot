@@ -123,6 +123,7 @@ struct SnowShotTranslationResult {
     QString code;
     int httpStatus = 0;
     bool cancelled = false;
+    qint64 retryAfterMs = 0;
 
     [[nodiscard]] bool succeeded() const {
         return error.isEmpty() && !cancelled;

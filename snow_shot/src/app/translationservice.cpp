@@ -81,6 +81,7 @@ TranslationService::TranslationService(SnowShotApiClient& client,
       m_languageDetector(languageDetector
                              ? std::move(languageDetector)
                              : TranslationLanguageDetector(detectTranslationLanguage)) {
+    m_autoClock.start();
     client.setCustomModels(customAiModelsFromJson(settings.value(customKey)));
     client.setTextTranslationConfigurations(
         textTranslationConfigurationsFromJson(settings.value(textKey)));
@@ -453,6 +454,7 @@ void TranslationJob::retry() {
             m_service->m_settings->value(translationPriorityKey));
         for (const auto& model : m_service->models()) {
             if (validTranslationProviderId(model.id) && priority.enabled.contains(model.id) &&
+                m_service->m_autoCooldown.value(model.id) <= m_service->m_autoClock.elapsed() &&
                 (model.id == freeTranslationId || m_client->textTranslationAvailableForAutomatic(model.id)))
                 m_autoCandidates.append(model.id);
         }
@@ -665,7 +667,20 @@ void TranslationJob::pump() {
 
 void TranslationJob::advanceAutomaticProvider(const SnowShotTranslationResult& result) {
     m_result = result;
-    if (++m_autoIndex >= m_autoCandidates.size()) {
+    if (!m_service) {
+        fail(tr("No translation services are available"));
+        return;
+    }
+    const qint64 now = m_service->m_autoClock.elapsed();
+    if (result.httpStatus == 429) {
+        auto& until = m_service->m_autoCooldown[m_activeModelId];
+        until = std::max(until, now + std::max<qint64>(60000, result.retryAfterMs));
+    }
+    do {
+        ++m_autoIndex;
+    } while (m_autoIndex < m_autoCandidates.size() &&
+             m_service->m_autoCooldown.value(m_autoCandidates.at(m_autoIndex)) > now);
+    if (m_autoIndex >= m_autoCandidates.size()) {
         fail(tr("No translation services are available"));
         return;
     }
@@ -815,7 +830,8 @@ void TranslationJob::fail(const QString& error) {
 }
 
 void TranslationJob::invalidateModel(const QString& id) {
-    if (m_preferences.modelId != id && m_activeModelId != id)
+    if (m_preferences.modelId != id && m_activeModelId != id &&
+        !(busy() && m_preferences.modelId == automaticTranslationId && m_autoCandidates.contains(id)))
         return;
     cancel();
     for (auto& unit : m_units) {

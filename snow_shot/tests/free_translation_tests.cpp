@@ -420,7 +420,7 @@ void orderedAutomaticFallback(const QString& directory) {
     preferences.modelId = automaticTranslationId;
     preferences.sourceLanguage = QStringLiteral("en");
     preferences.targetLanguage = QStringLiteral("zh-Hant");
-    preferences.secondaryTargetLanguage = {};
+    preferences.secondaryTargetLanguage.clear();
     require(service.savePreferences(preferences), "select automatic mode");
     QObject owner;
     auto* job = service.createJob({QStringLiteral("first"), QStringLiteral("a+b & c")}, &owner);

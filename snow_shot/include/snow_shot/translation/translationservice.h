@@ -7,6 +7,7 @@
 #include "snow_shot/network/snowshotapiclient.h"
 #include "snow_shot/translation/translationlanguagedetector.h"
 
+#include <QElapsedTimer>
 #include <QLocale>
 #include <QJsonValue>
 #include <QMap>
@@ -82,6 +83,8 @@ class TranslationService final : public QObject {
     QPointer<SnowShotApiClient> m_client;
     QPointer<storage::ConfigurationStore> m_settings;
     QLocale m_locale;
+    QElapsedTimer m_autoClock;
+    QHash<QString, qint64> m_autoCooldown;
     QString m_defaultTarget;
     QVector<SnowShotChatModel> m_models;
     TranslationPreferences m_preferences;

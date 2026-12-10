@@ -2452,6 +2452,16 @@ void SnowShotApiClient::finishTranslation(RequestToken token, SnowShotTranslatio
         result.error = tr("Image recognition timed out. Try a smaller area");
         result.code = QStringLiteral("recognition_timeout");
     }
+    if (result.httpStatus == 429 && request->reply) {
+        const auto header = request->reply->rawHeader("Retry-After").trimmed();
+        bool valid = false;
+        const qint64 seconds = header.toLongLong(&valid);
+        constexpr qint64 maxDelay = 365LL * 24 * 60 * 60 * 1000;
+        if (valid && seconds >= 0)
+            result.retryAfterMs = std::min(seconds, maxDelay / 1000) * 1000;
+        else if (const auto date = QDateTime::fromString(QString::fromLatin1(header), Qt::RFC2822Date); date.isValid())
+            result.retryAfterMs = std::clamp<qint64>(QDateTime::currentDateTimeUtc().msecsTo(date), 0, maxDelay);
+    }
     if (request->freeTranslation && !result.cancelled && !result.succeeded())
         result.error = snow_shot::translation::freeTranslationErrorText();
     if (request->expertTableConversation && result.succeeded())
