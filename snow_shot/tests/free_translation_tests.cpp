@@ -212,7 +212,9 @@ void migration(const QString& directory) {
         QString(), QStringLiteral("ai-model"), QStringLiteral("qwen-mt-flash"),
         QStringLiteral("custom:11111111-1111-4111-8111-111111111111"),
         QStringLiteral("translation:22222222-2222-4222-8222-222222222222")};
-    for (int version = 1; version <= 6; ++version) {
+    const int currentVersion = ConfigurationStore::currentSchemaVersion();
+    const int futureVersion = currentVersion + 1;
+    for (int version = 1; version <= futureVersion; ++version) {
         for (const auto& selected : selections) {
             const auto bytes =
                 QJsonDocument(
@@ -234,7 +236,10 @@ void migration(const QString& directory) {
                 require(settings.value(modelKey) == expected,
                         "only older built-in and empty selections are replaced");
                 require(settings.flushNow().success, "flush migration");
-                if (version == 6) {
+                if (version == futureVersion) {
+                    require(!settings.setValue(modelKey, QStringLiteral("chosen-later")) &&
+                                !settings.applySnapshot({{modelKey, QStringLiteral("chosen-later")}}),
+                            "future settings reject writes and imports");
                     QFile file(path);
                     require(file.open(QIODevice::ReadOnly) && file.readAll() == bytes &&
                                 !settings.isWritable(),
@@ -244,7 +249,7 @@ void migration(const QString& directory) {
             ConfigurationStore reloaded(path, true, true, 60000);
             require(reloaded.value(modelKey) == expected && !reloaded.isDirty(),
                     "migration persists and is idempotent");
-            if (version < 6) {
+            if (version <= currentVersion) {
                 require(reloaded.setValue(modelKey, QStringLiteral("chosen-later")) &&
                             reloaded.flushNow().success,
                         "choose another provider after upgrade");
