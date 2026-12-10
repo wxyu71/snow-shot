@@ -123,6 +123,7 @@ struct SnowShotTranslationResult {
     QString code;
     int httpStatus = 0;
     bool cancelled = false;
+    qint64 retryAfterMs = 0;
 
     [[nodiscard]] bool succeeded() const {
         return error.isEmpty() && !cancelled;
@@ -234,6 +235,7 @@ class SnowShotApiClient final : public QObject {
     [[nodiscard]] bool isQueued(RequestToken token) const;
     void setTextTranslationConfigurations(const snow_shot::TextTranslationConfigurations& values);
     [[nodiscard]] bool isTextTranslation(const QString& id) const;
+    [[nodiscard]] bool textTranslationAvailableForAutomatic(const QString& id) const;
     [[nodiscard]] int translationConcurrency(const QString& id) const;
     void setCustomModels(const snow_shot::CustomAiModels& models);
     [[nodiscard]] bool isCustomModel(const QString& id) const;
@@ -241,6 +243,7 @@ class SnowShotApiClient final : public QObject {
     [[nodiscard]] QString builtInVisionModel() const;
     [[nodiscard]] bool hasBuiltInModels(const QString& locale) const;
     [[nodiscard]] QString modelFingerprint(const QString& id) const;
+    [[nodiscard]] QString freeTranslationBaseUrl() const { return m_freeTranslationBaseUrl; }
 
   signals:
     void proxyConfigurationChanged();
@@ -303,6 +306,9 @@ class SnowShotApiClient final : public QObject {
     void pumpTextTranslations();
     void startTextTranslation(RequestToken token);
     snow_shot::TextTranslationConfigurations m_textTranslations;
+    snow_shot::TextTranslationConfiguration m_googleTranslation{
+        QStringLiteral("google-web"), QStringLiteral("Google"), QStringLiteral("google-web"),
+        QStringLiteral("https://translate.googleapis.com/translate_a/single"), {}, {}, 2};
     QList<RequestToken> m_translationQueue;
     QList<RequestToken> m_customChatQueue;
     QList<RequestToken> m_builtinChatQueue;

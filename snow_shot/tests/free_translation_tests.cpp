@@ -4,6 +4,8 @@
 #include "snow_shot/translation/translationlanguages.h"
 #include "snow_shot/translation/translationservice.h"
 #include "../src/network/freetranslationprotocol.h"
+#include "../src/network/texttranslationprotocol.h"
+#include "snow_shot/translation/translationproviderpriority.h"
 
 #include <QFile>
 #include <QTemporaryDir>
@@ -19,6 +21,9 @@ class SnowShotApiClientTestAccess {
   public:
     static void endpoint(SnowShotApiClient& client, const QString& url) {
         client.m_freeTranslationBaseUrl = url;
+    }
+    static void googleEndpoint(SnowShotApiClient& client, const QString& url) {
+        client.m_googleTranslation.endpoint = url;
     }
     static qsizetype requests(const SnowShotApiClient& client) {
         return client.m_requests.size();
@@ -207,7 +212,9 @@ void migration(const QString& directory) {
         QString(), QStringLiteral("ai-model"), QStringLiteral("qwen-mt-flash"),
         QStringLiteral("custom:11111111-1111-4111-8111-111111111111"),
         QStringLiteral("translation:22222222-2222-4222-8222-222222222222")};
-    for (int version = 1; version <= 6; ++version) {
+    const int currentVersion = ConfigurationStore::currentSchemaVersion();
+    const int futureVersion = currentVersion + 1;
+    for (int version = 1; version <= futureVersion; ++version) {
         for (const auto& selected : selections) {
             const auto bytes =
                 QJsonDocument(
@@ -229,7 +236,10 @@ void migration(const QString& directory) {
                 require(settings.value(modelKey) == expected,
                         "only older built-in and empty selections are replaced");
                 require(settings.flushNow().success, "flush migration");
-                if (version == 6) {
+                if (version == futureVersion) {
+                    require(!settings.setValue(modelKey, QStringLiteral("chosen-later")) &&
+                                !settings.applySnapshot({{modelKey, QStringLiteral("chosen-later")}}),
+                            "future settings reject writes and imports");
                     QFile file(path);
                     require(file.open(QIODevice::ReadOnly) && file.readAll() == bytes &&
                                 !settings.isWritable(),
@@ -239,7 +249,7 @@ void migration(const QString& directory) {
             ConfigurationStore reloaded(path, true, true, 60000);
             require(reloaded.value(modelKey) == expected && !reloaded.isDirty(),
                     "migration persists and is idempotent");
-            if (version < 6) {
+            if (version <= currentVersion) {
                 require(reloaded.setValue(modelKey, QStringLiteral("chosen-later")) &&
                             reloaded.flushNow().success,
                         "choose another provider after upgrade");
@@ -284,7 +294,7 @@ void migration(const QString& directory) {
             "import older settings with both user-configured provider types");
         SnowShotApiClient client{QString()};
         auto& service = TranslationService::forClient(client, fresh, QLocale::English);
-        require(service.preferences().modelId == selected && service.models().size() == 3,
+        require(service.preferences().modelId == selected && service.models().size() == 5,
                 "initial catalog publication preserves the selected configured provider");
     }
 }
@@ -356,8 +366,10 @@ void localCatalogAndRetry(const QString& directory) {
     configure(free, client);
     ConfigurationStore settings(directory + QStringLiteral("/catalog.json"), true, true, 60000);
     auto& service = TranslationService::forClient(client, settings, QLocale::English);
-    require(service.models().size() == 1 && service.models().first().id == freeTranslationId &&
-                !service.models().first().supportsVision && client.cachedChatModels().isEmpty(),
+    require(service.models().size() == 3 && service.models().first().id == automaticTranslationId &&
+                service.models().at(1).id == freeTranslationId &&
+                service.models().at(2).id == googleTranslationId &&
+                !service.models().at(1).supportsVision && client.cachedChatModels().isEmpty(),
             "free option is locally available only to translation consumers");
     service.refreshModels();
     QObject owner;
@@ -373,7 +385,7 @@ void localCatalogAndRetry(const QString& directory) {
     Translator translator;
     QCoreApplication::installTranslator(&translator);
     service.setLocale(QLocale::German);
-    require(service.models().first().name == u"Localized free translation" &&
+    require(service.models().at(translationModelIndex(service.models(), freeTranslationId)).name == u"Localized free translation" &&
                 job->errorText() == u"Localized failure",
             "cached label and error retranslate");
     QCoreApplication::removeTranslator(&translator);
@@ -397,9 +409,118 @@ void localCatalogAndRetry(const QString& directory) {
                 service.preferences().modelId == freeTranslationId,
             "missing custom selection falls back to Free Translation");
     const int index = translationModelIndex(service.models(), freeTranslationId);
-    require(index > 0 && service.models()[index - 1].translationMode == u"default" &&
-                service.models()[index].translationMode != u"default",
-            "free option leads the translation group after general models");
+    require(index == 1 && service.models().first().id == automaticTranslationId &&
+                service.models()[index + 1].id == googleTranslationId,
+            "free providers follow automatic mode, before credentialed and general models");
+}
+void orderedAutomaticFallback(const QString& directory) {
+    Server free;
+    Server google;
+    SnowShotApiClient client{QString()};
+    configure(free, client);
+    SnowShotApiClientTestAccess::googleEndpoint(client, google.url() + QStringLiteral("/translate_a/single"));
+    ConfigurationStore settings(directory + QStringLiteral("/priority.json"), true, true, 60000);
+    auto& service = TranslationService::forClient(client, settings, QLocale::English);
+    auto preferences = service.preferences();
+    preferences.modelId = automaticTranslationId;
+    preferences.sourceLanguage = QStringLiteral("en");
+    preferences.targetLanguage = QStringLiteral("zh-Hant");
+    // The persisted secondary language must be valid; matching the primary disables routing.
+    preferences.secondaryTargetLanguage = preferences.targetLanguage;
+    require(service.savePreferences(preferences), "select automatic mode");
+    require(service.preferences().modelId == automaticTranslationId &&
+                service.preferences().secondaryTargetLanguage == preferences.targetLanguage,
+            "automatic mode and single-target routing are persisted");
+    QObject owner;
+    auto* job = service.createJob({QStringLiteral("first"), QStringLiteral("a+b & c")}, &owner);
+    job->start();
+    waitUntil([&] { return free.streams.size() == 1; }, "first provider gets first unit");
+    free.delta(0, QStringLiteral("first result"));
+    free.finish(0);
+    waitUntil([&] { return free.streams.size() == 2; }, "next unit begins on first provider");
+    free.delta(1, QStringLiteral("partial"));
+    free.fail(1);
+    waitUntil([&] { return google.textRequests.size() == 1; }, "next provider receives unfinished unit");
+    require(job->units()[0].text == u"first result" && job->units()[1].text.isEmpty() &&
+                job->activeModelId() == googleTranslationId &&
+                google.textRequests[0].headers.contains("q=a%2Bb%20%26%20c") &&
+                google.textRequests[0].headers.contains("tl=zh-TW") &&
+                !google.textRequests[0].headers.toLower().contains("authorization:"),
+            "completed unit stays intact; fallback query and language are correct; no credentials");
+    google.finishText(0, R"([[["second result","a+b & c",null,null,1]],null,"en"])");
+    waitUntil([&] { return job->state() == TranslationJob::State::Completed; }, "fallback completes");
+    require(job->units()[1].text == u"second result" && job->result().succeeded() &&
+                settings.value(modelKey) == automaticTranslationId &&
+                free.streams.size() == 2 && google.textRequests.size() == 1,
+            "fallback preserves selection and does not resend completed units");
+    auto priority = TranslationProviderPriority{};
+    priority.order = {googleTranslationId, freeTranslationId};
+    require(settings.setValue(translationPriorityKey, translationPriorityToJson(priority)) &&
+                settings.flushNow().success, "persist reversed order");
+    ConfigurationStore reloaded(directory + QStringLiteral("/priority.json"), true, true, 60000);
+    require(translationPriorityFromJson(reloaded.value(translationPriorityKey)) == priority,
+            "priority round trips through existing store");
+    auto* reversed = service.createJob({QStringLiteral("next")}, &owner);
+    reversed->start();
+    waitUntil([&] { return google.textRequests.size() == 2; }, "reversed order applies to next job");
+    reversed->cancel();
+    flushEvents();
+    require(free.streams.size() == 2 && reversed->state() == TranslationJob::State::Cancelled,
+            "cancellation never falls through to next provider");
+    auto* timeout = service.createJob({QStringLiteral("timeout")}, &owner);
+    timeout->start();
+    waitUntil([&] { return google.textRequests.size() == 3; }, "timeout starts on reordered provider");
+    waitUntil([&] { return free.streams.size() == 3; }, "bounded timeout advances to next provider", 22000);
+    free.delta(2, QStringLiteral("recovered"));
+    free.finish(2);
+    waitUntil([&] { return timeout->state() == TranslationJob::State::Completed; }, "timeout fallback completes");
+}
+
+void officialProviderContracts() {
+    Server server;
+    SnowShotApiClient client{QString()};
+    QObject owner;
+    const snow_shot::TextTranslationConfiguration google{
+        QStringLiteral("11111111-1111-4111-8111-111111111111"), QStringLiteral("Google Cloud"),
+        QStringLiteral("google-cloud"), server.url() + QStringLiteral("/language/translate/v2"),
+        QStringLiteral("fixture-google"), {}, 2};
+    const snow_shot::TextTranslationConfiguration microsoft{
+        QStringLiteral("22222222-2222-4222-8222-222222222222"), QStringLiteral("Microsoft"),
+        QStringLiteral("microsoft"), server.url() + QStringLiteral("/translate"),
+        QStringLiteral("fixture-ms"), {}, 2, QStringLiteral("eastasia")};
+    bool valid = false;
+    require(snow_shot::textTranslationConfigurationsFromJson(
+                snow_shot::textTranslationConfigurationsToJson({google, microsoft}), &valid) ==
+                snow_shot::TextTranslationConfigurations{google, microsoft} && valid,
+            "new providers and Azure region round trip");
+    client.setTextTranslationConfigurations({google, microsoft});
+    for (const auto& config : {google, microsoft}) {
+        QString output;
+        int completed = 0;
+        auto input = request();
+        input.model = config.selectionId();
+        require(client.streamTranslation(input, &owner, [&](const QString& delta) { output += delta; },
+            [&](auto result) { require(result.succeeded(), "official provider succeeds"); ++completed; }) != 0,
+            "enqueue official provider");
+        const int index = config.provider == u"google-cloud" ? 0 : 1;
+        waitUntil([&] { return server.textRequests.size() == index + 1; }, "official request received");
+        const auto& wire = server.textRequests.at(index);
+        if (index == 0) {
+            require(wire.headers.toLower().contains("x-goog-api-key: fixture-google") &&
+                        QJsonDocument::fromJson(wire.body).object().value(QStringLiteral("target")) ==
+                            QJsonValue(QStringLiteral("zh-TW")),
+                    "Google Cloud authentication and JSON payload");
+            server.finishText(index, R"({"data":{"translations":[{"translatedText":"ok"}]}})");
+        } else {
+            require(wire.headers.toLower().contains("ocp-apim-subscription-key: fixture-ms") &&
+                        wire.headers.toLower().contains("ocp-apim-subscription-region: eastasia") &&
+                        wire.headers.contains("to=zh-Hant") &&
+                        QJsonDocument::fromJson(wire.body).isArray(), "Microsoft query, region and payload");
+            server.finishText(index, R"([{"translations":[{"text":"ok","to":"zh-Hant"}]}])");
+        }
+        waitUntil([&] { return completed == 1; }, "official provider completes");
+        require(output == u"ok", "official provider response parsed");
+    }
 }
 } // namespace
 
@@ -412,5 +533,7 @@ int main(int argc, char** argv) {
     boundedQueueAndQueuedCancellation();
     migration(directory.path());
     localCatalogAndRetry(directory.path());
+    orderedAutomaticFallback(directory.path());
+    officialProviderContracts();
     return 0;
 }

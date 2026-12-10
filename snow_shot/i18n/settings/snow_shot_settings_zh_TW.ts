@@ -2016,6 +2016,10 @@
             <translation>為截圖、固定到螢幕視窗、全螢幕畫布與螢幕錄製工具列選擇影像。清空路徑可移除此佈景</translation>
         </message>
         <message>
+            <source>Choose and order translation providers</source>
+            <translation>選擇翻譯服務並調整優先順序</translation>
+        </message>
+        <message>
             <source>Choose automatic window or window sub-element selection, or select manually</source>
             <translation>選擇自動選取視窗或視窗子元素，或手動選取</translation>
         </message>
@@ -6101,6 +6105,10 @@ Unavailable: %2</source>
             <translation>API 金鑰</translation>
         </message>
         <message>
+            <source>API key required</source>
+            <translation>需要 API Key</translation>
+        </message>
+        <message>
             <source>Add configuration</source>
             <translation>新增設定</translation>
         </message>
@@ -6113,8 +6121,20 @@ Unavailable: %2</source>
             <translation>應用程式密鑰</translation>
         </message>
         <message>
+            <source>Automatic selection may send text to multiple enabled services. Key-based services may charge fees.</source>
+            <translation>自動選擇可能向多個已啟用服務傳送文字，Key 服務可能收費。</translation>
+        </message>
+        <message>
+            <source>Azure region</source>
+            <translation>Azure 區域</translation>
+        </message>
+        <message>
             <source>Baidu</source>
             <translation>百度</translation>
+        </message>
+        <message>
+            <source>Bilibili translation</source>
+            <translation>Bilibili 翻譯</translation>
         </message>
         <message>
             <source>Cancel</source>
@@ -6153,6 +6173,10 @@ Unavailable: %2</source>
             <translation>刪除設定「%1」？若目前已選用此設定，將改用其他可用服務</translation>
         </message>
         <message>
+            <source>Drag to change priority</source>
+            <translation>拖曳調整優先順序</translation>
+        </message>
+        <message>
             <source>Edit</source>
             <translation>編輯</translation>
         </message>
@@ -6169,8 +6193,28 @@ Unavailable: %2</source>
             <translation>請輸入完整的 HTTP 或 HTTPS 端點，不含嵌入式認證資訊或片段</translation>
         </message>
         <message>
+            <source>Free translation</source>
+            <translation>免費翻譯</translation>
+        </message>
+        <message>
+            <source>Google Cloud</source>
+            <translation>Google Cloud</translation>
+        </message>
+        <message>
+            <source>Google translation</source>
+            <translation>Google 翻譯</translation>
+        </message>
+        <message>
             <source>Maximum simultaneous requests for this configuration across translation jobs (1-16)</source>
             <translation>此設定在所有翻譯工作中的最大同時請求數（1-16）</translation>
+        </message>
+        <message>
+            <source>Microsoft Translator</source>
+            <translation>微軟翻譯</translation>
+        </message>
+        <message>
+            <source>No API key required</source>
+            <translation>無需 API Key</translation>
         </message>
         <message>
             <source>No translation configurations added</source>
@@ -6207,6 +6251,10 @@ Unavailable: %2</source>
         <message>
             <source>Unable to save configurations. Check that configuration storage is writable and try again</source>
             <translation>無法儲存設定。請檢查設定儲存位置是否可寫入，然後再試一次</translation>
+        </message>
+        <message>
+            <source>Use in automatic selection</source>
+            <translation>參與自動切換</translation>
         </message>
         <message>
             <source>Youdao</source>

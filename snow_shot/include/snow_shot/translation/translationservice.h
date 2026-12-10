@@ -7,6 +7,7 @@
 #include "snow_shot/network/snowshotapiclient.h"
 #include "snow_shot/translation/translationlanguagedetector.h"
 
+#include <QElapsedTimer>
 #include <QLocale>
 #include <QJsonValue>
 #include <QMap>
@@ -82,6 +83,8 @@ class TranslationService final : public QObject {
     QPointer<SnowShotApiClient> m_client;
     QPointer<storage::ConfigurationStore> m_settings;
     QLocale m_locale;
+    QElapsedTimer m_autoClock;
+    QHash<QString, qint64> m_autoCooldown;
     QString m_defaultTarget;
     QVector<SnowShotChatModel> m_models;
     TranslationPreferences m_preferences;
@@ -136,6 +139,7 @@ class TranslationJob final : public QObject {
         return m_result;
     }
     QString errorText() const;
+    QString activeModelId() const { return m_activeModelId.isEmpty() ? m_preferences.modelId : m_activeModelId; }
 
   signals:
     void stateChanged();
@@ -148,6 +152,7 @@ class TranslationJob final : public QObject {
     TranslationJob(TranslationService& service, const QStringList& texts, QObject* owner);
     void prepare();
     void pump();
+    void advanceAutomaticProvider(const SnowShotTranslationResult& result);
     void prepareFastChunks();
     void pumpFast();
     void publishState();
@@ -171,6 +176,9 @@ class TranslationJob final : public QObject {
     std::optional<DetectedTranslationLanguage> m_detectedLanguage;
     QString m_effectiveTargetLanguage;
     QString m_translationMode;
+    QStringList m_autoCandidates;
+    qsizetype m_autoIndex = 0;
+    QString m_activeModelId;
     QHash<int, SnowShotApiClient::RequestToken> m_requests;
     SnowShotTranslationResult m_result;
     State m_state = State::Idle;

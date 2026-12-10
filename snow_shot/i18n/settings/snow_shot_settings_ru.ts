@@ -2016,6 +2016,10 @@
             <translation>Выберите изображение для строк панелей скриншота, закреплённых окон, полноэкранного холста и записи экрана. Очистите путь, чтобы убрать это оформление.</translation>
         </message>
         <message>
+            <source>Choose and order translation providers</source>
+            <translation>Выберите службы перевода и задайте их порядок</translation>
+        </message>
+        <message>
             <source>Choose automatic window or window sub-element selection, or select manually</source>
             <translation>Выберите автоматическое выделение окна или его дочерних элементов либо выделяйте область вручную</translation>
         </message>
@@ -6101,6 +6105,10 @@ Unavailable: %2</source>
             <translation>Ключ API</translation>
         </message>
         <message>
+            <source>API key required</source>
+            <translation>Требуется ключ API</translation>
+        </message>
+        <message>
             <source>Add configuration</source>
             <translation>Добавить конфигурацию</translation>
         </message>
@@ -6113,8 +6121,20 @@ Unavailable: %2</source>
             <translation>Секрет приложения</translation>
         </message>
         <message>
+            <source>Automatic selection may send text to multiple enabled services. Key-based services may charge fees.</source>
+            <translation>Автоматический выбор может отправлять текст нескольким включённым службам. Службы с ключом могут взимать плату.</translation>
+        </message>
+        <message>
+            <source>Azure region</source>
+            <translation>Регион Azure</translation>
+        </message>
+        <message>
             <source>Baidu</source>
             <translation>Baidu</translation>
+        </message>
+        <message>
+            <source>Bilibili translation</source>
+            <translation>Перевод Bilibili</translation>
         </message>
         <message>
             <source>Cancel</source>
@@ -6153,6 +6173,10 @@ Unavailable: %2</source>
             <translation>Удалить конфигурацию «%1»? Если она выбрана, будет использован другой доступный сервис.</translation>
         </message>
         <message>
+            <source>Drag to change priority</source>
+            <translation>Перетащите, чтобы изменить приоритет</translation>
+        </message>
+        <message>
             <source>Edit</source>
             <translation>Редактировать</translation>
         </message>
@@ -6169,8 +6193,28 @@ Unavailable: %2</source>
             <translation>Укажите полный адрес HTTP или HTTPS без встроенных учётных данных и фрагмента</translation>
         </message>
         <message>
+            <source>Free translation</source>
+            <translation>Бесплатный перевод</translation>
+        </message>
+        <message>
+            <source>Google Cloud</source>
+            <translation>Google Cloud</translation>
+        </message>
+        <message>
+            <source>Google translation</source>
+            <translation>Перевод Google</translation>
+        </message>
+        <message>
             <source>Maximum simultaneous requests for this configuration across translation jobs (1-16)</source>
             <translation>Максимальное число одновременных запросов для этой конфигурации во всех задачах перевода (1–16)</translation>
+        </message>
+        <message>
+            <source>Microsoft Translator</source>
+            <translation>Microsoft Translator</translation>
+        </message>
+        <message>
+            <source>No API key required</source>
+            <translation>Без ключа API</translation>
         </message>
         <message>
             <source>No translation configurations added</source>
@@ -6207,6 +6251,10 @@ Unavailable: %2</source>
         <message>
             <source>Unable to save configurations. Check that configuration storage is writable and try again</source>
             <translation>Не удалось сохранить конфигурации. Убедитесь, что хранилище конфигураций доступно для записи, и повторите попытку</translation>
+        </message>
+        <message>
+            <source>Use in automatic selection</source>
+            <translation>Использовать при автоматическом выборе</translation>
         </message>
         <message>
             <source>Youdao</source>
