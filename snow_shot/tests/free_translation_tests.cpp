@@ -425,8 +425,12 @@ void orderedAutomaticFallback(const QString& directory) {
     preferences.modelId = automaticTranslationId;
     preferences.sourceLanguage = QStringLiteral("en");
     preferences.targetLanguage = QStringLiteral("zh-Hant");
-    preferences.secondaryTargetLanguage.clear();
+    // The persisted secondary language must be valid; matching the primary disables routing.
+    preferences.secondaryTargetLanguage = preferences.targetLanguage;
     require(service.savePreferences(preferences), "select automatic mode");
+    require(service.preferences().modelId == automaticTranslationId &&
+                service.preferences().secondaryTargetLanguage == preferences.targetLanguage,
+            "automatic mode and single-target routing are persisted");
     QObject owner;
     auto* job = service.createJob({QStringLiteral("first"), QStringLiteral("a+b & c")}, &owner);
     job->start();
