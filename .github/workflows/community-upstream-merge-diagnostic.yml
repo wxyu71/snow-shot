@@ -81,7 +81,7 @@ jobs:
           git fetch --no-tags https://github.com/mg-chao/snow-shot.git '+refs/tags/*:refs/tags/upstream/*'
           mkdir -p "$RUNNER_TEMP/upstream-git-bundle"
           cd "$RUNNER_TEMP/upstream-git-bundle"
-          git -C "$GITHUB_WORKSPACE" bundle create merge-inputs.bundle --all
+          git -C "$GITHUB_WORKSPACE" bundle create "$PWD/merge-inputs.bundle" --all
           git -C "$GITHUB_WORKSPACE" bundle verify "$PWD/merge-inputs.bundle"
           sha256sum merge-inputs.bundle > SHA256SUMS
           ls -lh
