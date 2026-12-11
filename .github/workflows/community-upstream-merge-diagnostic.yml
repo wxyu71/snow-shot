@@ -73,6 +73,24 @@ jobs:
             exit "$result"
           fi
           if git rev-parse -q --verify MERGE_HEAD >/dev/null; then git merge --abort; fi
+      - name: Export exact Git objects for offline reconciliation
+        shell: bash
+        run: |
+          set -euo pipefail
+          git update-ref refs/remotes/upstream/diagnostic-pinned bceed7a13f56c09dd6b8036350be8cd181f8ccdd
+          git fetch --no-tags https://github.com/mg-chao/snow-shot.git '+refs/tags/*:refs/tags/upstream/*'
+          mkdir -p "$RUNNER_TEMP/upstream-git-bundle"
+          cd "$RUNNER_TEMP/upstream-git-bundle"
+          git -C "$GITHUB_WORKSPACE" bundle create merge-inputs.bundle --all
+          git -C "$GITHUB_WORKSPACE" bundle verify "$PWD/merge-inputs.bundle"
+          sha256sum merge-inputs.bundle > SHA256SUMS
+          ls -lh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: upstream-git-bundle
+          path: ${{ runner.temp }}/upstream-git-bundle
+          retention-days: 3
+          compression-level: 0
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
