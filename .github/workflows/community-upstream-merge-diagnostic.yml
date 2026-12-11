@@ -1,0 +1,45 @@
+name: Community upstream merge diagnostic
+on:
+  push:
+    branches: [diagnostics/upstream-merge-20261211]
+permissions:
+  contents: read
+jobs:
+  merge-diagnostic:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Run real three-way Git merge without committing
+        shell: bash
+        run: |
+          set -euo pipefail
+          report="$RUNNER_TEMP/upstream-merge-report"
+          mkdir -p "$report"
+          git fetch --no-tags https://github.com/mg-chao/snow-shot.git main
+          git merge-base --is-ancestor bceed7a13f56c09dd6b8036350be8cd181f8ccdd FETCH_HEAD
+          git checkout --detach bd5ea7d4fc3258703df307154dd840adddf1800f
+          git config user.name "Community merge diagnostic"
+          git config user.email "diagnostic@example.invalid"
+          printf 'Community: %s\nUpstream: %s\nMerge base: %s\n' "$(git rev-parse HEAD)" "bceed7a13f56c09dd6b8036350be8cd181f8ccdd" "$(git merge-base HEAD bceed7a13f56c09dd6b8036350be8cd181f8ccdd)" | tee "$report/identity.txt"
+          git -c merge.renames=true -c merge.conflictStyle=diff3 merge --no-commit --no-ff bceed7a13f56c09dd6b8036350be8cd181f8ccdd >"$report/merge.log" 2>&1 || result=$?
+          cat "$report/merge.log"
+          git status --porcelain=v1 >"$report/status.txt"
+          git ls-files -u >"$report/unmerged-index.txt"
+          git diff --name-only --diff-filter=U | tee "$report/conflicts.txt"
+          git diff --cc >"$report/conflicts.diff"
+          git diff --cached --stat >"$report/staged-stat.txt"
+          printf 'Merge exit status: %s\n' "${result:-0}" | tee -a "$report/identity.txt"
+          if [[ "${result:-0}" != 0 && ! -s "$report/unmerged-index.txt" ]]; then
+            exit "$result"
+          fi
+          if git rev-parse -q --verify MERGE_HEAD >/dev/null; then git merge --abort; fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: upstream-merge-report
+          path: ${{ runner.temp }}/upstream-merge-report
+          retention-days: 7
