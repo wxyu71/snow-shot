@@ -27,6 +27,42 @@ jobs:
           printf 'Community: %s\nUpstream: %s\nMerge base: %s\n' "$(git rev-parse HEAD)" "bceed7a13f56c09dd6b8036350be8cd181f8ccdd" "$(git merge-base HEAD bceed7a13f56c09dd6b8036350be8cd181f8ccdd)" | tee "$report/identity.txt"
           git -c merge.renames=true -c merge.conflictStyle=diff3 merge --no-commit --no-ff bceed7a13f56c09dd6b8036350be8cd181f8ccdd >"$report/merge.log" 2>&1 || result=$?
           cat "$report/merge.log"
+          git ls-files -u >"$report/original-unmerged-index.txt"
+          # Resolve only exact, reviewed Community policy deletions and the atomic API adaptation.
+          python3 - "$report" <<'PY'
+          import json, pathlib, subprocess, sys
+          report = pathlib.Path(sys.argv[1])
+          def git(*args):
+              return subprocess.check_output(["git", *args])
+          deleted = [
+              "docs-macos-build.md",
+              "snow_shot/src/presentation/components/icons/resources/credits-coin.svg",
+              "snow_shot/src/storage/cloudsyncconfiguration.cpp",
+              "snow_shot/src/storage/cloudsyncconfigurationkeys_p.h",
+              "snow_shot/tests/cloud_settings_sync_tests.cpp",
+              "snow_shot/tests/macos_toolbar_tests.md",
+          ]
+          policy = json.loads(git("show", "HEAD:.github/upstream-protection.json"))
+          for path in deleted:
+              assert path in policy["deleted_files"], path
+              entries = git("ls-files", "-u", "--", path).decode().splitlines()
+              stages = {int(line.split()[2]) for line in entries}
+              assert stages == {1, 3}, (path, stages)
+              subprocess.check_call(["git", "rm", "-f", "--", path])
+          path = "snow-crates/crates/snow-audio-recorder/src/control.rs"
+          ancestor, community, upstream = [git("show", f":{stage}:{path}") for stage in (1,2,3)]
+          assert ancestor.count(b".fetch_update(") == 2
+          assert ancestor.replace(b".fetch_update(", b".try_update(") == community
+          assert upstream.count(b".fetch_update(") == 2 and b".try_update(" not in upstream
+          pathlib.Path(path).write_bytes(upstream.replace(b".fetch_update(", b".try_update("))
+          subprocess.check_call(["git", "add", "--", path])
+          resolved = deleted + [path]
+          assert not git("ls-files", "-u", "--", *resolved)
+          subprocess.check_call(["git", "diff", "--cached", "--check", "--", *resolved])
+          (report / "reviewed-resolutions.txt").write_text("\n".join(resolved) + "\n")
+          (report / "reviewed-resolutions.diff").write_bytes(git("diff", "--cached", "--binary", "bceed7a13f56c09dd6b8036350be8cd181f8ccdd", "--", *resolved))
+          print("Verified and staged 7 reviewed resolutions; no commit or push.")
+          PY
           git status --porcelain=v1 >"$report/status.txt"
           git ls-files -u >"$report/unmerged-index.txt"
           git diff --name-only --diff-filter=U | tee "$report/conflicts.txt"
