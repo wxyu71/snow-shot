@@ -13,7 +13,7 @@ on:
         default: false
         type: boolean
       legacy_test_graph:
-        description: Compare the independent fast-test and production graphs (non-publishing)
+        description: Use original LTCG-enabled Qt for native acceptance comparison
         required: false
         default: false
         type: boolean
@@ -653,6 +653,11 @@ jobs:
           path: community-dist/*
 
   windows:
+    name: windows-${{ matrix.lane }}
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: [native, production]
     needs: [preflight, native-smoke, windows-contracts, installer-contracts, reuse-accepted]
     if: ${{ !cancelled() && needs.native-smoke.result == 'success' && needs.windows-contracts.result == 'success' && needs.installer-contracts.result == 'success' && (needs.reuse-accepted.result == 'skipped' || (needs.reuse-accepted.result == 'success' && needs.reuse-accepted.outputs.restored != 'true')) && (github.event_name != 'pull_request' || github.event.pull_request.draft == false) }}
     runs-on: windows-2025-vs2026
@@ -661,20 +666,14 @@ jobs:
       contents: read
     env:
       SNOW_X264_USE_GIT_MIRROR: "1"
-      # Use one release-configured build tree for ordinary checks, but retain
-      # the independent legacy graph for publish and controlled comparisons.
-      SNOW_SHARED_RELEASE_GRAPH: ${{ needs.preflight.outputs.release == 'false' && !inputs.legacy_test_graph && '1' || '0' }}
+      SNOW_CI_BUILD_LANE: ${{ matrix.lane }}
       VCPKG_DOWNLOADS: ${{ github.workspace }}/.tools/vcpkg-downloads
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
+          fetch-depth: 1
           submodules: recursive
           persist-credentials: false
-
-      - name: Bootstrap hash-pinned production Inno 7.1.1
-        timeout-minutes: 15
-        uses: ./.github/actions/setup-community-inno
 
       # Test scripts deliberately exercise failing native commands. Run each
       # in a separate PowerShell process so the step receives the suite's exit
@@ -781,6 +780,12 @@ jobs:
           path: .tools/vcpkg-binary-cache
           key: vcpkg-abi-windows-x64-static-${{ steps.toolchain-cache.outputs.key }}-${{ hashFiles('scripts/bootstrap.ps1', 'scripts/snow-build-environment.ps1', 'scripts/build-toolchain.json', 'vcpkg.json', 'vcpkg-configuration.json', 'cmake/vcpkg-overlay-ports/**', 'cmake/vcpkg-overlay-triplets/**') }}
 
+      - name: Select independent native test Qt policy
+        if: matrix.lane == 'native' && !inputs.legacy_test_graph
+        shell: pwsh
+        run: |
+          "SNOW_CI_NATIVE_QT_NO_LTCG=1" | Out-File -Append -FilePath $env:GITHUB_ENV -Encoding utf8
+
       # Qt binaries are derived from the resolved vcpkg ABI and the exact
       # host compiler, not from manually bumped cache generations.
       - name: Compute static Qt cache identity
@@ -819,13 +824,14 @@ jobs:
           key: ${{ steps.qt-cache.outputs.cache-primary-key }}
 
       - name: Verify release license graph before expensive native linking
+        if: matrix.lane == 'production'
         shell: pwsh
         run: ./scripts/preflight-community-release-licenses.ps1
 
       # The locked license preflight fetches every release Cargo workspace.
       # Save immediately, before any expensive compilation can fail.
       - name: Save complete Cargo sources
-        if: steps.cargo-cache.outputs.cache-hit != 'true'
+        if: matrix.lane == 'production' && steps.cargo-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -853,14 +859,27 @@ jobs:
       # Keep publication runs on the existing non-experimental build path.
       - name: Restore bounded compiler cache
         id: compiler-cache
-        if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.ref == 'refs/heads/main' && needs.preflight.outputs.release == 'false' && github.repository == 'wxyu71/snow-shot') }}
+        if: ${{ matrix.lane == 'native' && ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.ref == 'refs/heads/main' && needs.preflight.outputs.release == 'false' && github.repository == 'wxyu71/snow-shot')) }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/snow-sccache
-          key: snow-sccache-v2-graph${{ env.SNOW_SHARED_RELEASE_GRAPH }}-${{ steps.rust-cache-identity.outputs.key }}-${{ steps.toolchain-cache.outputs.key }}-${{ steps.qt-identity.outputs.key }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: snow-sccache-native-v3-${{ steps.rust-cache-identity.outputs.key }}-${{ steps.toolchain-cache.outputs.key }}-${{ steps.qt-identity.outputs.key }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
-            snow-sccache-v2-graph${{ env.SNOW_SHARED_RELEASE_GRAPH }}-${{ steps.rust-cache-identity.outputs.key }}-${{ steps.toolchain-cache.outputs.key }}-${{ steps.qt-identity.outputs.key }}-
-            snow-sccache-v2-graph${{ env.SNOW_SHARED_RELEASE_GRAPH }}-${{ steps.rust-cache-identity.outputs.key }}-${{ steps.toolchain-cache.outputs.key }}-
+            snow-sccache-native-v3-${{ steps.rust-cache-identity.outputs.key }}-${{ steps.toolchain-cache.outputs.key }}-${{ steps.qt-identity.outputs.key }}-
+            snow-sccache-native-v3-${{ steps.rust-cache-identity.outputs.key }}-${{ steps.toolchain-cache.outputs.key }}-
+      # Separate production Rust cache pilot: trusted PRs and non-publication
+      # main checks, no release preset changes or reuse of native test cache.
+      - name: Restore bounded production Rust cache
+        id: release-rust-cache
+        if: matrix.lane == 'production' && ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.ref == 'refs/heads/main' && needs.preflight.outputs.release == 'false' && github.repository == 'wxyu71/snow-shot'))
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/snow-sccache-release-rust
+          key: snow-sccache-release-rust-v2-${{ steps.rust-cache-identity.outputs.key }}-${{ steps.toolchain-cache.outputs.key }}-${{ steps.qt-identity.outputs.key }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            snow-sccache-release-rust-v2-${{ steps.rust-cache-identity.outputs.key }}-${{ steps.toolchain-cache.outputs.key }}-${{ steps.qt-identity.outputs.key }}-
+            snow-sccache-release-rust-v2-${{ steps.rust-cache-identity.outputs.key }}-${{ steps.toolchain-cache.outputs.key }}-
       - name: Configure bounded compiler cache
         if: steps.compiler-cache.outcome == 'success'
         shell: pwsh
@@ -873,14 +892,14 @@ jobs:
           "SCCACHE_LOG=warn" | Out-File -Append -FilePath $env:GITHUB_ENV -Encoding utf8
       - name: Install pinned sccache
         id: install-sccache
-        if: steps.compiler-cache.outcome == 'success'
+        if: steps.compiler-cache.outcome == 'success' || steps.release-rust-cache.outcome == 'success'
         uses: mozilla-actions/sccache-action@9e7fa8a12102821edf02ca5dbea1acd0f89a2696 # v0.0.10
         with:
           version: v0.16.0
           # The explicit statistics artifact is authoritative after stopping the server.
           disable_annotations: true
       - name: Enable compiler caching for trusted non-publication checks
-        if: steps.install-sccache.outcome == 'success'
+        if: matrix.lane == 'native' && steps.install-sccache.outcome == 'success'
         shell: pwsh
         run: |
           sccache --zero-stats
@@ -888,16 +907,10 @@ jobs:
           "SNOW_CACHED_TESTS=1" | Out-File -Append -FilePath $env:GITHUB_ENV -Encoding utf8
 
       - name: Configure goal acceptance native tests
+        if: matrix.lane == 'native'
         shell: pwsh
         run: |
-          if ($env:SNOW_SHARED_RELEASE_GRAPH -eq '1') {
-            # Use exactly the production Release profile and binary directory.
-            # Only test target registration is enabled for this first configure.
-            . ./scripts/snow-build-environment.ps1
-            Set-SnowBuildEnvironment -Preset snow-shot-msvc-release | Out-Null
-            if ($env:SNOW_CACHED_TESTS -eq '1') { $env:RUSTC_WRAPPER = 'sccache'; $env:CARGO_INCREMENTAL = '0' }
-            cmake --preset snow-shot-msvc-release -DSNOW_APPS_BUILD_TESTS:BOOL=ON
-          } elseif ($env:SNOW_CACHED_TESTS -eq '1') {
+          if ($env:SNOW_CACHED_TESTS -eq '1') {
             # Scope the experimental Rust wrapper to native acceptance only.
             $env:RUSTC_WRAPPER = 'sccache'
             $env:CARGO_INCREMENTAL = '0'
@@ -911,15 +924,11 @@ jobs:
       # Run the real network contract first: the prior failure was only
       # discovered after almost an hour of unrelated native compilation.
       - name: Build focused Windows PaddleOCR contract first
+        if: matrix.lane == 'native'
         timeout-minutes: 45
         shell: pwsh
         run: |
-          if ($env:SNOW_SHARED_RELEASE_GRAPH -eq '1') {
-            . ./scripts/snow-build-environment.ps1
-            Set-SnowBuildEnvironment -Preset snow-shot-msvc-release | Out-Null
-            if ($env:SNOW_CACHED_TESTS -eq '1') { $env:RUSTC_WRAPPER = 'sccache'; $env:CARGO_INCREMENTAL = '0' }
-            cmake --build --preset build-snow-shot-msvc-release --target snow-shot-paddleocr-client-tests --parallel 8
-          } elseif ($env:SNOW_CACHED_TESTS -eq '1') {
+          if ($env:SNOW_CACHED_TESTS -eq '1') {
             $env:RUSTC_WRAPPER = 'sccache'
             $env:CARGO_INCREMENTAL = '0'
             . ./scripts/snow-build-environment.ps1
@@ -930,23 +939,20 @@ jobs:
           }
           if ($LASTEXITCODE -ne 0) { throw 'PaddleOCR contract build failed' }
       - name: Run focused Windows PaddleOCR contract first
+        if: matrix.lane == 'native'
         shell: pwsh
         run: |
-          $testArgs = if ($env:SNOW_SHARED_RELEASE_GRAPH -eq '1') { @('--test-dir','build/snow-shot-msvc-release','-C','Release') } elseif ($env:SNOW_CACHED_TESTS -eq '1') { @('--preset','test-snow-shot-msvc-cached-community') } else { @('--preset','test-snow-shot-msvc-community') }
+          $testArgs = if ($env:SNOW_CACHED_TESTS -eq '1') { @('--preset','test-snow-shot-msvc-cached-community') } else { @('--preset','test-snow-shot-msvc-community') }
           ctest @testArgs -R '^snow-shot-paddleocr-client-tests$' --no-tests=error --output-on-failure --output-junit "$env:RUNNER_TEMP/community-windows-paddleocr-junit.xml"
           if ($LASTEXITCODE -ne 0) { throw 'PaddleOCR contract failed' }
       # The actual schema executable was already linked ~34 minutes before the
       # last large UI test in #135. Catch its failures before those other links.
       - name: Build focused Windows schema contract first
+        if: matrix.lane == 'native'
         timeout-minutes: 75
         shell: pwsh
         run: |
-          if ($env:SNOW_SHARED_RELEASE_GRAPH -eq '1') {
-            . ./scripts/snow-build-environment.ps1
-            Set-SnowBuildEnvironment -Preset snow-shot-msvc-release | Out-Null
-            if ($env:SNOW_CACHED_TESTS -eq '1') { $env:RUSTC_WRAPPER = 'sccache'; $env:CARGO_INCREMENTAL = '0' }
-            cmake --build --preset build-snow-shot-msvc-release --target snow-shot-configuration-schema-tests --parallel 8 -- "/bl:$env:RUNNER_TEMP/community-schema-msbuild.binlog"
-          } elseif ($env:SNOW_CACHED_TESTS -eq '1') {
+          if ($env:SNOW_CACHED_TESTS -eq '1') {
             # Scope the experimental Rust wrapper to native acceptance only.
             $env:RUSTC_WRAPPER = 'sccache'
             $env:CARGO_INCREMENTAL = '0'
@@ -958,7 +964,7 @@ jobs:
           }
           if ($LASTEXITCODE -ne 0) { throw 'Schema build failed' }
       - name: Record schema compiler cache statistics
-        if: always() && !cancelled() && steps.install-sccache.outcome == 'success'
+        if: always() && !cancelled() && matrix.lane == 'native' && steps.install-sccache.outcome == 'success'
         shell: pwsh
         run: |
           $PSNativeCommandUseErrorActionPreference = $false
@@ -966,23 +972,20 @@ jobs:
           if ($LASTEXITCODE -ne 0) { Write-Warning 'Compiler cache statistics unavailable' }
           $global:LASTEXITCODE = 0
       - name: Run focused Windows schema contract first
+        if: matrix.lane == 'native'
         shell: pwsh
         env:
           QT_QPA_FONTDIR: C:\Windows\Fonts
         run: |
-          $testArgs = if ($env:SNOW_SHARED_RELEASE_GRAPH -eq '1') { @('--test-dir','build/snow-shot-msvc-release','-C','Release') } elseif ($env:SNOW_CACHED_TESTS -eq '1') { @('--preset','test-snow-shot-msvc-cached-community') } else { @('--preset','test-snow-shot-msvc-community') }
+          $testArgs = if ($env:SNOW_CACHED_TESTS -eq '1') { @('--preset','test-snow-shot-msvc-cached-community') } else { @('--preset','test-snow-shot-msvc-community') }
           ctest @testArgs -R "^snow-shot-configuration-schema-tests$" --no-tests=error --output-on-failure --output-junit "$env:RUNNER_TEMP/community-windows-schema-junit.xml"
           if ($LASTEXITCODE -ne 0) { throw 'Schema contract failed' }
       - name: Build remaining Community native acceptance tests
+        if: matrix.lane == 'native'
         timeout-minutes: 120
         shell: pwsh
         run: |
-          if ($env:SNOW_SHARED_RELEASE_GRAPH -eq '1') {
-            . ./scripts/snow-build-environment.ps1
-            Set-SnowBuildEnvironment -Preset snow-shot-msvc-release | Out-Null
-            if ($env:SNOW_CACHED_TESTS -eq '1') { $env:RUSTC_WRAPPER = 'sccache'; $env:CARGO_INCREMENTAL = '0' }
-            cmake --build --preset build-snow-shot-msvc-release --target snow-shot-community-tests --parallel 8 -- "/bl:$env:RUNNER_TEMP/community-tests-msbuild.binlog"
-          } elseif ($env:SNOW_CACHED_TESTS -eq '1') {
+          if ($env:SNOW_CACHED_TESTS -eq '1') {
             # Scope the experimental Rust wrapper to native acceptance only.
             $env:RUSTC_WRAPPER = 'sccache'
             $env:CARGO_INCREMENTAL = '0'
@@ -994,7 +997,7 @@ jobs:
           }
           if ($LASTEXITCODE -ne 0) { throw 'Native acceptance build failed' }
       - name: Record remaining native compiler cache statistics
-        if: always() && !cancelled() && steps.install-sccache.outcome == 'success'
+        if: always() && !cancelled() && matrix.lane == 'native' && steps.install-sccache.outcome == 'success'
         shell: pwsh
         run: |
           $PSNativeCommandUseErrorActionPreference = $false
@@ -1002,18 +1005,19 @@ jobs:
           if ($LASTEXITCODE -ne 0) { Write-Warning 'Compiler cache statistics unavailable' }
           $global:LASTEXITCODE = 0
       - name: Run Community native acceptance tests
+        if: matrix.lane == 'native'
         shell: pwsh
         env:
           QT_QPA_FONTDIR: C:\Windows\Fonts
         run: |
-          $testArgs = if ($env:SNOW_SHARED_RELEASE_GRAPH -eq '1') { @('--test-dir','build/snow-shot-msvc-release','-C','Release','-L','^community-fast$') } elseif ($env:SNOW_CACHED_TESTS -eq '1') { @('--preset','test-snow-shot-msvc-cached-community') } else { @('--preset','test-snow-shot-msvc-community') }
+          $testArgs = if ($env:SNOW_CACHED_TESTS -eq '1') { @('--preset','test-snow-shot-msvc-cached-community') } else { @('--preset','test-snow-shot-msvc-community') }
           # Both focused contracts have already passed and have their own JUnit reports.
           ctest @testArgs -E '^snow-shot-(configuration-schema|paddleocr-client)-tests$' --no-tests=error --output-on-failure --output-junit "$env:RUNNER_TEMP/community-windows-native-junit.xml"
           if ($LASTEXITCODE -ne 0) { throw 'Native acceptance tests failed' }
       # Checkpoint native outputs before entering the independent production
       # build. An unavailable cache server must not override test/build results.
       - name: Collect compiler cache statistics and close server
-        if: always() && !cancelled() && steps.install-sccache.outcome == 'success'
+        if: always() && !cancelled() && matrix.lane == 'native' && steps.install-sccache.outcome == 'success'
         shell: pwsh
         run: |
           $PSNativeCommandUseErrorActionPreference = $false
@@ -1031,27 +1035,15 @@ jobs:
           }
           $global:LASTEXITCODE = 0
       - name: Save successful compiler outputs even after a later failure
-        if: always() && !cancelled() && steps.install-sccache.outcome == 'success'
+        if: always() && !cancelled() && matrix.lane == 'native' && steps.install-sccache.outcome == 'success'
         continue-on-error: true
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/snow-sccache
           key: ${{ steps.compiler-cache.outputs.cache-primary-key }}
 
-      # Separate production Rust cache pilot: trusted PRs and non-publication
-      # main checks, no release preset changes or reuse of native test cache.
-      - name: Restore bounded production Rust cache
-        id: release-rust-cache
-        if: steps.install-sccache.outcome == 'success'
-        continue-on-error: true
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/snow-sccache-release-rust
-          key: snow-sccache-release-rust-v2-${{ steps.rust-cache-identity.outputs.key }}-${{ steps.toolchain-cache.outputs.key }}-${{ steps.qt-identity.outputs.key }}-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: |
-            snow-sccache-release-rust-v2-${{ steps.rust-cache-identity.outputs.key }}-${{ steps.toolchain-cache.outputs.key }}-${{ steps.qt-identity.outputs.key }}-
-            snow-sccache-release-rust-v2-${{ steps.rust-cache-identity.outputs.key }}-${{ steps.toolchain-cache.outputs.key }}-
       - name: Build production Windows x64
+        if: matrix.lane == 'production'
         shell: pwsh
         env:
           SCCACHE_DIR: ${{ runner.temp }}/snow-sccache-release-rust
@@ -1089,14 +1081,9 @@ jobs:
           }
           Start-Transcript -Path "$env:RUNNER_TEMP/community-production-build.log" | Out-Null
           try {
-            if ($env:SNOW_SHARED_RELEASE_GRAPH -eq '1') {
-              # Restore every production preset setting, including tests OFF,
-              # before building any distributable. Reconfigure in place so
-              # unchanged native and Cargo outputs remain incremental.
-              ./scripts/build.ps1 -Preset snow-shot-msvc-release -SkipBootstrap -Reconfigure
-            } else {
-              ./scripts/build.ps1 -Preset snow-shot-msvc-release -SkipBootstrap
-            }
+            if ($env:SNOW_CI_NATIVE_QT_NO_LTCG -eq '1') { throw 'Native-only Qt cannot build production' }
+            $env:SNOW_CI_LTCG_THREADS = [Math]::Min(8, [Environment]::ProcessorCount).ToString()
+            ./scripts/build.ps1 -Preset snow-shot-msvc-release -SkipBootstrap
             if ($LASTEXITCODE -ne 0) { throw 'Production Windows build returned a nonzero exit code' }
             if (-not (Select-String -LiteralPath 'build/snow-shot-msvc-release/CMakeCache.txt' -Pattern '^SNOW_APPS_BUILD_TESTS:BOOL=OFF$' -Quiet)) {
               throw 'Production configuration did not restore tests OFF'
@@ -1105,7 +1092,7 @@ jobs:
             Stop-Transcript | Out-Null
           }
       - name: Collect production Rust cache statistics and close server
-        if: always() && !cancelled() && env.SNOW_RELEASE_CACHE_STARTED == '1'
+        if: always() && !cancelled() && matrix.lane == 'production' && env.SNOW_RELEASE_CACHE_STARTED == '1'
         shell: pwsh
         env:
           SCCACHE_DIR: ${{ runner.temp }}/snow-sccache-release-rust
@@ -1120,26 +1107,35 @@ jobs:
           if ($LASTEXITCODE -ne 0) { Write-Warning 'Production Rust cache server already stopped or unavailable' }
           $global:LASTEXITCODE = 0
       - name: Checkpoint production Rust compiler outputs
-        if: always() && !cancelled() && env.SNOW_RELEASE_CACHE_STARTED == '1'
+        if: always() && !cancelled() && matrix.lane == 'production' && env.SNOW_RELEASE_CACHE_STARTED == '1'
         continue-on-error: true
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/snow-sccache-release-rust
           key: ${{ steps.release-rust-cache.outputs.cache-primary-key }}
+      - name: Bootstrap hash-pinned production Inno 7.1.1
+        if: matrix.lane == 'production'
+        timeout-minutes: 15
+        uses: ./.github/actions/setup-community-inno
+
       - name: Package production installers
+        if: matrix.lane == 'production'
         shell: pwsh
         run: |
           if (-not $env:SNOW_INNO_COMPILER) { throw 'Missing pinned Inno compiler' }
           ./scripts/package-snow-shot.ps1 -Architecture x64 -SkipBuild -FullOnly -InnoCompiler $env:SNOW_INNO_COMPILER
       - name: Stage exact verified Inno EXEs and transactional ZIPs
+        if: matrix.lane == 'production'
         shell: pwsh
         run: python scripts/community_installer_signing.py --stage-candidate --directory build/snow-shot-msvc-release --output community-dist
 
       - name: Verify unsigned candidate checkpoint
+        if: matrix.lane == 'production'
         shell: pwsh
         run: python scripts/community_installer_signing.py --verify-candidate --directory community-dist
 
       - name: Upload exact same-run installer checkpoint
+        if: matrix.lane == 'production'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: community-windows-candidate-${{ github.sha }}
@@ -1153,7 +1149,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: community-windows-diagnostics-${{ github.sha }}
+          name: community-windows-diagnostics-${{ matrix.lane }}-${{ github.sha }}
           overwrite: true
           retention-days: 14
           if-no-files-found: ignore
@@ -1181,7 +1177,7 @@ jobs:
   windows-installer-smoke:
     name: windows-installer-smoke (same-run verified candidate)
     needs: [windows]
-    if: needs.windows.result == 'success'
+    if: ${{ !cancelled() && needs.windows.result == 'success' }}
     runs-on: windows-2025-vs2026
     timeout-minutes: 60
     permissions:
@@ -1215,9 +1211,48 @@ jobs:
           if-no-files-found: error
           path: community-dist/*
 
+  acceptance-gate:
+    name: Required Community Windows acceptance
+    needs: [preflight, native-smoke, windows-contracts, installer-contracts, reuse-accepted, windows, windows-installer-smoke]
+    if: always() && !cancelled()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Verify complete acceptance or authorized scope
+        shell: bash
+        env:
+          PREFLIGHT: ${{ needs.preflight.result }}
+          NATIVE: ${{ needs.preflight.outputs.native }}
+          RELEASE: ${{ needs.preflight.outputs.release }}
+          DRAFT: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft }}
+          FAST: ${{ needs.native-smoke.result }}
+          CONTRACTS: ${{ needs.windows-contracts.result }}
+          INSTALLER_CONTRACTS: ${{ needs.installer-contracts.result }}
+          REUSE: ${{ needs.reuse-accepted.result }}
+          RESTORED: ${{ needs.reuse-accepted.outputs.restored }}
+          WINDOWS: ${{ needs.windows.result }}
+          SMOKE: ${{ needs.windows-installer-smoke.result }}
+        run: |
+          set -euo pipefail
+          [[ "$PREFLIGHT" == success ]]
+          if [[ "$NATIVE" == false ]]; then
+            [[ "$WINDOWS" == skipped && "$SMOKE" == skipped ]]
+            exit 0
+          fi
+          [[ "$NATIVE" == true && "$FAST" == success && "$CONTRACTS" == success && "$INSTALLER_CONTRACTS" == success ]]
+          if [[ "$DRAFT" == true ]]; then
+            [[ "$WINDOWS" == skipped && "$SMOKE" == skipped ]]
+          elif [[ "$RELEASE" == false && "$REUSE" == success && "$RESTORED" == true ]]; then
+            [[ "$WINDOWS" == skipped && "$SMOKE" == skipped ]]
+          else
+            [[ "$WINDOWS" == success && "$SMOKE" == success ]]
+          fi
+
   publish-prerelease:
-    needs: [preflight, windows, windows-installer-smoke]
-    if: ${{ !cancelled() && needs.preflight.result == 'success' && needs.preflight.outputs.release == 'true' && github.ref == 'refs/heads/main' && needs.windows.result == 'success' && needs.windows-installer-smoke.result == 'success' }}
+    needs: [preflight, windows, windows-installer-smoke, acceptance-gate]
+    if: ${{ !cancelled() && needs.preflight.result == 'success' && needs.preflight.outputs.release == 'true' && github.ref == 'refs/heads/main' && needs.windows.result == 'success' && needs.windows-installer-smoke.result == 'success' && needs.acceptance-gate.result == 'success' }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write

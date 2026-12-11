@@ -257,6 +257,14 @@ function Get-SnowStaticQtLtcgEnabled {
         [ValidateSet("Debug", "Release")][string]$Configuration = "Release",
         [ValidateSet("x64", "arm64")][string]$Architecture = "x64"
     )
+    # The native-only CI kit uses identical static CRT, codecs, sources and
+    # configuration, but machine objects avoid repeatedly optimizing Qt at link.
+    if ($env:SNOW_CI_NATIVE_QT_NO_LTCG -eq '1') {
+        if ($env:CI -ne 'true' -or $env:SNOW_CI_BUILD_LANE -ne 'native') {
+            throw 'Native-only Qt policy is restricted to the CI native lane.'
+        }
+        return $false
+    }
     # MSVC 14.51 ARM64 LTCG emits invalid stack-cookie return sequences.
     return $Configuration -ceq "Release" -and $Architecture -ceq "x64"
 }

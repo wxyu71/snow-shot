@@ -71,6 +71,7 @@ $identity = [ordered]@{
     Architecture = $Architecture
     HostArchitecture = $target.HostArchitecture
     Configuration = $Configuration
+    Ltcg = (Get-SnowStaticQtLtcgEnabled -Configuration $Configuration -Architecture $Architecture)
     DevelopmentModules = [bool]($DevelopmentModules -or $Configuration -eq 'Debug')
     MsvcToolset = "$env:VCToolsVersion"
     WindowsSdk = "$env:WindowsSDKVersion"
@@ -85,6 +86,10 @@ $digest = [Convert]::ToHexString(
         [System.Text.Encoding]::UTF8.GetBytes($json))).ToLowerInvariant()
 $prefix = Join-Path $script:SnowRepoRoot (
     ".tools/qt/$($script:SnowQtVersion)/$Architecture-static-$($Configuration.ToLowerInvariant())")
+
+if ($env:SNOW_CI_NATIVE_QT_NO_LTCG -eq '1') {
+    $prefix += '-native-no-ltcg'
+}
 
 if ($env:GITHUB_OUTPUT) {
     Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value "key=$digest"

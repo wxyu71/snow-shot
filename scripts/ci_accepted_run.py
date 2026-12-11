@@ -65,9 +65,11 @@ def find_candidate(tree, current_run, get=api, is_ancestor=ancestor, now=None):
         if not all(successful_job(jobs, name) for name in
                    ("preflight", "native-smoke", "windows-contracts", "installer-contracts")):
             continue
-        build = successful_job(jobs, "windows", (
+        native = successful_job(jobs, "windows-native", (
             "Run focused Windows PaddleOCR contract first",
             "Run focused Windows schema contract first", "Run Community native acceptance tests",
+        ))
+        build = successful_job(jobs, "windows-production", (
             "Build production Windows x64", "Package production installers",
             "Verify unsigned candidate checkpoint", "Upload exact same-run installer checkpoint",
         ))
@@ -76,7 +78,10 @@ def find_candidate(tree, current_run, get=api, is_ancestor=ancestor, now=None):
             "Smoke-test real Inno installers and pinned Beta 1 migration",
             "Reverify accepted candidate assets", "Upload release candidates",
         ))
-        if not build or not smoke:
+        gate = successful_job(jobs, "Required Community Windows acceptance", (
+            "Verify complete acceptance or authorized scope",
+        ))
+        if not native or not build or not smoke or not gate:
             continue
         for artifact in get(f"actions/runs/{run_id}/artifacts?per_page=100")["artifacts"]:
             match = re.fullmatch(r"community-windows-x64-([0-9a-f]{40})", artifact["name"])

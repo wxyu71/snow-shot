@@ -29,15 +29,18 @@ def fixture():
            "head_repository": {"id": REPO_ID}, "head_sha": HEAD, "updated_at": TIME,
            "run_attempt": 1}
     jobs = [job(name) for name in ("preflight", "native-smoke", "windows-contracts", "installer-contracts")]
-    jobs.append(job("windows", (
+    jobs.append(job("windows-native", (
         "Run focused Windows PaddleOCR contract first",
-            "Run focused Windows schema contract first", "Run Community native acceptance tests",
+        "Run focused Windows schema contract first", "Run Community native acceptance tests")))
+    jobs.append(job("windows-production", (
         "Build production Windows x64", "Package production installers",
         "Verify unsigned candidate checkpoint", "Upload exact same-run installer checkpoint")))
     jobs.append(job("windows-installer-smoke (same-run verified candidate)", (
         "Verify downloaded same-run candidate before execution",
         "Smoke-test real Inno installers and pinned Beta 1 migration",
         "Reverify accepted candidate assets", "Upload release candidates")))
+    jobs.append(job("Required Community Windows acceptance", (
+        "Verify complete acceptance or authorized scope",)))
     artifact = {"id": 20, "name": f"community-windows-x64-{MERGE}", "expired": False,
                 "digest": "sha256:" + "5" * 64, "created_at": "2026-12-07T12:29:00Z",
                 "workflow_run": {"id": 10, "repository_id": REPO_ID,
@@ -65,7 +68,9 @@ class AcceptanceTests(unittest.TestCase):
         cases = [
             (keys[1], lambda value: value["workflow_runs"][0].update(head_repository={"id": 99})),
             (keys[2], lambda value: value["jobs"][-1].update(conclusion="failure")),
-            (keys[2], lambda value: value["jobs"][-2]["steps"][1].update(conclusion="skipped")),
+            (keys[2], lambda value: value["jobs"][-2].update(conclusion="skipped")),
+            (keys[2], lambda value: value["jobs"][-3]["steps"][1].update(conclusion="skipped")),
+            (keys[2], lambda value: value["jobs"][-4]["steps"][2].update(conclusion="skipped")),
             (keys[3], lambda value: value["artifacts"][0].update(created_at="2026-12-06T12:00:00Z")),
             (keys[3], lambda value: value["artifacts"][0].update(digest="bad")),
             (keys[4], lambda value: value["tree"].update(sha="0" * 40)),

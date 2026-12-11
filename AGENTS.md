@@ -38,7 +38,7 @@
 - Prefer established linters and real native tests. Require full Windows build, CTest, Inno Setup production packaging, checksums and installer smoke before releasing.
 - Main version changes request a prerelease. Only the reviewed main SHA may publish after successful automated acceptance; do not overwrite published releases.
 - Beta releases are the distribution channel for real-world testing. Do not require manual desktop interaction, UI automation requiring a human, external service accounts/tokens, live WebDAV/PaddleOCR, manual end-to-end updates, or a manual acceptance checklist/sign-off before merging or publishing a beta. These are post-release testing and feedback activities, not gates. Keep deterministic automated CI, production builds, installer/rollback smoke, integrity, signing and ancestry checks mandatory. Never claim unrun tests passed.
-- Use exact toolchain/dependency ABI keys and validated immutable caches. Investigate failures at their source.
+- Use exact toolchain/dependency ABI keys and validated immutable caches. Native acceptance and production Windows builds run in parallel; native-only Qt uses a separate non-LTCG ABI identity and cannot enter packaging. Require both lanes and real installer smoke for full checks; identical-tree non-publication reuse requires authenticated completed acceptance. Investigate failures at their source.
 - Keep docs under `docs/`; use the canonical navigation and avoid duplicate runbooks.
 
 ## Commit & Pull Request Guidelines

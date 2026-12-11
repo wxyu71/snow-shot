@@ -68,6 +68,25 @@ foreach ($targetArchitecture in @('x64', 'arm64')) {
     }
 }
 
+$savedCI = $env:CI
+$savedLane = $env:SNOW_CI_BUILD_LANE
+$savedPolicy = $env:SNOW_CI_NATIVE_QT_NO_LTCG
+try {
+    $env:CI = 'true'
+    $env:SNOW_CI_BUILD_LANE = 'native'
+    $env:SNOW_CI_NATIVE_QT_NO_LTCG = '1'
+    $options = Get-SnowStaticQtBuildOptions -Configuration Release -Architecture x64
+    Require (-not $options.LtcgEnabled -and $options.LtcgArgument -ceq '-no-ltcg' -and
+        $options.SystemCodecState -ceq 'ON') 'Native-only Qt retains the Release codec policy without LTCG.'
+    $env:SNOW_CI_BUILD_LANE = 'production'
+    Require-Rejected { Get-SnowStaticQtBuildOptions -Configuration Release -Architecture x64 } `
+        'Production must reject native-only Qt policy.'
+} finally {
+    $env:CI = $savedCI
+    $env:SNOW_CI_BUILD_LANE = $savedLane
+    $env:SNOW_CI_NATIVE_QT_NO_LTCG = $savedPolicy
+}
+
 $testRoot = Join-Path $script:SnowRepoRoot ("build/static-qt-feature-tests-" + [guid]::NewGuid().ToString("N"))
 try {
     $sourceFixture = Join-Path $testRoot 'source-isolated'

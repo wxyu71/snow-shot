@@ -14,6 +14,9 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+if ($env:SNOW_CI_NATIVE_QT_NO_LTCG -eq '1' -or $env:SNOW_CI_BUILD_LANE -eq 'native') {
+    throw 'Native acceptance artifacts cannot be packaged for distribution.'
+}
 $store = $DistributionChannel -eq 'store'
 $communityInno = -not [string]::IsNullOrWhiteSpace($InnoCompiler)
 if ($communityInno) { . (Join-Path $PSScriptRoot 'snow-community-inno-metadata.ps1') }
