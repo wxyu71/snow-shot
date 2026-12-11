@@ -285,9 +285,7 @@ jobs:
           clang-format-18 --dry-run --Werror \
             ci/native-smoke/community_native_smoke_tests.cpp \
             ci/native-smoke/community_toolbar_policy_tests.cpp \
-            ci/native-smoke/community_cloud_ocr_widget_tests.cpp \
-            snow_shot/src/presentation/components/cloudocrenginechoices.cpp \
-            snow_shot/include/snow_shot/presentation/components/cloudocrenginechoices.h
+            ci/native-smoke/community_cloud_ocr_widget_tests.cpp
 
       - name: Analyze modified PowerShell with PSScriptAnalyzer
         shell: pwsh

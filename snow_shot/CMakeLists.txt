@@ -1281,9 +1281,7 @@ target_sources(snow_shot_settings PRIVATE
     include/snow_shot/presentation/components/cloudocrsettingswidget.h
     src/presentation/components/cloudocrsettingswidget.cpp
     include/snow_shot/presentation/components/cloudocrsettingscontrols.h
-    src/presentation/components/cloudocrsettingscontrols.cpp
-    include/snow_shot/presentation/components/cloudocrenginechoices.h
-    src/presentation/components/cloudocrenginechoices.cpp)
+    src/presentation/components/cloudocrsettingscontrols.cpp)
 target_link_libraries(snow_shot_settings PUBLIC snow_shot_permissions snow_shot_login_item
     snow_shot_store_lifecycle)
 qt_add_resources(snow_shot_settings "snow_shot_about_assets"
