@@ -23,7 +23,7 @@ struct CloudOcrSelect {
     std::function<void(QObject*, std::function<void()>)> onChanged;
 };
 
-enum class CloudOcrButtonRole { Save, Test, TokenLink };
+enum class CloudOcrButtonRole { Test, TokenLink };
 [[nodiscard]] CloudOcrSelect createCloudOcrSelect(QWidget* parent);
 [[nodiscard]] QLineEdit* createCloudOcrInput(bool password, QWidget* parent);
 [[nodiscard]] QPushButton* createCloudOcrButton(CloudOcrButtonRole role, QWidget* parent);

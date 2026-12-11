@@ -822,6 +822,31 @@ target_link_libraries(snow_shot_storage PUBLIC
     Qt6::Gui
 )
 
+# The HTTP client is a small, network-bound leaf component. The app and all
+# contract tests must link the same compiled implementation, without pulling
+# storage, Rust language detection or the translation UI into an OCR-only test.
+add_library(snow_shot_paddleocr_client STATIC
+    include/snow_shot/network/baidupaddleocrclient.h
+    src/network/baidupaddleocrclient.cpp)
+# Do not inherit unrelated directory-wide dependencies into this leaf.
+set_property(TARGET snow_shot_paddleocr_client PROPERTY LINK_LIBRARIES "")
+target_include_directories(snow_shot_paddleocr_client PUBLIC
+    "${CMAKE_CURRENT_SOURCE_DIR}/include")
+target_link_libraries(snow_shot_paddleocr_client PUBLIC Qt6::Core Qt6::Gui Qt6::Network)
+set_target_properties(snow_shot_paddleocr_client PROPERTIES UNITY_BUILD OFF)
+if(MSVC)
+    # The pinned static-Qt x64 Release graph failed the first valid pending
+    # response with whole-program optimization enabled (#323). Use native
+    # code generation for this network-bound component in both app and tests.
+    # Keep ordinary Release optimization and all other targets' IPO unchanged.
+    set_target_properties(snow_shot_paddleocr_client PROPERTIES
+        INTERPROCEDURAL_OPTIMIZATION_RELEASE FALSE
+        INTERPROCEDURAL_OPTIMIZATION_MINSIZEREL FALSE)
+    target_compile_options(snow_shot_paddleocr_client PRIVATE
+        $<$<OR:$<CONFIG:Release>,$<CONFIG:MinSizeRel>>:/GL->
+        $<$<CONFIG:Release>:/Z7>)
+endif()
+
 add_library(snow_shot_translation STATIC
     include/snow_shot/translation/freetranslation.h
     include/snow_shot/translation/translationservice.h
@@ -832,8 +857,6 @@ add_library(snow_shot_translation STATIC
     src/app/translationservice.cpp
     include/snow_shot/presentation/selectedtexttranslationcontroller.h
     src/presentation/services/selectedtexttranslationcontroller.cpp
-    include/snow_shot/network/baidupaddleocrclient.h
-    src/network/baidupaddleocrclient.cpp
     include/snow_shot/network/communitycloudocrsettings.h
     src/network/communitycloudocrsettings.cpp
     include/snow_shot/network/snowshotapiclient.h
@@ -851,7 +874,7 @@ endif()
 snow_enable_unity_build(snow_shot_translation)
 target_include_directories(snow_shot_translation PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_link_libraries(snow_shot_translation PUBLIC snow_shot_storage Qt6::Network
-    PRIVATE snow_selected_text_c snow_language_detection_c)
+    snow_shot_paddleocr_client PRIVATE snow_selected_text_c snow_language_detection_c)
 target_compile_definitions(snow_shot_translation PRIVATE
     SNOW_SHOT_API_BASE_URL=\"${SNOW_SHOT_API_BASE_URL}\"
     SNOW_SHOT_FREE_TRANSLATION_API_BASE_URL=\"${SNOW_SHOT_FREE_TRANSLATION_API_BASE_URL}\"
@@ -1258,9 +1281,7 @@ target_sources(snow_shot_settings PRIVATE
     include/snow_shot/presentation/components/cloudocrsettingswidget.h
     src/presentation/components/cloudocrsettingswidget.cpp
     include/snow_shot/presentation/components/cloudocrsettingscontrols.h
-    src/presentation/components/cloudocrsettingscontrols.cpp
-    include/snow_shot/presentation/components/cloudocrenginechoices.h
-    src/presentation/components/cloudocrenginechoices.cpp)
+    src/presentation/components/cloudocrsettingscontrols.cpp)
 target_link_libraries(snow_shot_settings PUBLIC snow_shot_permissions snow_shot_login_item
     snow_shot_store_lifecycle)
 qt_add_resources(snow_shot_settings "snow_shot_about_assets"
@@ -2855,14 +2876,13 @@ if(SNOW_SHOT_BUILD_TESTS)
         "${CMAKE_CURRENT_SOURCE_DIR}/../ci/native-smoke/community_cloud_ocr_widget_tests.cpp"
         src/presentation/components/cloudocrsettingswidget.cpp
         src/presentation/components/cloudocrsettingscontrols.cpp
-        src/network/communitycloudocrsettings.cpp
-        src/network/baidupaddleocrclient.cpp)
+        src/network/communitycloudocrsettings.cpp)
     target_include_directories(snow-shot-paddleocr-settings-widget-tests PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/include")
     target_compile_definitions(snow-shot-paddleocr-settings-widget-tests PRIVATE
         SNOW_CLOUD_OCR_ADQT_TEST=1)
     target_link_libraries(snow-shot-paddleocr-settings-widget-tests PRIVATE
-        adqt::widgets Qt6::Widgets Qt6::Network Qt6::Test)
+        adqt::widgets Qt6::Widgets Qt6::Network Qt6::Test snow_shot_paddleocr_client)
     if(WIN32)
         target_link_libraries(snow-shot-paddleocr-settings-widget-tests PRIVATE crypt32)
     endif()
@@ -3618,6 +3638,12 @@ if(SNOW_SHOT_BUILD_TESTS)
     )
     add_test(NAME snow-shot-settings-page-loading-tests
         COMMAND snow-shot-settings-page-loading-tests)
+    add_test(NAME snow-shot-translation-provider-drag-tests
+        COMMAND snow-shot-settings-page-loading-tests --translation-provider-drag-only -platform offscreen)
+    set_tests_properties(snow-shot-translation-provider-drag-tests PROPERTIES
+        LABELS "unit;community;community-fast" TIMEOUT 60
+        ENVIRONMENT "${_SNOW_SHOT_OFFSCREEN_QPA_ENVIRONMENT}"
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
     add_test(NAME snow-shot-community-cloud-ocr-settings-tests
         COMMAND snow-shot-settings-page-loading-tests --community-cloud-ocr-only -platform offscreen)
     set_tests_properties(snow-shot-community-cloud-ocr-settings-tests PROPERTIES
@@ -5017,6 +5043,7 @@ if(SNOW_SHOT_BUILD_TESTS)
         NAME snow-shot-history-metadata-lifecycle-tests
         COMMAND snow-shot-screenshot-history-tests --history-metadata-lifecycle-only
     )
+    set_property(TEST snow-shot-history-metadata-lifecycle-tests APPEND PROPERTY LABELS community community-fast)
     add_test(
         NAME snow-shot-selection-border-resize-tests
         COMMAND snow-shot-screenshot-history-tests --selection-border-resize-only
@@ -10188,7 +10215,7 @@ if(SNOW_SHOT_BUILD_TESTS)
     add_executable(snow-shot-free-translation-tests tests/free_translation_tests.cpp)
     target_link_libraries(snow-shot-free-translation-tests PRIVATE snow_shot_translation)
     add_test(NAME snow-shot-free-translation-tests COMMAND snow-shot-free-translation-tests)
-    set_tests_properties(snow-shot-free-translation-tests PROPERTIES LABELS "unit" TIMEOUT 30)
+    set_tests_properties(snow-shot-free-translation-tests PROPERTIES LABELS "unit;community;community-fast" TIMEOUT 90)
     add_executable(snow-shot-translation-language-detection-tests
         tests/translation_language_detection_tests.cpp)
     target_link_libraries(snow-shot-translation-language-detection-tests PRIVATE snow_shot_translation)
@@ -10270,7 +10297,7 @@ if(SNOW_SHOT_BUILD_TESTS)
     add_executable(snow-shot-paddleocr-client-tests
         tests/baidu_paddleocr_client_tests.cpp)
     target_link_libraries(snow-shot-paddleocr-client-tests PRIVATE
-        snow_shot_translation Qt6::Network Qt6::Core Qt6::Gui)
+        snow_shot_paddleocr_client Qt6::Network Qt6::Core Qt6::Gui)
     add_test(NAME snow-shot-paddleocr-client-tests
              COMMAND snow-shot-paddleocr-client-tests)
     set_tests_properties(snow-shot-paddleocr-client-tests PROPERTIES
@@ -15017,14 +15044,16 @@ if(SNOW_SHOT_BUILD_BENCHMARKS)
 endif()
 
 # The goal-completion CI builds a focused but cross-layer acceptance set:
-# PaddleOCR protocol, actual recognition sessions, Settings UI and persisted
-# configuration schema. These exercise independent app areas without compiling
-# every unrelated benchmark, Mini test executable or interactive harness.
+# PaddleOCR protocol, actual recognition sessions, Settings UI, screenshot
+# history metadata, translation providers and persisted configuration schema.
+# These exercise independent app areas without compiling unrelated benchmarks or Mini tests.
 if(SNOW_SHOT_BUILD_TESTS)
     add_custom_target(snow-shot-community-tests DEPENDS
+        snow-shot-free-translation-tests
         snow-shot-paddleocr-client-tests
         snow-shot-recognition-session-controller-tests
         snow-shot-settings-page-loading-tests
+        snow-shot-screenshot-history-tests
         snow-shot-configuration-schema-tests)
 endif()
 
@@ -15076,4 +15105,49 @@ if(SNOW_SHOT_BUILD_TESTS)
     add_test(NAME snow-shot-document-session-tests COMMAND snow-shot-recognition-session-controller-tests --document-only -platform offscreen)
     set_tests_properties(snow-shot-document-session-tests PROPERTIES LABELS "unit" TIMEOUT 90)
     endif()
+endif()
+
+# The Full Windows application and focused acceptance tests share the exact
+# clipboard publication implementation. Keep instrumented benchmarks and Mini
+# clones on their own compilation paths: their definitions can differ.
+# This is deliberately after source dependency/edition resolution and all
+# fixture source augmentation, so no later pass can re-add the translation unit.
+if(WIN32 AND SNOW_SHOT_RELEASE_STATIC AND NOT SNOW_APPS_BUILD_SNOW_SHOT_MINI)
+    set(_clipboard_source src/presentation/services/screenshotclipboardservice.cpp)
+    add_library(snow_shot_clipboard_service STATIC "${_clipboard_source}")
+    # Tests set directory-level link defaults (including the CLI test guard).
+    # A production component must never inherit that fixture dependency.
+    set_property(TARGET snow_shot_clipboard_service PROPERTY LINK_LIBRARIES "")
+    target_include_directories(snow_shot_clipboard_service PRIVATE include src/image)
+    target_link_libraries(snow_shot_clipboard_service PRIVATE
+        snow_shot_runtime_activity snow_shot_diagnostics snow_shot_image_codec
+        snow_shot_clipboard_placement Qt6::Widgets user32)
+    if(TARGET snow_shot_edition_full)
+        target_link_libraries(snow_shot_clipboard_service PRIVATE snow_shot_edition_full)
+    endif()
+    target_compile_features(snow_shot_clipboard_service PRIVATE cxx_std_20)
+    target_compile_definitions(snow_shot_clipboard_service PRIVATE
+        QT_MESSAGELOGCONTEXT $<$<CONFIG:Release>:QT_NO_DEBUG_OUTPUT>)
+    if(MSVC)
+        target_compile_options(snow_shot_clipboard_service PRIVATE /FS /utf-8
+            $<$<CONFIG:Release>:/Z7>)
+    endif()
+    snow_apply_release_options(snow_shot_clipboard_service POLICY speed)
+    foreach(_consumer IN ITEMS snow_shot
+            snow-shot-settings-page-loading-tests
+            snow-shot-recognition-session-controller-tests
+            snow-shot-settings-slider-commit-tests
+            snow-shot-clipboard-placement-tests)
+        if(TARGET "${_consumer}")
+            get_target_property(_consumer_sources "${_consumer}" SOURCES)
+            if(NOT "${_clipboard_source}" IN_LIST _consumer_sources)
+                message(FATAL_ERROR "Expected clipboard source in ${_consumer}")
+            endif()
+            list(REMOVE_ITEM _consumer_sources "${_clipboard_source}")
+            set_property(TARGET "${_consumer}" PROPERTY SOURCES "${_consumer_sources}")
+            target_link_libraries("${_consumer}" PRIVATE snow_shot_clipboard_service)
+        endif()
+    endforeach()
+    unset(_clipboard_source)
+    unset(_consumer_sources)
 endif()

@@ -864,6 +864,10 @@ so every moment on screen can be expressed clearly and shared easily</source>
             <translation>翻譯服務請求失敗（HTTP %1，代碼 %2）</translation>
         </message>
         <message>
+            <source>Translation service requires an API key</source>
+            <translation>翻譯服務需要 API Key</translation>
+        </message>
+        <message>
             <source>Translation service response is too large</source>
             <translation>翻譯服務回應過大</translation>
         </message>

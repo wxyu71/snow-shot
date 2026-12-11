@@ -151,101 +151,6 @@
         </message>
     </context>
     <context>
-        <name>CloudOcrSettingsWidget</name>
-        <message>
-            <source>Access Token</source>
-            <translation>Access Token</translation>
-        </message>
-        <message>
-            <source>Automatic</source>
-            <translation>Automatic</translation>
-        </message>
-        <message>
-            <source>Automatic selects a compatible model and switches on daily quota exhaustion.</source>
-            <translation>Automatic selects a compatible model and switches on daily quota exhaustion.</translation>
-        </message>
-        <message>
-            <source>Baidu PaddleOCR (AI Studio)</source>
-            <translation>Baidu PaddleOCR (AI Studio)</translation>
-        </message>
-        <message>
-            <source>Connection failed: %1</source>
-            <translation>Connection failed: %1</translation>
-        </message>
-        <message>
-            <source>Connection successful. Model: %1</source>
-            <translation>Connection successful. Model: %1</translation>
-        </message>
-        <message>
-            <source>Could not securely save PaddleOCR configuration.</source>
-            <translation>Could not securely save PaddleOCR configuration.</translation>
-        </message>
-        <message>
-            <source>Enter a valid HTTPS URL and Access Token before testing.</source>
-            <translation>Enter a valid HTTPS URL and Access Token before testing.</translation>
-        </message>
-        <message>
-            <source>Enter a valid HTTPS URL and Access Token for PaddleOCR.</source>
-            <translation>Enter a valid HTTPS URL and Access Token for PaddleOCR.</translation>
-        </message>
-        <message>
-            <source>Get Access Token</source>
-            <translation>Get Access Token</translation>
-        </message>
-        <message>
-            <source>HTML (local conversion)</source>
-            <translation>HTML (local conversion)</translation>
-        </message>
-        <message>
-            <source>OCR engine</source>
-            <translation>OCR engine</translation>
-        </message>
-        <message>
-            <source>Open the official AI Studio Access Token page</source>
-            <translation>Open the official AI Studio Access Token page</translation>
-        </message>
-        <message>
-            <source>Output format</source>
-            <translation>Output format</translation>
-        </message>
-        <message>
-            <source>PaddleOCR AI Studio API URL</source>
-            <translation>PaddleOCR AI Studio API URL</translation>
-        </message>
-        <message>
-            <source>PaddleOCR configuration saved.</source>
-            <translation>PaddleOCR configuration saved.</translation>
-        </message>
-        <message>
-            <source>PaddleOCR model</source>
-            <translation>PaddleOCR model</translation>
-        </message>
-        <message>
-            <source>Plain text</source>
-            <translation>Plain text</translation>
-        </message>
-        <message>
-            <source>Save</source>
-            <translation>Save</translation>
-        </message>
-        <message>
-            <source>Sends a small OCR sample directly to the selected PaddleOCR provider; this can consume API quota.</source>
-            <translation>Sends a small OCR sample directly to the selected PaddleOCR provider; this can consume API quota.</translation>
-        </message>
-        <message>
-            <source>Test connection</source>
-            <translation>Test connection</translation>
-        </message>
-        <message>
-            <source>Testing the OCR service...</source>
-            <translation>Testing the OCR service...</translation>
-        </message>
-        <message>
-            <source>The OCR service returned an empty result.</source>
-            <translation>The OCR service returned an empty result.</translation>
-        </message>
-    </context>
-    <context>
         <name>CloudUploadSettingsWidget</name>
         <message>
             <source>%1 (Copy %2)</source>
@@ -2014,6 +1919,10 @@
         <message>
             <source>Choose an image for the screenshot, pin-to-screen, full-screen canvas and screen recording toolbar rows. Clear the path to remove this skin</source>
             <translation>Choose an image for the screenshot, pin-to-screen, full-screen canvas and screen recording toolbar rows. Clear the path to remove this skin</translation>
+        </message>
+        <message>
+            <source>Choose and order translation providers</source>
+            <translation>Choose and order translation providers</translation>
         </message>
         <message>
             <source>Choose automatic window or window sub-element selection, or select manually</source>
@@ -6101,6 +6010,10 @@ Unavailable: %2</translation>
             <translation>API key</translation>
         </message>
         <message>
+            <source>API key required</source>
+            <translation>API key required</translation>
+        </message>
+        <message>
             <source>Add configuration</source>
             <translation>Add configuration</translation>
         </message>
@@ -6113,8 +6026,20 @@ Unavailable: %2</translation>
             <translation>Application secret</translation>
         </message>
         <message>
+            <source>Automatic selection may send text to multiple enabled services. Key-based services may charge fees.</source>
+            <translation>Automatic selection may send text to multiple enabled services. Key-based services may charge fees.</translation>
+        </message>
+        <message>
+            <source>Azure region</source>
+            <translation>Azure region</translation>
+        </message>
+        <message>
             <source>Baidu</source>
             <translation>Baidu</translation>
+        </message>
+        <message>
+            <source>Bilibili translation</source>
+            <translation>Bilibili translation</translation>
         </message>
         <message>
             <source>Cancel</source>
@@ -6153,6 +6078,10 @@ Unavailable: %2</translation>
             <translation>Delete configuration "%1"? If selected, another available service will be used</translation>
         </message>
         <message>
+            <source>Drag to change priority</source>
+            <translation>Drag to change priority</translation>
+        </message>
+        <message>
             <source>Edit</source>
             <translation>Edit</translation>
         </message>
@@ -6169,8 +6098,28 @@ Unavailable: %2</translation>
             <translation>Enter a full HTTP or HTTPS endpoint without embedded credentials or a fragment</translation>
         </message>
         <message>
+            <source>Free translation</source>
+            <translation>Free translation</translation>
+        </message>
+        <message>
+            <source>Google Cloud</source>
+            <translation>Google Cloud</translation>
+        </message>
+        <message>
+            <source>Google translation</source>
+            <translation>Google translation</translation>
+        </message>
+        <message>
             <source>Maximum simultaneous requests for this configuration across translation jobs (1-16)</source>
             <translation>Maximum simultaneous requests for this configuration across translation jobs (1-16)</translation>
+        </message>
+        <message>
+            <source>Microsoft Translator</source>
+            <translation>Microsoft Translator</translation>
+        </message>
+        <message>
+            <source>No API key required</source>
+            <translation>No API key required</translation>
         </message>
         <message>
             <source>No translation configurations added</source>
@@ -6207,6 +6156,10 @@ Unavailable: %2</translation>
         <message>
             <source>Unable to save configurations. Check that configuration storage is writable and try again</source>
             <translation>Unable to save configurations. Check that configuration storage is writable and try again</translation>
+        </message>
+        <message>
+            <source>Use in automatic selection</source>
+            <translation>Use in automatic selection</translation>
         </message>
         <message>
             <source>Youdao</source>

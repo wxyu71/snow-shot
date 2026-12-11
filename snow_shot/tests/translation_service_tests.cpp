@@ -556,8 +556,8 @@ void aiModelSelectionMigratesOnlyAfterDiscovery(const QString& directory) {
         service.refreshModels(true);
         waitUntil([&] { return !service.loadingModels(); }, "discover Fast and Expert Models");
         require(service.preferences().modelId == QStringLiteral("ai-model") &&
-                    translationModelIndex(service.models(), legacy) == 0 &&
-                    service.models().first().supportsVision,
+                    translationModelIndex(service.models(), legacy) >= 0 &&
+                    service.models().at(translationModelIndex(service.models(), legacy)).supportsVision,
                 "successful catalog migrates saved selections and exposes vision");
         QObject owner;
         auto* job = service.createJob({QStringLiteral("Hello")}, preferences, &owner);
@@ -669,7 +669,7 @@ void discoverySharesRequestsAndCancellation(const QString& directory) {
               "translation finishes after recognition subscriber cancellation");
     require(server.modelRequests == 1 && cancelledCompletions == 0 &&
                 service->preferences().modelId == QStringLiteral("free-translation") &&
-                service->models().size() == client.cachedChatModels().size() + 1,
+                service->models().size() == client.cachedChatModels().size() + 3,
             "translation and recognition share one independently cancellable catalog request");
 
     service->refreshModels();
@@ -1374,7 +1374,8 @@ void customModelsStayAvailableAndInvalidateTogether(const QString& directory) {
     auto& service = TranslationService::forClient(client, settings, QLocale::English);
     require(&service == &TranslationService::forClient(client, settings, QLocale::English),
             "consumers share the catalog and settings owner");
-    require(service.models().size() == 2 && service.models().first().supportsVision &&
+    require(service.models().size() == 4 &&
+                service.models().at(translationModelIndex(service.models(), model.selectionId())).supportsVision &&
                 service.preferences().modelId == model.selectionId(),
             "custom vision model is immediately eligible");
     {
@@ -1420,7 +1421,7 @@ void customModelsStayAvailableAndInvalidateTogether(const QString& directory) {
     model.supportsVision = false;
     require(settings.setValue(key, snow_shot::customAiModelsToJson({model})),
             "rename and change vision capability");
-    require(first->busy() && second->busy() && service.models().first().name == model.name,
+    require(first->busy() && second->busy() && service.models().at(translationModelIndex(service.models(), model.selectionId())).name == model.name,
             "display metadata edits preserve text translation");
     custom.finish(0);
     waitUntil([&] { return !first->busy(); }, "cache one completed result");
@@ -1740,7 +1741,7 @@ void catalogMetadataChangesPreservePreferenceWrites(const QString& directory) {
         require(refreshed && service.preferences() == preferences &&
                     settings.value(QStringLiteral("screenshot_translation/target_language")) ==
                         QStringLiteral("ja") &&
-                    service.models().first().name == model.name && preferenceNotifications == 1,
+                    service.models().at(translationModelIndex(service.models(), model.selectionId())).name == model.name && preferenceNotifications == 1,
                 "catalog refresh keeps persisted and published translation preferences aligned");
     }
 }

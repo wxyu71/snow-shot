@@ -25,9 +25,7 @@ set_tests_properties(snow-shot-community-native-paddleocr-tests PROPERTIES
 
 add_executable(snow-shot-community-native-settings-tests
     community_native_smoke_tests.cpp
-    "${SNOW_SHOT_ROOT}/snow_shot/src/network/communitycloudocrsettings.cpp"
-    "${SNOW_SHOT_ROOT}/snow_shot/src/presentation/components/cloudocrenginechoices.cpp"
-    "${SNOW_SHOT_ROOT}/snow_shot/include/snow_shot/presentation/components/cloudocrenginechoices.h")
+    "${SNOW_SHOT_ROOT}/snow_shot/src/network/communitycloudocrsettings.cpp")
 target_include_directories(snow-shot-community-native-settings-tests PRIVATE
     "${SNOW_SHOT_ROOT}/snow_shot/include")
 target_link_libraries(snow-shot-community-native-settings-tests PRIVATE
@@ -101,8 +99,7 @@ add_executable(snow-shot-community-native-cloud-ocr-widget-tests
     community_cloud_ocr_widget_tests.cpp
     cloud_ocr_qt_controls.cpp
     "${SNOW_SHOT_ROOT}/snow_shot/src/network/communitycloudocrsettings.cpp"
-    "${SNOW_SHOT_ROOT}/snow_shot/src/network/baidupaddleocrclient.cpp"
-    "${SNOW_SHOT_ROOT}/snow_shot/src/presentation/components/cloudocrenginechoices.cpp")
+    "${SNOW_SHOT_ROOT}/snow_shot/src/network/baidupaddleocrclient.cpp")
 target_include_directories(snow-shot-community-native-cloud-ocr-widget-tests PRIVATE
     "${SNOW_SHOT_ROOT}/snow_shot/include"
     "${SNOW_SHOT_ROOT}/ant_design_qt/packages/adqt_icon_core/src")

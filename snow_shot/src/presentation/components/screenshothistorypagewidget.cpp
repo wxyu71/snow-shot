@@ -170,6 +170,10 @@ QString sourceKey(storage::CaptureHistorySource source) {
         return QStringLiteral("current-monitor");
     case storage::CaptureHistorySource::FocusedWindow:
         return QStringLiteral("focused-window");
+    case storage::CaptureHistorySource::LocalOcr:
+        return QStringLiteral("local-ocr");
+    case storage::CaptureHistorySource::OnlineOcr:
+        return QStringLiteral("online-ocr");
     }
     return QStringLiteral("clipboard");
 }
@@ -792,6 +796,12 @@ class HistoryEntryWidget final : public HistoryEntryCard {
             break;
         case storage::CaptureHistorySource::FocusedWindow:
             m_sourceLabel->setText(HistoryEntryWidget::tr("Focused window"));
+            break;
+        case storage::CaptureHistorySource::LocalOcr:
+            m_sourceLabel->setText(HistoryEntryWidget::tr("Local OCR"));
+            break;
+        case storage::CaptureHistorySource::OnlineOcr:
+            m_sourceLabel->setText(HistoryEntryWidget::tr("Online OCR"));
             break;
         }
         m_editButton->setText(HistoryEntryWidget::tr("Edit"));
@@ -1837,7 +1847,9 @@ void ScreenshotHistoryPageWidget::retranslateUi() {
              sourceOption(QStringLiteral("file"), tr("Save as file")),
              sourceOption(QStringLiteral("pinned"), tr("Pin to screen")),
              sourceOption(QStringLiteral("current-monitor"), tr("Current monitor")),
-             sourceOption(QStringLiteral("focused-window"), tr("Focused window"))});
+             sourceOption(QStringLiteral("focused-window"), tr("Focused window")),
+             sourceOption(QStringLiteral("local-ocr"), HistoryEntryWidget::tr("Local OCR")),
+             sourceOption(QStringLiteral("online-ocr"), HistoryEntryWidget::tr("Online OCR"))});
         m_sourceFilter->setCurrentValues(selectedSources);
     }
     m_dateRangeFilter->setRangePlaceholders(tr("Start date"), tr("End date"));

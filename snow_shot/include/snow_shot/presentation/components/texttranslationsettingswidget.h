@@ -3,12 +3,18 @@
 
 #include "snow_shot/presentation/components/settingscustomwidget.h"
 #include "snow_shot/texttranslationconfiguration.h"
+#include "snow_shot/translation/translationproviderpriority.h"
 #include <QPointer>
 #include <array>
 #include <optional>
 
 class QVBoxLayout;
 class QLabel;
+class QFrame;
+class QDragEnterEvent;
+class QDragMoveEvent;
+class QDragLeaveEvent;
+class QDropEvent;
 namespace snow_shot::presentation::components::form_fields {
 class FormField;
 }
@@ -33,9 +39,16 @@ class TextTranslationSettingsWidget final : public SettingsCustomWidget {
 
   protected:
     void changeEvent(QEvent* event) override;
+    void dragEnterEvent(QDragEnterEvent* event) override;
+    void dragMoveEvent(QDragMoveEvent* event) override;
+    void dragLeaveEvent(QDragLeaveEvent* event) override;
+    void dropEvent(QDropEvent* event) override;
 
   private:
     void rebuild(bool force = false);
+    QStringList visibleProviderIds() const;
+    std::optional<int> dropIndex(const QString& id, int y, int* indicatorY = nullptr) const;
+    void savePriority(const snow_shot::translation::TranslationProviderPriority& priority);
     void openEditor(const QString& id = {});
     void copyModel(const QString& id);
     void deleteModel(const QString& id);
@@ -46,6 +59,8 @@ class TextTranslationSettingsWidget final : public SettingsCustomWidget {
     snow_shot::presentation::styles::ThemeColorScheme m_scheme;
     QVBoxLayout* m_rows = nullptr;
     std::optional<snow_shot::TextTranslationConfigurations> m_renderedConfigurations;
+    std::optional<snow_shot::translation::TranslationProviderPriority> m_renderedPriority;
+    QFrame* m_dropIndicator = nullptr;
     QLabel* m_title = nullptr;
     adqt::widgets::AdButton* m_add = nullptr;
     adqt::widgets::AdAlert* m_error = nullptr;

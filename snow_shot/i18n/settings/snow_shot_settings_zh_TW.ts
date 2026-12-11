@@ -151,101 +151,6 @@
         </message>
     </context>
     <context>
-        <name>CloudOcrSettingsWidget</name>
-        <message>
-            <source>Access Token</source>
-            <translation>存取權杖</translation>
-        </message>
-        <message>
-            <source>Automatic</source>
-            <translation>自動選擇</translation>
-        </message>
-        <message>
-            <source>Automatic selects a compatible model and switches on daily quota exhaustion.</source>
-            <translation>自動選擇相容模型，達到每日配額後切換。</translation>
-        </message>
-        <message>
-            <source>Baidu PaddleOCR (AI Studio)</source>
-            <translation>百度 PaddleOCR（AI Studio）</translation>
-        </message>
-        <message>
-            <source>Connection failed: %1</source>
-            <translation>連線失敗：%1</translation>
-        </message>
-        <message>
-            <source>Connection successful. Model: %1</source>
-            <translation>連線成功，辨識模型：%1</translation>
-        </message>
-        <message>
-            <source>Could not securely save PaddleOCR configuration.</source>
-            <translation>無法安全儲存 PaddleOCR 設定。</translation>
-        </message>
-        <message>
-            <source>Enter a valid HTTPS URL and Access Token before testing.</source>
-            <translation>請先輸入有效的 HTTPS 位址和存取權杖。</translation>
-        </message>
-        <message>
-            <source>Enter a valid HTTPS URL and Access Token for PaddleOCR.</source>
-            <translation>請輸入有效的 PaddleOCR HTTPS 位址和存取權杖。</translation>
-        </message>
-        <message>
-            <source>Get Access Token</source>
-            <translation>取得存取權杖</translation>
-        </message>
-        <message>
-            <source>HTML (local conversion)</source>
-            <translation>HTML（本機轉換）</translation>
-        </message>
-        <message>
-            <source>OCR engine</source>
-            <translation>辨識引擎</translation>
-        </message>
-        <message>
-            <source>Open the official AI Studio Access Token page</source>
-            <translation>開啟 AI Studio 官方存取權杖頁面</translation>
-        </message>
-        <message>
-            <source>Output format</source>
-            <translation>輸出格式</translation>
-        </message>
-        <message>
-            <source>PaddleOCR AI Studio API URL</source>
-            <translation>PaddleOCR AI Studio API 位址</translation>
-        </message>
-        <message>
-            <source>PaddleOCR configuration saved.</source>
-            <translation>PaddleOCR 設定已儲存。</translation>
-        </message>
-        <message>
-            <source>PaddleOCR model</source>
-            <translation>PaddleOCR 模型</translation>
-        </message>
-        <message>
-            <source>Plain text</source>
-            <translation>純文字</translation>
-        </message>
-        <message>
-            <source>Save</source>
-            <translation>儲存</translation>
-        </message>
-        <message>
-            <source>Sends a small OCR sample directly to the selected PaddleOCR provider; this can consume API quota.</source>
-            <translation>將一張小型測試影像直接傳送至 PaddleOCR，可能消耗 API 額度。</translation>
-        </message>
-        <message>
-            <source>Test connection</source>
-            <translation>測試連線</translation>
-        </message>
-        <message>
-            <source>Testing the OCR service...</source>
-            <translation>正在測試辨識服務…</translation>
-        </message>
-        <message>
-            <source>The OCR service returned an empty result.</source>
-            <translation>辨識服務傳回空結果。</translation>
-        </message>
-    </context>
-    <context>
         <name>CloudUploadSettingsWidget</name>
         <message>
             <source>%1 (Copy %2)</source>
@@ -2014,6 +1919,10 @@
         <message>
             <source>Choose an image for the screenshot, pin-to-screen, full-screen canvas and screen recording toolbar rows. Clear the path to remove this skin</source>
             <translation>為截圖、固定到螢幕視窗、全螢幕畫布與螢幕錄製工具列選擇影像。清空路徑可移除此佈景</translation>
+        </message>
+        <message>
+            <source>Choose and order translation providers</source>
+            <translation>選擇翻譯服務並調整優先順序</translation>
         </message>
         <message>
             <source>Choose automatic window or window sub-element selection, or select manually</source>
@@ -6101,6 +6010,10 @@ Unavailable: %2</source>
             <translation>API 金鑰</translation>
         </message>
         <message>
+            <source>API key required</source>
+            <translation>需要 API Key</translation>
+        </message>
+        <message>
             <source>Add configuration</source>
             <translation>新增設定</translation>
         </message>
@@ -6113,8 +6026,20 @@ Unavailable: %2</source>
             <translation>應用程式密鑰</translation>
         </message>
         <message>
+            <source>Automatic selection may send text to multiple enabled services. Key-based services may charge fees.</source>
+            <translation>自動選擇可能向多個已啟用服務傳送文字，Key 服務可能收費。</translation>
+        </message>
+        <message>
+            <source>Azure region</source>
+            <translation>Azure 區域</translation>
+        </message>
+        <message>
             <source>Baidu</source>
             <translation>百度</translation>
+        </message>
+        <message>
+            <source>Bilibili translation</source>
+            <translation>Bilibili 翻譯</translation>
         </message>
         <message>
             <source>Cancel</source>
@@ -6153,6 +6078,10 @@ Unavailable: %2</source>
             <translation>刪除設定「%1」？若目前已選用此設定，將改用其他可用服務</translation>
         </message>
         <message>
+            <source>Drag to change priority</source>
+            <translation>拖曳調整優先順序</translation>
+        </message>
+        <message>
             <source>Edit</source>
             <translation>編輯</translation>
         </message>
@@ -6169,8 +6098,28 @@ Unavailable: %2</source>
             <translation>請輸入完整的 HTTP 或 HTTPS 端點，不含嵌入式認證資訊或片段</translation>
         </message>
         <message>
+            <source>Free translation</source>
+            <translation>免費翻譯</translation>
+        </message>
+        <message>
+            <source>Google Cloud</source>
+            <translation>Google Cloud</translation>
+        </message>
+        <message>
+            <source>Google translation</source>
+            <translation>Google 翻譯</translation>
+        </message>
+        <message>
             <source>Maximum simultaneous requests for this configuration across translation jobs (1-16)</source>
             <translation>此設定在所有翻譯工作中的最大同時請求數（1-16）</translation>
+        </message>
+        <message>
+            <source>Microsoft Translator</source>
+            <translation>微軟翻譯</translation>
+        </message>
+        <message>
+            <source>No API key required</source>
+            <translation>無需 API Key</translation>
         </message>
         <message>
             <source>No translation configurations added</source>
@@ -6207,6 +6156,10 @@ Unavailable: %2</source>
         <message>
             <source>Unable to save configurations. Check that configuration storage is writable and try again</source>
             <translation>無法儲存設定。請檢查設定儲存位置是否可寫入，然後再試一次</translation>
+        </message>
+        <message>
+            <source>Use in automatic selection</source>
+            <translation>參與自動切換</translation>
         </message>
         <message>
             <source>Youdao</source>

@@ -1521,6 +1521,10 @@ bool ScreenshotController::Impl::ensureRecognitionFeature() {
             [this](std::unique_ptr<QMimeData> mime, auto publication, bool userInitiated) {
                 return commitRecognitionCopy(std::move(mime), publication, userInitiated);
             },
+            [this](const QImage& source, bool online) {
+                return !m_mcpObserving && m_historyService &&
+                       m_historyService->recordOcrImage(source, online);
+            },
         },
         &owner);
     QObject::connect(m_ocrController.get(), &ScreenshotOcrController::textResultChanged, &owner,

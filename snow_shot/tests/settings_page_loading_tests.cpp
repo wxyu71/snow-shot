@@ -5,6 +5,7 @@
 #include "snow_shot/presentation/components/formfields.h"
 #include "snow_shot/presentation/components/pathinput.h"
 #include "snow_shot/presentation/components/toolbareditorsettingswidget.h"
+#include "snow_shot/presentation/components/texttranslationsettingswidget.h"
 #include "snow_shot/presentation/globalshortcutmanager.h"
 #include "snow_shot/presentation/screenshottoolbarlayoutmodel.h"
 #include "snow_shot/presentation/languagemanager.h"
@@ -519,6 +520,53 @@ void toolbarReorderingKeepsPageStable(const settings::SettingsRegistry& registry
     }
 }
 
+void translationProviderDragOrder(settings::SettingsRuntimeSession& session) {
+    using namespace snow_shot::translation;
+    const auto original = session.textTranslationConfigurations();
+    const auto originalPriority = session.translationProviderPriority();
+    const snow_shot::TextTranslationConfiguration configured{
+        QStringLiteral("33333333-3333-4333-8333-333333333333"), QStringLiteral("Fixture DeepL"),
+        QStringLiteral("deepl"), QStringLiteral("https://example.invalid/translate"),
+        QStringLiteral("fixture-key"), {}, 2};
+    require(session.applyTextTranslationConfigurations({configured}) &&
+                session.applyTranslationProviderPriority(TranslationProviderPriority{}),
+            "prepare isolated provider settings");
+    TextTranslationSettingsWidget widget(session);
+    widget.resize(800, 500);
+    widget.show();
+    drainEvents();
+    auto* bili = widget.findChild<QWidget*>(QStringLiteral("textTranslationRow:") + freeTranslationId);
+    auto* google = widget.findChild<QWidget*>(QStringLiteral("textTranslationRow:") + googleTranslationId);
+    auto* key = widget.findChild<QWidget*>(QStringLiteral("textTranslationRow:") + configured.id);
+    require(bili && google && key && bili->geometry().top() < google->geometry().top() &&
+                google->geometry().top() < key->geometry().top(), "free services appear first");
+    require(widget.findChild<QWidget*>(QStringLiteral("translation-provider-item-") + googleTranslationId),
+            "native drag handle is materialized");
+    const auto drop = [&widget](const QString& id, const QPoint& point) {
+        QMimeData mime;
+        mime.setData("application/x-snow-shot-translation-provider", id.toUtf8());
+        QDragEnterEvent enter(QPointF(point), Qt::MoveAction, &mime, Qt::LeftButton,
+                              Qt::NoModifier);
+        QCoreApplication::sendEvent(&widget, &enter);
+        QDropEvent event(QPointF(point), Qt::MoveAction, &mime, Qt::LeftButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(&widget, &event);
+        return event.isAccepted();
+    };
+    require(!drop(configured.selectionId(), QPoint(10, bili->geometry().top() + 1)),
+            "credentialed provider cannot cross into no-key group");
+    require(drop(googleTranslationId, QPoint(10, bili->geometry().top() + 1)),
+            "drop reorders free services");
+    drainEvents();
+    require(session.translationProviderPriority().order.first() == googleTranslationId &&
+                !session.translationProviderPriority().enabled.contains(configured.selectionId()),
+            "drag persists the order without enabling paid profiles");
+    require(snow_shot::storage::ApplicationStorage::instance().flushNow().success,
+            "priority persists to storage");
+    require(session.applyTextTranslationConfigurations(original) &&
+                session.applyTranslationProviderPriority(originalPriority),
+            "restore fixture settings");
+}
+
 void communityCloudOcrSettings(const settings::SettingsRegistry& registry,
                                settings::SettingsRuntimeSession& session) {
     // Legacy Vision/HTML/LaTeX preferences must never override the Community
@@ -553,18 +601,22 @@ void communityCloudOcrSettings(const settings::SettingsRegistry& registry,
     auto* token = page.findChild<QLineEdit*>(QStringLiteral("paddleOcrAccessToken"));
     auto* model = page.findChild<adqt::widgets::AdComboBox*>(QStringLiteral("paddleOcrModel"));
     auto* save = page.findChild<QPushButton*>(QStringLiteral("paddleOcrSave"));
+    auto* advanced = page.findChild<QPushButton*>(QStringLiteral("paddleOcrAdvanced"));
     auto* testConnection = page.findChild<QPushButton*>(QStringLiteral("paddleOcrTestConnection"));
     auto* status = page.findChild<QLabel*>(QStringLiteral("paddleOcrConnectionStatus"));
-    require(widget && engine && output && endpoint && token && model && save && testConnection &&
+    require(widget && output && endpoint && token && model && advanced && testConnection &&
                 status,
             "Online OCR settings materialize the real PaddleOCR controls");
     require(page.findChild<adqt::widgets::AdComboBox*>(QStringLiteral("onlineOcrVisionModel")) ==
                     nullptr &&
-                engine->options().size() == 1 &&
-                engine->currentValue().toString() == QStringLiteral("paddleocr") &&
-                engine->options().first().value.toString() == QStringLiteral("paddleocr") &&
-                !engine->isEnabled(),
-            "Community Online OCR exposes only the fixed PaddleOCR provider");
+                !engine && !save,
+            "Community Online OCR has no redundant engine selector or Save button");
+    require(!model->isVisible() && !output->isVisible(),
+            "Online OCR advanced settings are initially collapsed");
+    advanced->click();
+    drainEvents();
+    require(model->isVisible() && output->isVisible(),
+            "Online OCR advanced settings reveal model and output controls");
     const auto outputOptions = output->options();
     const auto hasOutputFormat = [&outputOptions](const QString& format) {
         return std::any_of(
@@ -592,9 +644,9 @@ void communityCloudOcrSettings(const settings::SettingsRegistry& registry,
 
     endpoint->setText(QStringLiteral("not-a-url"));
     token->setText(QStringLiteral("token"));
-    save->click();
-    drainEvents();
-    require(status->text().contains(QStringLiteral("valid HTTPS URL")),
+    require(QTest::qWaitFor([&] {
+                return status->text().contains(QStringLiteral("valid HTTPS API URL"));
+            }),
             "invalid Cloud OCR settings are rejected by the real widget");
 
     endpoint->setText(QStringLiteral("http://127.0.0.1:5102"));
@@ -607,10 +659,13 @@ void communityCloudOcrSettings(const settings::SettingsRegistry& registry,
                 output->currentValue().toString() == QStringLiteral("text"),
             "PP-OCRv6 exposes only its supported text and JSONL output formats");
     output->setCurrentValue(QStringLiteral("jsonl"));
-    save->click();
-    drainEvents();
+    require(QTest::qWaitFor([] {
+                return snow_shot::network::readCommunityCloudOcrSettings().outputFormat ==
+                       QStringLiteral("jsonl");
+            }),
+            "Online OCR edits are saved automatically");
     const auto stored = snow_shot::network::readCommunityCloudOcrSettings();
-    require(status->text() == QStringLiteral("PaddleOCR configuration saved.") &&
+    require(status->text().isEmpty() &&
                 stored.apiUrl == QStringLiteral("http://127.0.0.1:5102") &&
                 stored.accessToken == QStringLiteral("native-test-token") &&
                 stored.model == QStringLiteral("PP-OCRv6") &&
@@ -2606,6 +2661,11 @@ int main(int argc, char** argv) {
                 "appearance reset must preserve the shake preference");
         require(session.reset(Reset::PinToScreenBehavior) && preferences.shakeWindowToHideOthers(),
                 "interaction reset must enable shaking again");
+        storage.shutdown();
+        return 0;
+    }
+    if (application.arguments().contains(QStringLiteral("--translation-provider-drag-only"))) {
+        translationProviderDragOrder(session);
         storage.shutdown();
         return 0;
     }

@@ -79,6 +79,10 @@
             <translation>正在加载预览…</translation>
         </message>
         <message>
+            <source>Local OCR</source>
+            <translation>离线识别</translation>
+        </message>
+        <message>
             <source>More</source>
             <translation>更多</translation>
         </message>

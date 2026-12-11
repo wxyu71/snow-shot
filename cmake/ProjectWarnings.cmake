@@ -150,6 +150,12 @@ function(snow_apply_release_options target)
         if(NOT _native_codegen)
             target_compile_options("${target}" PRIVATE $<$<CONFIG:Release>:/GL>)
             target_link_options("${target}" PRIVATE $<$<CONFIG:Release>:/LTCG>)
+            # Keep all production optimization flags, but use the available
+            # runner cores (MSVC otherwise defaults to four codegen threads).
+            if("$ENV{SNOW_CI_LTCG_THREADS}" MATCHES "^[1-8]$")
+                target_link_options("${target}" PRIVATE
+                    "$<$<CONFIG:Release>:/CGTHREADS:$ENV{SNOW_CI_LTCG_THREADS}>")
+            endif()
         endif()
     elseif(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
         target_compile_options("${target}" PRIVATE

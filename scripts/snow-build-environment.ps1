@@ -224,7 +224,7 @@ function Get-SnowQtKitVersion {
     return ""
 }
 
-function Test-SnowQtDevelopmentModules {
+function Test-SnowQtDevelopmentModuleSet {
     param([Parameter(Mandatory = $true)][string]$Qt6Dir)
 
     foreach ($component in @("Qt6Concurrent", "Qt6Test")) {
@@ -257,11 +257,19 @@ function Get-SnowStaticQtLtcgEnabled {
         [ValidateSet("Debug", "Release")][string]$Configuration = "Release",
         [ValidateSet("x64", "arm64")][string]$Architecture = "x64"
     )
+    # The native-only CI kit uses identical static CRT, codecs, sources and
+    # configuration, but machine objects avoid repeatedly optimizing Qt at link.
+    if ($env:SNOW_CI_NATIVE_QT_NO_LTCG -eq '1') {
+        if ($env:CI -ne 'true' -or $env:SNOW_CI_BUILD_LANE -ne 'native') {
+            throw 'Native-only Qt policy is restricted to the CI native lane.'
+        }
+        return $false
+    }
     # MSVC 14.51 ARM64 LTCG emits invalid stack-cookie return sequences.
     return $Configuration -ceq "Release" -and $Architecture -ceq "x64"
 }
 
-function Get-SnowStaticQtBuildOptions {
+function Get-SnowStaticQtBuildPolicy {
     param(
         [ValidateSet("Debug", "Release")][string]$Configuration = "Release",
         [ValidateSet("x64", "arm64")][string]$Architecture = "x64"
@@ -350,7 +358,7 @@ function Test-SnowStaticQtStamp {
     return $true
 }
 
-function Test-SnowQtHostToolHashes {
+function Test-SnowQtHostToolHashSet {
     param([Parameter(Mandatory = $true)][object]$Stamp,
         [Parameter(Mandatory = $true)][string]$Prefix)
     if ($Stamp.SchemaVersion -eq 5) { return $true }
@@ -423,7 +431,7 @@ function Test-SnowValidatedStaticQtKit {
         $stamp = Get-Content -LiteralPath $stampPath -Raw | ConvertFrom-Json
         if (-not (Test-SnowStaticQtStamp -Stamp $stamp -Architecture $Architecture)) { return $false }
         if ($stamp.SchemaVersion -ne 5 -and $stamp.HostArchitecture -ceq $Architecture) {
-            return Test-SnowQtHostToolHashes -Stamp $stamp -Prefix $prefix
+            return Test-SnowQtHostToolHashSet -Stamp $stamp -Prefix $prefix
         }
         return $true
     }
@@ -494,7 +502,7 @@ function Resolve-SnowQtDir {
             if (-not (Test-Path -LiteralPath $configurationTargets -PathType Leaf)) { continue }
         }
         if ($Preset -match '-performance$' -and
-            -not (Test-SnowQtDevelopmentModules -Qt6Dir $resolved)) {
+            -not (Test-SnowQtDevelopmentModuleSet -Qt6Dir $resolved)) {
             continue
         }
         if ($target -and $target.IsStatic -and
@@ -526,6 +534,7 @@ function Resolve-SnowQtDir {
 }
 
 function Set-SnowQtEnvironment {
+    [CmdletBinding(SupportsShouldProcess)]
     param(
         [string]$Qt6Dir = "",
         [string]$Preset = "",
@@ -534,6 +543,7 @@ function Set-SnowQtEnvironment {
     )
 
     $qtDir = Resolve-SnowQtDir -Qt6Dir $Qt6Dir -Preset $Preset -Architecture $Architecture
+    if (-not $PSCmdlet.ShouldProcess('Current process environment', 'Configure the validated Qt kit')) { return }
     $env:SNOW_QT_STATIC_DIR = $qtDir
     $env:Qt6_DIR = $qtDir
     $env:QTDIR = [System.IO.Path]::GetFullPath((Join-Path $qtDir "..\..\.."))
@@ -684,6 +694,9 @@ function Add-SnowMsvcToolsToPath {
 }
 
 function Set-SnowVcpkgEnvironment {
+    [CmdletBinding(SupportsShouldProcess)]
+    param()
+    if (-not $PSCmdlet.ShouldProcess('Current process environment', 'Configure vcpkg')) { return }
     $env:VCPKG_ROOT = Join-Path $script:SnowRepoRoot ".tools\vcpkg"
     # Let vcpkg accept installed tools meeting its minimum versions, downloading
     # a suitable tool when needed. Neither force flag permits that normal policy.
@@ -709,7 +722,9 @@ function Get-SnowRustToolchainInfo {
 }
 
 function Set-SnowBuildEnvironment {
+    [CmdletBinding(SupportsShouldProcess)]
     param([string]$Preset = "")
+    if (-not $PSCmdlet.ShouldProcess('Current process environment', 'Configure the native build toolchain')) { return }
 
     $target = if ($Preset) { Get-SnowWindowsTarget -Preset $Preset } else { Get-SnowWindowsTarget }
     $msvcBin = Add-SnowMsvcToolsToPath -Architecture $target.Architecture
@@ -798,3 +813,12 @@ function Resolve-SnowExecutable {
     if (-not $match) { throw "$Name was not found under $buildRoot ($configuration)." }
     return $match
 }
+
+# Compatibility for existing dot-sourced build scripts.
+Set-Alias -Name Test-SnowQtDevelopmentModules -Value Test-SnowQtDevelopmentModuleSet
+
+# Compatibility for existing dot-sourced build scripts.
+Set-Alias -Name Get-SnowStaticQtBuildOptions -Value Get-SnowStaticQtBuildPolicy
+
+# Compatibility for existing dot-sourced build scripts.
+Set-Alias -Name Test-SnowQtHostToolHashes -Value Test-SnowQtHostToolHashSet
