@@ -63,6 +63,72 @@ jobs:
           (report / "reviewed-resolutions.diff").write_bytes(git("diff", "--cached", "--binary", "bceed7a13f56c09dd6b8036350be8cd181f8ccdd", "--", *resolved))
           print("Verified and staged 7 reviewed resolutions; no commit or push.")
           PY
+          python3 - <<'PY'
+          import pathlib, re, subprocess
+          def git(*args):
+              return subprocess.check_output(['git', *args])
+          assert git('rev-parse','HEAD').strip() == b'bd5ea7d4fc3258703df307154dd840adddf1800f'
+          assert git('rev-parse','MERGE_HEAD').strip() == b'bceed7a13f56c09dd6b8036350be8cd181f8ccdd'
+          pattern = re.compile(r'^<<<<<<<[^\n]*\n(.*?)^\|\|\|\|\|\|\|[^\n]*\n(.*?)^=======\n(.*?)^>>>>>>>[^\n]*\n', re.M|re.S)
+          resolved = []
+          def resolve(path, handlers):
+              f = pathlib.Path(path)
+              matches = list(pattern.finditer(f.read_text()))
+              assert len(matches) == len(handlers), (path, len(matches))
+              it = iter(handlers)
+              content = pattern.sub(lambda m: next(it)(m[1],m[2],m[3]), f.read_text())
+              f.write_text(content)
+              subprocess.check_call(['git','add','--',path])
+              resolved.append(path)
+          def ours(o,b,t): return o
+          def both(o,b,t): return o+t
+          # Retain Community release version and explicitly maintained distribution docs.
+          resolve('CMakeLists.txt', [ours])
+          for path in ('README.md','README.zh-CN.md'):
+              resolve(path,[ours])
+              assert pathlib.Path(path).read_bytes() == git('show',f'HEAD:{path}')
+          path='docs/snow-shot-msix.md'
+          assert git('merge-base','--is-ancestor','54f9ed59e','HEAD') == b''
+          assert {int(line.split()[2]) for line in git('ls-files','-u','--',path).splitlines()} == {1,3}
+          subprocess.check_call(['git','rm','-f','--',path]); resolved.append(path)
+          # Preserve Community test registration alongside upstream export task coverage.
+          resolve('snow_shot/CMakeLists.txt',[both])
+          # Preserve upstream free provider task creation without restoring paid-service dispatch.
+          resolve('snow_shot/src/app/translationservice.cpp',[lambda o,b,t:t[:t.index('    const bool builtIn')]])
+          resolve('snow_shot/src/presentation/services/screenshotcontroller.cpp',[lambda o,b,t:t+'#include "snow_shot/customaimodelconfiguration.h"\n'])
+          # Upstream now returns void; keep test-only bypass restricted.
+          resolve('snow_shot/src/presentation/capture/screenshotscrollingcapturecontroller.cpp',[lambda o,b,t:'''        bool captureApplicationUi = context.captureUiInScrollingScreenshot();
+          #ifdef SNOW_SHOT_CONTROLLER_LIFETIME_TESTS
+                  captureApplicationUi =
+                      captureApplicationUi ||
+                      QCoreApplication::arguments().contains(QStringLiteral("--e2e-allow-overlay-capture"));
+          #endif
+                  if (captureApplicationUi || overlay == nullptr)
+                      return;
+          '''])
+          # Retain upstream presentation lifecycle, adapt settings signal to local transactions.
+          resolve('snow_shot/src/presentation/services/selectedtexttranslationcoordinator.cpp',[
+              lambda o,b,t:'''            &SelectedTextTranslationCoordinator::finishCapturePresentation);
+              connect(&configuration, &storage::ConfigurationStore::committedKeysChanged, this,
+                      [this](const QStringList& keys) {
+                          if (!keys.contains(kMasterKey) && !keys.contains(kStandaloneKey))
+                              return;
+                          cancelCapture();
+                          if (!m_configuration.value(kMasterKey).toBool() ||
+                              !m_configuration.value(kStandaloneKey).toBool()) {
+                              m_window->close();
+                          }
+                      });
+          ''',lambda o,b,t:t])
+          resolve('snow_shot/src/presentation/settings/settingsbackend.cpp',[
+              lambda o,b,t:t,lambda o,b,t:t,lambda o,b,t:t.replace('},\n            storage::ConfigurationWriteOrigin::Reset);','});')])
+          assert not git('ls-files','-u','--',*resolved)
+          subprocess.check_call(['git','diff','--cached','--check','--',*resolved])
+          for p in resolved:
+              print('RESOLVED',p)
+          assert len(git('diff','--name-only','--diff-filter=U').splitlines()) == 7
+          print('Remaining unmerged paths: 7')
+          PY
           git status --porcelain=v1 >"$report/status.txt"
           git ls-files -u >"$report/unmerged-index.txt"
           git diff --name-only --diff-filter=U | tee "$report/conflicts.txt"
