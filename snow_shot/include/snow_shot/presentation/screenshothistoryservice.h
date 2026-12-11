@@ -48,6 +48,7 @@ class ScreenshotHistoryService final : public QObject {
     ~ScreenshotHistoryService();
 
     [[nodiscard]] std::optional<ScreenshotHistoryEntry> snapshotCurrent(bool persistent) const;
+    [[nodiscard]] bool recordOcrImage(const QImage& image, bool online);
     void commit(ScreenshotHistoryEntry entry);
     [[nodiscard]] bool navigateToRecord(const QString& recordId);
     [[nodiscard]] bool canNavigatePrevious();
@@ -71,6 +72,8 @@ class ScreenshotHistoryService final : public QObject {
 
   private:
     friend class ScreenshotHistoryServiceTestAccess;
+    [[nodiscard]] std::optional<ScreenshotHistoryEntry>
+    snapshotCurrent(bool persistent, bool resultOnly) const;
 
     struct PendingWrite {
         QString entryId;

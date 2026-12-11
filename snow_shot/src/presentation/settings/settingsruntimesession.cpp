@@ -826,6 +826,7 @@ void SettingsRuntimeSession::refreshField(const QString& fieldId,
 
 void SettingsRuntimeSession::refreshAll() {
     m_refreshPending = false;
+    emit translationProviderPriorityChanged();
     for (const SettingsFieldDescriptor& descriptor : m_registry.fields()) {
         refreshField(descriptor.id);
         refreshOptions(descriptor);

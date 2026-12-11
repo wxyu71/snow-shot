@@ -208,8 +208,16 @@
     <context>
         <name>TranslationService</name>
         <message>
+            <source>API key required</source>
+            <translation>API key required</translation>
+        </message>
+        <message>
             <source>General models</source>
             <translation>General models</translation>
+        </message>
+        <message>
+            <source>No API key required</source>
+            <translation>No API key required</translation>
         </message>
         <message>
             <source>Translation models</source>
@@ -245,12 +253,20 @@
     <context>
         <name>snow_shot::translation::TranslationJob</name>
         <message>
+            <source>No translation services are available</source>
+            <translation>No translation services are available</translation>
+        </message>
+        <message>
             <source>The model returned no content</source>
             <translation>The model returned no content</translation>
         </message>
         <message>
             <source>Translation request could not be prepared</source>
             <translation>Translation request could not be prepared</translation>
+        </message>
+        <message>
+            <source>Translation request timed out</source>
+            <translation>Translation request timed out</translation>
         </message>
         <message>
             <source>Translation service is unavailable</source>
@@ -260,12 +276,24 @@
     <context>
         <name>snow_shot::translation::TranslationService</name>
         <message>
+            <source>Automatic selection</source>
+            <translation>Automatic selection</translation>
+        </message>
+        <message>
+            <source>Bilibili translation</source>
+            <translation>Bilibili translation</translation>
+        </message>
+        <message>
             <source>Fast Translation</source>
             <translation>Fast Translation</translation>
         </message>
         <message>
             <source>Free translation</source>
             <translation>Free translation</translation>
+        </message>
+        <message>
+            <source>Google translation</source>
+            <translation>Google translation</translation>
         </message>
         <message>
             <source>Model configuration changed. Retry to use the updated settings</source>

@@ -1,3 +1,4 @@
+#include <QUrlQuery>
 #include "snow_shot/network/proxyconfiguration.h"
 #include "snow_draw_engine_qt/snow_canvas_image.h"
 #include "snow_shot/platform/applicationqos.h"
@@ -1130,7 +1131,10 @@ void SnowShotApiClient::rebuildAvailableModels() {
 void SnowShotApiClient::appendLocalModels(QVector<SnowShotChatModel>& models) const {
     for (const auto& config : m_textTranslations)
         models.push_back(
-            {config.selectionId(), config.name, false, QStringLiteral("text-translation"), false});
+            {config.selectionId(), config.name, false,
+             config.provider == u"deeplx" && config.apiKey.isEmpty()
+                 ? QStringLiteral("text-translation-no-key")
+                 : QStringLiteral("text-translation"), false});
     for (const auto& model : m_customModels) {
         models.push_back({model.selectionId(), model.name, model.supportsReasoning,
                           QStringLiteral("default"), model.supportsVision});
@@ -1352,6 +1356,8 @@ SnowShotApiClient::fetchChatModels(const QString& locale, QObject* receiver,
                     }
                     if (!parsed.id.isEmpty() && !parsed.name.isEmpty() &&
                         parsed.id != snow_shot::translation::freeTranslationId &&
+                        parsed.id != snow_shot::translation::googleTranslationId &&
+                        parsed.id != snow_shot::translation::automaticTranslationId &&
                         !parsed.id.startsWith(QStringLiteral("custom:")) &&
                         !parsed.id.startsWith(QStringLiteral("translation:"))) {
                         result.models.push_back(std::move(parsed));
@@ -1536,7 +1542,8 @@ SnowShotApiClient::RequestToken SnowShotApiClient::requestTranslationJson(
 SnowShotApiClient::RequestToken
 SnowShotApiClient::streamTranslation(const SnowShotTranslationRequest& input, QObject* receiver,
                                      TranslationDelta delta, TranslationCompletion completion) {
-    if (input.model.startsWith(QStringLiteral("translation:")))
+    if (input.model == snow_shot::translation::googleTranslationId ||
+        input.model.startsWith(QStringLiteral("translation:")))
         return enqueueTextTranslation(input, receiver, std::move(delta), std::move(completion));
     const auto* custom = customModel(input.model);
     const bool freeTranslation = input.model == snow_shot::translation::freeTranslationId;
@@ -2445,6 +2452,16 @@ void SnowShotApiClient::finishTranslation(RequestToken token, SnowShotTranslatio
         result.error = tr("Image recognition timed out. Try a smaller area");
         result.code = QStringLiteral("recognition_timeout");
     }
+    if (result.httpStatus == 429 && request->reply) {
+        const auto header = request->reply->rawHeader("Retry-After").trimmed();
+        bool valid = false;
+        const qint64 seconds = header.toLongLong(&valid);
+        constexpr qint64 maxDelay = 365LL * 24 * 60 * 60 * 1000;
+        if (valid && seconds >= 0)
+            result.retryAfterMs = std::min(seconds, maxDelay / 1000) * 1000;
+        else if (const auto date = QDateTime::fromString(QString::fromLatin1(header), Qt::RFC2822Date); date.isValid())
+            result.retryAfterMs = std::clamp<qint64>(QDateTime::currentDateTimeUtc().msecsTo(date), 0, maxDelay);
+    }
     if (request->freeTranslation && !result.cancelled && !result.succeeded())
         result.error = snow_shot::translation::freeTranslationErrorText();
     if (request->expertTableConversation && result.succeeded())
@@ -2479,6 +2496,9 @@ void SnowShotApiClient::finishTranslation(RequestToken token, SnowShotTranslatio
 
 const snow_shot::TextTranslationConfiguration*
 SnowShotApiClient::textTranslation(const QString& id) const {
+    // Built-in public service is not a persisted user credential profile.
+    if (id == snow_shot::translation::googleTranslationId)
+        return &m_googleTranslation;
     for (const auto& config : m_textTranslations)
         if (config.selectionId() == id)
             return &config;
@@ -2487,6 +2507,16 @@ SnowShotApiClient::textTranslation(const QString& id) const {
 
 bool SnowShotApiClient::isTextTranslation(const QString& id) const {
     return textTranslation(id) != nullptr;
+}
+bool SnowShotApiClient::textTranslationAvailableForAutomatic(const QString& id) const {
+    const auto* config = textTranslation(id);
+    if (!config)
+        return false;
+    if (id == snow_shot::translation::googleTranslationId || config->provider == u"deeplx")
+        return true;
+    return !config->apiKey.isEmpty() &&
+           ((config->provider != u"baidu" && config->provider != u"youdao") ||
+            !config->applicationId.isEmpty());
 }
 
 int SnowShotApiClient::translationConcurrency(const QString& id) const {
@@ -2509,7 +2539,7 @@ void SnowShotApiClient::setTextTranslationConfigurations(
         const auto* current = textTranslation(old.selectionId());
         if (current != nullptr && current->endpoint == old.endpoint &&
             current->provider == old.provider && current->apiKey == old.apiKey &&
-            current->applicationId == old.applicationId)
+            current->applicationId == old.applicationId && current->region == old.region)
             continue;
         const auto tokens = m_requests.keys();
         for (const auto token : tokens) {
@@ -2586,6 +2616,14 @@ void SnowShotApiClient::startTextTranslation(RequestToken token) {
         return;
     }
     const auto config = *configuration;
+    if ((config.provider == u"google-cloud" || config.provider == u"microsoft") &&
+        config.apiKey.isEmpty()) {
+        SnowShotTranslationResult result;
+        result.httpStatus = 401;
+        result.error = tr("Translation service requires an API key");
+        finishTranslation(token, result);
+        return;
+    }
     const QByteArray body = snow_shot::text_translation::body(
         config, state->translationInput, QUuid::createUuid().toString(QUuid::WithoutBraces),
         QString::number(QDateTime::currentSecsSinceEpoch()));
@@ -2594,10 +2632,36 @@ void SnowShotApiClient::startTextTranslation(RequestToken token) {
         result.error = body.isEmpty()
                            ? tr("This service does not support the selected language combination")
                            : tr("The text is too large to translate");
+        result.code = body.isEmpty() ? QStringLiteral("unsupported_language")
+                                     : QStringLiteral("text_too_large");
         finishTranslation(token, result);
         return;
     }
-    QNetworkRequest request(QUrl(config.endpoint));
+    QUrl endpoint(config.endpoint);
+    const bool googleWeb = config.provider == QStringLiteral("google-web");
+    if (googleWeb) {
+        // Keep the complete encoded URL bounded. No credentials or browser headers are added.
+        if (body.size() > 7000) {
+            SnowShotTranslationResult result;
+            result.error = tr("The text is too large to translate");
+            result.code = QStringLiteral("provider_text_too_large");
+            finishTranslation(token, result);
+            return;
+        }
+        endpoint.setQuery(QString::fromLatin1(body), QUrl::StrictMode);
+    }
+    if (config.provider == u"microsoft") {
+        QUrlQuery query(endpoint);
+        query.removeAllQueryItems(QStringLiteral("api-version"));
+        query.removeAllQueryItems(QStringLiteral("from"));
+        query.removeAllQueryItems(QStringLiteral("to"));
+        query.addQueryItem(QStringLiteral("api-version"), QStringLiteral("3.0"));
+        if (state->translationInput.sourceLanguage != u"auto")
+            query.addQueryItem(QStringLiteral("from"), state->translationInput.sourceLanguage);
+        query.addQueryItem(QStringLiteral("to"), state->translationInput.targetLanguage);
+        endpoint.setQuery(query);
+    }
+    QNetworkRequest request(endpoint);
     QHttp1Configuration http1;
     http1.setNumberOfConnectionsPerHost(16);
     request.setHttp1Configuration(http1);
@@ -2605,7 +2669,8 @@ void SnowShotApiClient::startTextTranslation(RequestToken token) {
                          QNetworkRequest::SameOriginRedirectPolicy);
     request.setHeader(
         QNetworkRequest::ContentTypeHeader,
-        (config.provider == QStringLiteral("deepl") || config.provider == QStringLiteral("deeplx"))
+        (config.provider == u"deepl" || config.provider == u"deeplx" ||
+         config.provider == u"google-cloud" || config.provider == u"microsoft")
             ? QStringLiteral("application/json")
             : QStringLiteral("application/x-www-form-urlencoded"));
     request.setRawHeader("Accept", "application/json");
@@ -2613,8 +2678,16 @@ void SnowShotApiClient::startTextTranslation(RequestToken token) {
         request.setRawHeader("Authorization", "DeepL-Auth-Key " + config.apiKey.toUtf8());
     if (config.provider == QStringLiteral("deeplx") && !config.apiKey.isEmpty())
         request.setRawHeader("Authorization", "Bearer " + config.apiKey.toUtf8());
+    if (config.provider == u"google-cloud" && !config.apiKey.isEmpty())
+        request.setRawHeader("x-goog-api-key", config.apiKey.toUtf8());
+    if (config.provider == u"microsoft" && !config.apiKey.isEmpty()) {
+        request.setRawHeader("Ocp-Apim-Subscription-Key", config.apiKey.toUtf8());
+        if (!config.region.isEmpty())
+            request.setRawHeader("Ocp-Apim-Subscription-Region", config.region.toUtf8());
+    }
     state->transport.start();
-    auto* reply = networkAccessManager()->post(request, body);
+    auto* reply = googleWeb ? networkAccessManager()->get(request)
+                            : networkAccessManager()->post(request, body);
     state->retainReply(reply);
     auto* response = new snow_shot::network::BoundedNetworkResponse(reply, kMaximumResponseBytes);
     auto* timeout = new QTimer(this);

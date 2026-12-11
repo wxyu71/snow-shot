@@ -864,6 +864,10 @@ so every moment on screen can be expressed clearly and shared easily</translatio
             <translation>Translation service request failed (HTTP %1, code %2)</translation>
         </message>
         <message>
+            <source>Translation service requires an API key</source>
+            <translation>Translation service requires an API key</translation>
+        </message>
+        <message>
             <source>Translation service response is too large</source>
             <translation>Translation service response is too large</translation>
         </message>

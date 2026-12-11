@@ -5,6 +5,7 @@
 #include "snow_shot/presentation/components/formfields.h"
 #include "snow_shot/presentation/components/pathinput.h"
 #include "snow_shot/presentation/components/toolbareditorsettingswidget.h"
+#include "snow_shot/presentation/components/texttranslationsettingswidget.h"
 #include "snow_shot/presentation/globalshortcutmanager.h"
 #include "snow_shot/presentation/screenshottoolbarlayoutmodel.h"
 #include "snow_shot/presentation/languagemanager.h"
@@ -517,6 +518,53 @@ void toolbarReorderingKeepsPageStable(const settings::SettingsRegistry& registry
         toolbarTopologyKeepsPageStable(fieldId, session, fixture.kind, page, *row, *scroll,
                                        diagnosticOnly);
     }
+}
+
+void translationProviderDragOrder(settings::SettingsRuntimeSession& session) {
+    using namespace snow_shot::translation;
+    const auto original = session.textTranslationConfigurations();
+    const auto originalPriority = session.translationProviderPriority();
+    const snow_shot::TextTranslationConfiguration configured{
+        QStringLiteral("33333333-3333-4333-8333-333333333333"), QStringLiteral("Fixture DeepL"),
+        QStringLiteral("deepl"), QStringLiteral("https://example.invalid/translate"),
+        QStringLiteral("fixture-key"), {}, 2};
+    require(session.applyTextTranslationConfigurations({configured}) &&
+                session.applyTranslationProviderPriority(TranslationProviderPriority{}),
+            "prepare isolated provider settings");
+    TextTranslationSettingsWidget widget(session);
+    widget.resize(800, 500);
+    widget.show();
+    drainEvents();
+    auto* bili = widget.findChild<QWidget*>(QStringLiteral("textTranslationRow:") + freeTranslationId);
+    auto* google = widget.findChild<QWidget*>(QStringLiteral("textTranslationRow:") + googleTranslationId);
+    auto* key = widget.findChild<QWidget*>(QStringLiteral("textTranslationRow:") + configured.id);
+    require(bili && google && key && bili->geometry().top() < google->geometry().top() &&
+                google->geometry().top() < key->geometry().top(), "free services appear first");
+    require(widget.findChild<QWidget*>(QStringLiteral("translation-provider-item-") + googleTranslationId),
+            "native drag handle is materialized");
+    const auto drop = [&widget](const QString& id, const QPoint& point) {
+        QMimeData mime;
+        mime.setData("application/x-snow-shot-translation-provider", id.toUtf8());
+        QDragEnterEvent enter(QPointF(point), Qt::MoveAction, &mime, Qt::LeftButton,
+                              Qt::NoModifier);
+        QCoreApplication::sendEvent(&widget, &enter);
+        QDropEvent event(QPointF(point), Qt::MoveAction, &mime, Qt::LeftButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(&widget, &event);
+        return event.isAccepted();
+    };
+    require(!drop(configured.selectionId(), QPoint(10, bili->geometry().top() + 1)),
+            "credentialed provider cannot cross into no-key group");
+    require(drop(googleTranslationId, QPoint(10, bili->geometry().top() + 1)),
+            "drop reorders free services");
+    drainEvents();
+    require(session.translationProviderPriority().order.first() == googleTranslationId &&
+                !session.translationProviderPriority().enabled.contains(configured.selectionId()),
+            "drag persists the order without enabling paid profiles");
+    require(snow_shot::storage::ApplicationStorage::instance().flushNow().success,
+            "priority persists to storage");
+    require(session.applyTextTranslationConfigurations(original) &&
+                session.applyTranslationProviderPriority(originalPriority),
+            "restore fixture settings");
 }
 
 void communityCloudOcrSettings(const settings::SettingsRegistry& registry,
@@ -2606,6 +2654,11 @@ int main(int argc, char** argv) {
                 "appearance reset must preserve the shake preference");
         require(session.reset(Reset::PinToScreenBehavior) && preferences.shakeWindowToHideOthers(),
                 "interaction reset must enable shaking again");
+        storage.shutdown();
+        return 0;
+    }
+    if (application.arguments().contains(QStringLiteral("--translation-provider-drag-only"))) {
+        translationProviderDragOrder(session);
         storage.shutdown();
         return 0;
     }

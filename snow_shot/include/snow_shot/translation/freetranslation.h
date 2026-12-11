@@ -6,6 +6,8 @@
 
 namespace snow_shot::translation {
 inline const QString freeTranslationId = QStringLiteral("free-translation");
+inline const QString googleTranslationId = QStringLiteral("google-translation");
+inline const QString automaticTranslationId = QStringLiteral("automatic-translation");
 
 inline QString freeTranslationErrorText() {
     return QCoreApplication::translate(

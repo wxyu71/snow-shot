@@ -13,6 +13,7 @@
 #include "snow_shot/serverconfiguration.h"
 #include "snow_shot/customaimodelconfiguration.h"
 #include "snow_shot/texttranslationconfiguration.h"
+#include "snow_shot/translation/translationproviderpriority.h"
 #endif
 
 #include "snow_shot/app/editionfeatures.h"
@@ -988,6 +989,8 @@ constexpr SchemaEntryDescriptor kEntryDescriptors[] = {
      ConfigurationValueKind::Integer, &kSchemaRange4},
     {u"screenshot_translation/model", stringDefault(u"free-translation"),
      ConfigurationValueKind::String},
+    {u"screenshot_translation/provider_priority", emptyObjectDefault(),
+     ConfigurationValueKind::Structured},
 #endif
 #if SNOW_SHOT_ENABLE_IMAGE_CONVERSION
     {u"screenshot_conversion/vision_model", stringDefault({}), ConfigurationValueKind::String},
@@ -3064,6 +3067,14 @@ ConfigurationNormalization ConfigurationSchema::normalize(const QString& key,
     }
 #endif
 #if SNOW_SHOT_ENABLE_TEXT_TRANSLATION
+    if (key == translation::translationPriorityKey) {
+        bool valid = false;
+        const auto priority = translation::translationPriorityFromJson(value, &valid);
+        if (valid && value.toObject().isEmpty())
+            return {value, true, false};
+        const auto normalized = translation::translationPriorityToJson(priority);
+        return {normalized, valid, normalized != value};
+    }
     if (key == QStringLiteral("screenshot_translation/source_language") ||
         key == QStringLiteral("screenshot_translation/target_language") ||
         key == QStringLiteral("screenshot_translation/secondary_target_language")) {
