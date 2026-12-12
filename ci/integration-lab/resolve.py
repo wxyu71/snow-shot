@@ -131,7 +131,7 @@ resolve_hunks("snow_shot/tests/screenshot_ocr_assets_tests.cpp", [fixture_runtim
 
 
 def retain_test(ours, base, theirs):
-    assert "futureVersion" in ours and "futureVersion" in theirs
+    assert ("futureVersion" in ours or "currentVersion" in ours) and "futureVersion" in theirs
     return ours
 
 

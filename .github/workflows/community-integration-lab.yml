@@ -36,6 +36,9 @@ jobs:
           git config user.name 'Community integration CI'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           cp ci/integration-lab/resolve.py "$RUNNER_TEMP/resolve-integration.py"
+          cp ci/integration-lab/audit-updater.py "$RUNNER_TEMP/audit-updater.py"
+          git fetch --no-tags https://github.com/mg-chao/snow-updater.git 24969956c0d834625d8e566118f4d1aae8ed630d
+          python3 "$RUNNER_TEMP/audit-updater.py"
           git switch --detach "$community"
           git merge --no-ff --no-edit "$release"
           git merge-base --is-ancestor "$release" HEAD
