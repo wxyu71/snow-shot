@@ -1,0 +1,102 @@
+name: Community release download links backfill
+on:
+  push:
+    branches: [ci/release-download-metadata-20261213]
+    paths: ['.github/workflows/community-release-download-backfill.yml']
+permissions:
+  contents: read
+concurrency:
+  group: community-release-download-backfill
+  cancel-in-progress: false
+jobs:
+  update-body:
+    if: github.repository == 'wxyu71/snow-shot' && github.ref == 'refs/heads/ci/release-download-metadata-20261213'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Add installer links without changing release assets or flags
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          import subprocess
+
+          repo = "wxyu71/snow-shot"
+          start = "<!-- community-downloads:begin -->"
+          end = "<!-- community-downloads:end -->"
+
+          def api(path, payload=None):
+              args = ["gh", "api", path]
+              if payload is not None:
+                  args += ["--method", "PATCH", "--input", "-"]
+              return json.loads(subprocess.check_output(
+                  args, input=None if payload is None else json.dumps(payload),
+                  text=True
+              ))
+
+          def identity(release):
+              return (
+                  release["id"], release["tag_name"], release["target_commitish"],
+                  release["name"], release["draft"], release["prerelease"],
+                  tuple(sorted((a["id"], a["name"], a["size"], a.get("digest"))
+                               for a in release["assets"])),
+              )
+
+          plans = []
+          for version in ("1.6.3-beta.2", "1.6.3-beta.1"):
+              tag = f"v{version}_snow-shot"
+              release = api(f"repos/{repo}/releases/tags/{tag}")
+              assert release["tag_name"] == tag and not release["draft"] and release["prerelease"]
+              assets = {a["name"]: a for a in release["assets"]}
+              lines = [
+                  start, "## Download / 下载 — Windows x64", "",
+                  "| Installer / 安装包 | Description / 说明 | SHA-256 |",
+                  "| --- | --- | --- |",
+              ]
+              for variant, label, description, color in (
+                  ("online", "Online", "Online installer / 在线安装包", "2563eb"),
+                  ("offline", "Offline", "Offline installer / 离线安装包", "15803d"),
+              ):
+                  name = f"snow-shot-{version}-windows-x64-{variant}.exe"
+                  url = f"https://github.com/{repo}/releases/download/{tag}/{name}"
+                  for suffix in ("", ".sha256"):
+                      asset = assets[name + suffix]
+                      assert asset["browser_download_url"] == url + suffix
+                      assert asset["state"] == "uploaded" and asset["size"] > 0
+                  badge = (
+                      f"https://img.shields.io/badge/Windows_x64-{label}-{color}"
+                      "?style=for-the-badge&logo=windows&logoColor=white"
+                  )
+                  lines.append(f"| [![Download {label} installer]({badge})]({url}) "
+                               f"[{label} .exe]({url}) | {description} | [SHA-256]({url}.sha256) |")
+              if any(name.endswith("-update.zip") for name in assets):
+                  lines += ["", "Update ZIPs and signed JSON are for the updater, not portable downloads. / 更新 ZIP 和签名 JSON 仅供自动更新。"]
+              lines += [end]
+              block = "\n".join(lines)
+              old = release["body"] or ""
+              if start in old or end in old:
+                  assert old.count(start) == old.count(end) == 1
+                  i, j = old.index(start), old.index(end)
+                  assert i < j
+                  body = old[:i] + block + old[j + len(end):]
+              else:
+                  heading = f"Release version: **{version}**"
+                  assert old.count(heading) == 1
+                  body = old.replace(heading, heading + "\n\n" + block, 1)
+              plans.append((release, body))
+
+          for release, body in plans:
+              path = f"repos/{repo}/releases/{release['id']}"
+              current = api(path)
+              assert identity(current) == identity(release) and current["body"] == release["body"]
+              if body != current["body"]:
+                  api(path, {"body": body})
+              verified = api(path)
+              assert identity(verified) == identity(release) and verified["body"] == body
+              print(f"Verified download links: {verified['html_url']}; unchanged assets and release flags")
+          PY
