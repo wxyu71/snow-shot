@@ -331,6 +331,240 @@ resolve_hunks("snow_shot/src/presentation/ocr/screenshotocrrecognitionservice.cp
               [no_deferred_ocr, no_deferred_ocr])
 
 
+
+# History grid/list refactor: route Online OCR through the same typed actions
+# as the other history operations, retaining the two distinct history sources.
+def use_upstream(ours, base, theirs):
+    return theirs
+
+
+def use_community(ours, base, theirs):
+    return ours
+
+
+def replace_once(text, old, new):
+    assert text.count(old) == 1, old[:160]
+    return text.replace(old, new, 1)
+
+
+def history_actions(text):
+    text = replace_once(text, "EntryActionId::ImageCompression,\n                                                 EntryActionId::CopyImagePath,",
+                        "EntryActionId::ImageCompression,\n                                                 EntryActionId::OnlineOcr,\n                                                 EntryActionId::CopyImagePath,")
+    text = replace_once(text, "    case EntryActionId::CopyImagePath:\n",
+                        """    case EntryActionId::OnlineOcr:
+        return {.objectName = QStringLiteral("screenshotHistoryEntryOnlineOcr"),
+                .text = tr("Online OCR"),
+                .icon = custom_outlined_icons::Markdown(),
+                .enabled = hasResult,
+                .visible = snow_shot::app::editionActionToolAvailable(QStringLiteral("convert-to-markdown"))};
+    case EntryActionId::CopyImagePath:
+""")
+    text = replace_once(text, "    case EntryActionId::CopyImagePath: {\n",
+                        """    case EntryActionId::OnlineOcr:
+        emit onlineOcrRequested(id);
+        break;
+    case EntryActionId::CopyImagePath: {
+""")
+    return text
+
+
+# This file has been comprehensively refactored upstream. The only Community
+# additions are the two sources and the Online OCR action; reapply those
+# explicitly to the new shared grid/list action architecture.
+path = "snow_shot/src/presentation/components/screenshothistorypagewidget.cpp"
+up = git("show", f":3:{path}")
+ours = git("show", f":2:{path}")
+assert "onlineOcrRequested(id)" in ours
+up = replace_once(up, '    case storage::CaptureHistorySource::OpenedInImageEditing:\n        return QStringLiteral("image-editing");',
+                  '    case storage::CaptureHistorySource::LocalOcr:\n        return QStringLiteral("local-ocr");\n    case storage::CaptureHistorySource::OnlineOcr:\n        return QStringLiteral("online-ocr");\n    case storage::CaptureHistorySource::OpenedInImageEditing:\n        return QStringLiteral("image-editing");')
+up = replace_once(up, '        case storage::CaptureHistorySource::OpenedInImageEditing:\n',
+                  '        case storage::CaptureHistorySource::LocalOcr:\n            m_sourceLabel->setText(HistoryEntryWidget::tr("Local OCR"));\n            break;\n        case storage::CaptureHistorySource::OnlineOcr:\n            m_sourceLabel->setText(HistoryEntryWidget::tr("Online OCR"));\n            break;\n        case storage::CaptureHistorySource::OpenedInImageEditing:\n')
+for include in ours.splitlines():
+    if include.startswith("#include ") and "edition" in include and include not in up:
+        up = include + "\n" + up
+write_resolution(path, history_actions(up))
+path = "snow_shot/include/snow_shot/presentation/components/historypagecommon.h"
+text = Path(path).read_text(encoding="utf-8")
+text = replace_once(text, "    ImageCompression,\n", "    ImageCompression,\n    OnlineOcr,\n")
+Path(path).write_text(text, encoding="utf-8")
+git("add", "--", path)
+
+# Rebase Community background OCR on the new recognition session ownership and
+# explicit tool activation. Retain the immutable pixel snapshot/clipboard
+# publication ordering and ensure OCR history does not leak automated capture.
+def ocr_header_context(ours, base, theirs):
+    return theirs + ours
+
+
+def ocr_header_public(ours, base, theirs):
+    assert "activateImageConversion" in ours and not theirs
+    return ours.replace("    void activateImageConversion(SnowShotImageConversionFormat format);\n", "")
+
+
+def ocr_header_owner(ours, base, theirs):
+    assert "m_backgroundOcr" in ours and "unique_ptr" in theirs
+    return theirs + ours[ours.index("    // Deliberately"):]
+
+
+resolve_hunks("snow_shot/include/snow_shot/presentation/screenshotocrcontroller.h",
+              [ocr_header_context, ocr_header_public, ocr_header_owner])
+
+path = "snow_shot/src/presentation/ocr/screenshotocrcontroller.cpp"
+ours = git("show", f":2:{path}")
+up = git("show", f":3:{path}")
+# Preserve all Community-only include dependencies.
+for include in ours.splitlines():
+    if include.startswith("#include ") and include not in up and (
+        "communitycloudocrsettings" in include or "baidupaddleocrclient" in include
+        or "settingsadapters" in include or "widgets/message.h" in include
+        or include in ("#include <QCursor>", "#include <QUrl>", "#include <QWidget>")
+    ):
+        up = include + "\n" + up
+start = ours.index("bool ScreenshotOcrController::backgroundOnlineOcrBusy()")
+end = ours.index("QString ScreenshotOcrController::currentCacheKey()", start)
+background = ours[start:end]
+start = ours.index("void ScreenshotOcrController::retainOcrImage(")
+end = ours.index("void ScreenshotOcrController::activateMode(", start)
+retain = ours[start:end]
+marker = "QString ScreenshotOcrController::currentCacheKey() const {"
+up = replace_once(up, marker, background + retain + marker)
+up = replace_once(up, "ScreenshotOcrController::~ScreenshotOcrController() {\n",
+                  "ScreenshotOcrController::~ScreenshotOcrController() {\n"
+                  "    if (m_backgroundOcr)\n        m_backgroundOcr->cancel();\n"
+                  "    delete m_backgroundMessageHost.data();\n")
+# The session signal is retained by the Community session implementation.
+up = replace_once(up, "ScreenshotOcrController::~ScreenshotOcrController() {",
+                  "ScreenshotOcrController::~ScreenshotOcrController() {")
+marker = "    const auto mode = recognitionModeForTool(tool);\n"
+up = replace_once(up, marker, """    if (tool == ScreenshotActiveTool::Markdown) {
+        const auto settings = snow_shot::network::readCommunityCloudOcrSettings();
+        if (settings.engine == QStringLiteral("vision")) {
+            if (settings.outputFormat == QStringLiteral("html"))
+                tool = ScreenshotActiveTool::Html;
+#if SNOW_SHOT_ENABLE_LATEX_RECOGNITION
+            if (settings.outputFormat == QStringLiteral("latex")) {
+                const QString model =
+                    snow_shot::storage::ScreenshotImageConversionSettings().visionModel();
+                if (!model.isEmpty())
+                    snow_shot::storage::ScreenshotRecognitionModelSettings().setLatexModel(model);
+                tool = ScreenshotActiveTool::Latex;
+            }
+#endif
+        }
+    }
+""" + marker)
+marker = "    m_session->setTarget(std::move(target));\n"
+up = replace_once(up, marker, "    if (tool == ScreenshotActiveTool::Ocr)\n"
+                  "        retainOcrImage(target.image, false);\n"
+                  "    if (!current())\n        return;\n" + marker)
+# The Community markdownCopied signal is an independent addition; connect it
+# each time an owned recognition session is installed, not only at construction.
+marker = "    connect(m_session.get(), &ScreenshotRecognitionSessionController::recognitionResultsChanged,\n            this, &ScreenshotOcrController::workflowStateChanged);\n"
+up = replace_once(up, marker, marker +
+                  "    connect(m_session.get(), &ScreenshotRecognitionSessionController::markdownCopied,\n"
+                  "            this, &ScreenshotOcrController::markdownCopied);\n")
+write_resolution(path, up)
+
+def screenshot_controller_includes(ours, base, theirs):
+    assert "customaimodelconfiguration" in ours and "capturehistoryrepository" in theirs
+    return theirs + '#include "snow_shot/customaimodelconfiguration.h"\n'
+
+
+def screenshot_controller_context(ours, base, theirs):
+    return theirs + ours
+
+
+def screenshot_controller_post(text):
+    marker = "    const bool copyAndEnd = intent == RecognitionIntent::CopyAndEnd;\n"
+    text = replace_once(text, marker, """
+    if (tool == ScreenshotActiveTool::Markdown && !m_mcpObserving &&
+        m_ocrController->startBackgroundOnlineOcr())
+        return;
+
+""" + marker)
+    return text
+
+
+resolve_hunks("snow_shot/src/presentation/services/screenshotcontroller.cpp",
+              [screenshot_controller_includes, screenshot_controller_context, use_upstream, use_upstream],
+              screenshot_controller_post)
+
+# Upstream's export coordinator owns immutable jobs and the UI may detach at
+# submission. Preserve the Community's live notification preference when the
+# job actually finishes; retain the new coordinator's auto-exit lifecycle.
+path = "snow_shot/src/presentation/recording/screenrecordingcontroller.cpp"
+up = git("show", f":3:{path}")
+up = replace_once(up, "            notifyExportCompleted(request.destination, request.notify);",
+                  "            notifyExportCompleted(request.destination,\n"
+                  "                                  snow_shot::storage::RecordingSettings().notifyAfterExportCompletes());")
+write_resolution(path, up)
+
+# Configuration tests: preserve frozen original fixtures, explicit Community
+# policy tests and migration tests while taking upstream's new feature probes.
+def schema_intro(ours, base, theirs):
+    assert "communityToolbarBaseline" in ours and "historyViewModeKeys()" in theirs
+    helper = theirs[:theirs.index("void publicMetadataMatchesOriginal(")]
+    return helper + ours.replace("const QJsonArray& allActual)",
+        "const QJsonArray& allActual, [[maybe_unused]] bool exportTasksOnly = false)")
+
+
+def schema_entries(ours, base, theirs):
+    assert "priorityEntries" in ours and "includeEntry" in theirs
+    # The full comparison must still validate Community additions even for
+    # export-only mode; the filtered comparison is performed afterward.
+    return ours
+
+
+def schema_post(text):
+    # Git may have automatically inserted upstream's initial filtered array
+    # before the Community array. Keep one array, filtered only after the
+    # Community-specific validations; preserve upstream's separate key tests.
+    marker = "#ifdef Q_OS_WIN\n    const auto includeEntry = [exportTasksOnly]"
+    if marker in text:
+        start = text.index(marker) + len("#ifdef Q_OS_WIN\n")
+        end = text.index("    QFile file(QString::fromUtf8(SNOW_SCHEMA_BASELINE_JSON));", start)
+        text = text[:start] + text[end:]
+    text = replace_once(text, "    const auto expected = fixture.value(QStringLiteral(\"entries\")).toArray();",
+                        """    const auto includeEntry = [exportTasksOnly](QStringView key) {
+        return !exportTasksOnly || key.startsWith(u"export_tasks/");
+    };
+    QJsonArray expected;
+    for (const auto& entry : fixture.value(QStringLiteral("entries")).toArray()) {
+        if (includeEntry(entry.toObject().value(QStringLiteral("key")).toString()))
+            expected.append(entry);
+    }""")
+    text = replace_once(text, "        actual.append(value);\n",
+                        """        const auto key = entry.value(QStringLiteral("key")).toString();
+#if SNOW_SHOT_ENABLE_TEXT_TRANSLATION
+        if (key == snow_shot::storage::TranslationPageSettings::textFontSizeKey)
+            continue;
+#endif
+        if (!historyViewModeKeys().contains(key) && !key.startsWith(u"silent_execution/"))
+            actual.append(value);
+""")
+    text = replace_once(text, '    require(foundCommunityKey, "Community annotation cycle shortcut must be present");\n',
+                        """    require(foundCommunityKey, "Community annotation cycle shortcut must be present");
+    if (exportTasksOnly) {
+        QJsonArray filtered;
+        for (const auto& value : actual) {
+            if (includeEntry(value.toObject().value(QStringLiteral("key")).toString()))
+                filtered.append(value);
+        }
+        actual = filtered;
+    }
+""")
+    return text
+
+
+resolve_hunks("snow_shot/tests/configuration_schema_tests.cpp",
+              [schema_intro, schema_entries, use_community, use_community, use_community],
+              schema_post)
+
+# Keep the Community's canonical Online OCR migration assertions. The new
+# Image Editing visibility/placement contracts are tested separately below.
+resolve_hunks("snow_shot/tests/image_conversion_tests.cpp",
+              [use_community, use_community, use_community])
+
 print("Remaining paths after reviewed resolutions:", len(stages()))
 for path in sorted(stages()):
     if stages()[path] == {1, 2, 3}:
