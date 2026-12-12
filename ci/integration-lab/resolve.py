@@ -145,6 +145,45 @@ resolve_hunks("snow_shot/tests/free_translation_tests.cpp",
               [retain_test, retain_test, retain_test], remove_duplicate_future)
 
 
+
+# GPUI moved out of the upstream root and is not a Community distribution
+# target. Preserve the two atomic-API compatibility changes as a portable,
+# checked patch for the independently maintained optional adapter.
+import tempfile
+import tarfile
+import io
+
+gpui_paths = [
+    "snow-draw-engine-gpui/src/gpu_wake.rs",
+    "snow-draw-engine-gpui/src/smart_erase.rs",
+]
+for path in gpui_paths:
+    assert stages()[path] == {1, 2}, path
+patch = git("diff", "--no-ext-diff",
+            "16e874fd8a070d70e50efc0e80eaaf8d1d52d50c",
+            "4becdf31cad26b94f39e54530aa4e22faffc56c2",
+            "--", *gpui_paths)
+assert patch.count(".fetch_update(") == patch.count(".try_update(") == 2
+patch = patch.replace("a/snow-draw-engine-gpui/", "a/").replace("b/snow-draw-engine-gpui/", "b/")
+with tempfile.TemporaryDirectory() as tmp:
+    archive = subprocess.check_output(
+        ["git", "archive", "e838169bbcb2457e449583609c5ac8f01e0c44c3",
+         "src/gpu_wake.rs", "src/smart_erase.rs"])
+    with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
+        tar.extractall(tmp, filter="data")
+    subprocess.run(["git", "apply", "--check", "-"], input=patch.encode(),
+                   cwd=tmp, check=True)
+patch_path = Path("docs/patches/snow-draw-gpui-atomic-api.patch")
+patch_path.parent.mkdir(parents=True, exist_ok=True)
+patch_path.write_text(
+    "# Checked against mg-chao/snow-draw-gpui e838169bbcb2457e449583609c5ac8f01e0c44c3\n"
+    "# Optional GPUI adapter only; not part of the Windows Community package.\n" + patch,
+    encoding="utf-8")
+git("add", "--", str(patch_path))
+git("rm", "-f", "--", *gpui_paths)
+print("Preserved optional GPUI atomic compatibility patch; removed relocated root paths.")
+
+
 print("Remaining paths after reviewed resolutions:", len(stages()))
 for path in sorted(stages()):
     if stages()[path] == {1, 2, 3}:
