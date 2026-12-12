@@ -13,6 +13,9 @@ jobs:
     if: github.repository == 'wxyu71/snow-shot' && github.ref == 'refs/heads/ci/upstream-integration-lab-20261213'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: write
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -117,6 +120,28 @@ jobs:
             exit 1
           fi
           echo 'Clean Git merge and policy check passed; native acceptance still required.'
+      - name: Publish isolated acceptance candidate and dispatch full Windows CI
+        if: success()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          candidate="ci/upstream-native-candidate-20261213-${GITHUB_RUN_NUMBER}"
+          report="$RUNNER_TEMP/integration-report"
+          sha="$(git rev-parse HEAD)"
+          [[ "$sha" == "$(cat "$report/candidate-commit.txt")" ]]
+          [[ "$(git rev-parse HEAD^{tree})" == "$(cat "$report/candidate-tree.txt")" ]]
+          test -z "$(git status --porcelain)"
+          [[ "$GITHUB_REPOSITORY" == "wxyu71/snow-shot" ]]
+          [[ "$GITHUB_REF" == "refs/heads/ci/upstream-integration-lab-20261213" ]]
+          # Only a new isolated ref may be created. No force push, main push,
+          # tags, signing keys or release publication are permitted.
+          git -c credential.helper= -c 'credential.helper=!f() { printf "username=x-access-token\npassword=%s\n" "$GH_TOKEN"; }; f' push --force-with-lease="refs/heads/$candidate:" origin "HEAD:refs/heads/$candidate"
+          gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$candidate" --jq '.object.sha' | grep -Fx "$sha"
+          printf '%s\n' "$candidate" > "$report/candidate-branch.txt"
+          gh workflow run community-windows-x64.yml --repo "$GITHUB_REPOSITORY" --ref "$candidate" -f publish_prerelease=false -f legacy_test_graph=false -f maintenance_only=false
+          printf '\n### Native acceptance dispatched (publication disabled)\n- Branch: `%s`\n- Commit: `%s`\n' "$candidate" "$sha" >> "$GITHUB_STEP_SUMMARY"
       - name: Upload merge diagnostics
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
