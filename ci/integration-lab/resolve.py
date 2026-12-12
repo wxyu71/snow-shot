@@ -184,6 +184,153 @@ git("rm", "-f", "--", *gpui_paths)
 print("Preserved optional GPUI atomic compatibility patch; removed relocated root paths.")
 
 
+
+# Translation: keep independently configured provider selection and fallback,
+# while integrating upstream's free-provider per-job queue/deadline handling.
+def translation_start(ours, base, theirs):
+    assert "m_activeModelId" in ours and "createFreeTranslationJob()" in theirs
+    return ours + (
+        "    if (model == freeTranslationId && !m_freeTranslationJob)\n"
+        "        m_freeTranslationJob = SnowShotApiClient::createFreeTranslationJob();\n"
+    )
+
+
+def translation_dispatch(ours, base, theirs):
+    assert "if (token != 0) {" in ours and "m_freeTranslationJob);" in theirs
+    return ours.replace("            });\n", (
+        "            },\n"
+        "            model == freeTranslationId ? m_freeTranslationJob : nullptr);\n"
+    ))
+
+
+def finish_free_before_fallback(text):
+    old = "void TranslationJob::advanceAutomaticProvider(const SnowShotTranslationResult& result) {\n"
+    assert text.count(old) == 1
+    return text.replace(old, old + (
+        "    if (m_client) {\n"
+        "        if (const auto job = std::exchange(m_freeTranslationJob, {}))\n"
+        "            m_client->finishFreeTranslationJob(*job);\n"
+        "    }\n"
+    ))
+
+
+resolve_hunks("snow_shot/src/app/translationservice.cpp",
+              [translation_start, translation_dispatch], finish_free_before_fallback)
+
+
+def api_signature(ours, base, theirs):
+    assert "googleTranslationId" in ours and "FreeTranslationJob" in theirs
+    old = '    if (input.model.startsWith(QStringLiteral("translation:")))\n'
+    assert theirs.count(old) == 1
+    return theirs.replace(old, (
+        '    if (input.model == snow_shot::translation::googleTranslationId ||\n'
+        '        input.model.startsWith(QStringLiteral("translation:")))\n'
+    ))
+
+
+def api_completion(ours, base, theirs):
+    assert "Retry-After" in ours and "recordFreeTranslationOutcome" in theirs
+    marker = "    if (request->freeTranslation &&"
+    assert ours.count(marker) == 1
+    return ours[:ours.index(marker)] + theirs
+
+
+resolve_hunks("snow_shot/src/network/snowshotapiclient.cpp", [api_signature, api_completion])
+
+
+# Retain production exclusion of the test-only overlay capture command switch.
+def scrolling_exclusion(ours, base, theirs):
+    assert "SNOW_SHOT_CONTROLLER_LIFETIME_TESTS" in ours and "--e2e-allow-overlay-capture" in theirs
+    return (
+        "        bool captureApplicationUi = context.captureUiInScrollingScreenshot();\n"
+        "#ifdef SNOW_SHOT_CONTROLLER_LIFETIME_TESTS\n"
+        "        captureApplicationUi = captureApplicationUi ||\n"
+        '            QCoreApplication::arguments().contains(QStringLiteral("--e2e-allow-overlay-capture"));\n'
+        "#endif\n"
+        "        if (captureApplicationUi)\n"
+        "            return;\n"
+    )
+
+
+resolve_hunks("snow_shot/src/presentation/capture/screenshotscrollingcapturecontroller.cpp",
+              [scrolling_exclusion])
+
+
+# New upstream presentation lifecycle, adapted to the local ConfigurationStore
+# signal (Community has no official cloud/remote settings transaction API).
+def selected_text_connection(ours, base, theirs):
+    assert "valueChanged" in ours and "finishCapturePresentation" in theirs
+    return (
+        "            &SelectedTextTranslationCoordinator::finishCapturePresentation);\n"
+        "    connect(&configuration, &storage::ConfigurationStore::valueChanged, this,\n"
+        "            [this](const QString& key, const QJsonValue&) {\n"
+        "                if (key != kMasterKey && key != kStandaloneKey)\n"
+        "                    return;\n"
+        "                cancelCapture();\n"
+        "                if (!m_configuration.value(kMasterKey).toBool() ||\n"
+        "                    !m_configuration.value(kStandaloneKey).toBool())\n"
+        "                    m_window->close();\n"
+        "            });\n"
+    )
+
+
+def selected_text_lifecycle(ours, base, theirs):
+    assert "m_configuration.value(kMasterKey)" in ours and "finishCapturePresentation" in theirs
+    start = "void SelectedTextTranslationCoordinator::finishCapturePresentation(const QString& text) {\n"
+    assert theirs.count(start) == 1
+    return theirs.replace(start, start + (
+        "    if (m_shutdown || !m_configuration.value(kMasterKey).toBool()) {\n"
+        "        m_screen.clear();\n"
+        "        return;\n"
+        "    }\n"
+    ))
+
+
+resolve_hunks("snow_shot/src/presentation/services/selectedtexttranslationcoordinator.cpp",
+              [selected_text_connection, selected_text_lifecycle])
+
+
+# Integrate new pin/context menu reset fields through the existing local reset
+# adapter, without resurrecting ConfigurationWriteOrigin or cloud sync.
+def reset_pin_style(ours, base, theirs):
+    assert "PinImageRendering" in theirs and "sectionDefaults(reset)" in ours
+    return theirs
+
+
+def reset_pin_border(ours, base, theirs):
+    assert "pin_to_screen/border_width" in theirs
+    return theirs
+
+
+def reset_context_menu(ours, base, theirs):
+    assert "kContextMenuMergeKey" in theirs
+    old = "configuration.defaultValue(kContextMenuMergeKey)}},\n            storage::ConfigurationWriteOrigin::Reset);"
+    assert theirs.count(old) == 1
+    return theirs.replace(old, "configuration.defaultValue(kContextMenuMergeKey)}});")
+
+
+resolve_hunks("snow_shot/src/presentation/settings/settingsbackend.cpp",
+              [reset_pin_style, reset_pin_border, reset_context_menu])
+
+
+# Community intentionally verifies cached executables and uses the configured
+# OCR model rather than the old deferred/fallback downloader. The new language-
+# specific runtime checks outside these hunks are preserved by Git.
+def secure_ocr_assets(ours, base, theirs):
+    assert "CacheLock lock(options.cacheRoot)" in ours and "tryCachedFallback" in theirs
+    return ours
+
+
+def no_deferred_ocr(ours, base, theirs):
+    assert "m_deferred" in theirs
+    return ours
+
+
+resolve_hunks("snow_shot/src/presentation/ocr/screenshotocrassets.cpp", [secure_ocr_assets])
+resolve_hunks("snow_shot/src/presentation/ocr/screenshotocrrecognitionservice.cpp",
+              [no_deferred_ocr, no_deferred_ocr])
+
+
 print("Remaining paths after reviewed resolutions:", len(stages()))
 for path in sorted(stages()):
     if stages()[path] == {1, 2, 3}:
