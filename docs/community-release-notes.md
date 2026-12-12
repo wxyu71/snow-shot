@@ -2,6 +2,8 @@
 
 Release version: **@VERSION@**
 
+@DOWNLOADS@
+
 Windows x64 full edition. Select the online or offline installer; the accompanying SHA-256 files and manifests describe the verified release assets. The two transaction update ZIPs and RSA-PSS signed latest-version.json are for the application updater, not portable editions.
 
 ## Changes in Beta 2
