@@ -67,17 +67,33 @@ jobs:
           git diff --cc --no-ext-diff > "$report/conflict-diff.patch"
           git diff --cached --stat > "$report/staged-stat.txt"
           printf 'merge exit=%s; unresolved paths=%s\n' "$status" "$(wc -l < "$report/conflict-paths.txt")" | tee -a "$GITHUB_STEP_SUMMARY"
-          if [[ "$status" != 0 ]]; then
-            if [[ ! -s "$report/conflict-paths.txt" ]]; then
-              echo "::error::Git merge failed without an unresolved index"
-            else
-              echo "::error::Manual per-path reconciliation required; no candidate published"
-            fi
+          if [[ -s "$report/unmerged-index.txt" ]]; then
+            echo "::error::Manual per-path reconciliation required; no candidate published"
             exit 1
           fi
-          test ! -s "$report/unmerged-index.txt"
-          git diff --cached --check
-          echo 'Clean Git merge only; Community policy and native acceptance are still required.'
+          [[ "$(git rev-parse MERGE_HEAD)" == "$upstream" ]]
+          git diff --cached --check > "$report/whitespace.txt" || { cat "$report/whitespace.txt"; exit 1; }
+          git commit -m "sync: integrate pinned official upstream with Community reconciliations"
+          git merge-base --is-ancestor "$community" HEAD
+          git merge-base --is-ancestor "$release" HEAD
+          git merge-base --is-ancestor "$upstream" HEAD
+          git rev-parse HEAD > "$report/candidate-commit.txt"
+          git rev-parse HEAD^{tree} > "$report/candidate-tree.txt"
+          git log -1 --format=fuller > "$report/candidate-ancestry.txt"
+          echo "Real merged candidate $(git rev-parse HEAD)"
+          # Audit the full staged result before any candidate ref is published.
+          set +e
+          python3 scripts/upstream_sync.py verify-deletions 2>&1 | tee "$report/policy.log"
+          policy_status=${PIPESTATUS[0]}
+          set -e
+          git ls-files --stage | awk '$1 == 160000' > "$report/gitlinks.txt"
+          git grep -n -E 'ConfigurationWriteOrigin|valuesCommitted|cloudSettingSupported|snow_draw_engine_qt/|snow-draw-engine-gpui/' -- '*.cpp' '*.h' '*.cmake' '*CMakeLists.txt' '*.ps1' '*.py' '*.yml' > "$report/migration-references.txt" || true
+          printf '\n### Candidate policy exit: %s\n' "$policy_status" >> "$GITHUB_STEP_SUMMARY"
+          if (( policy_status != 0 )); then
+            echo "::error::Merged tree violates Community policy; candidate not published"
+            exit 1
+          fi
+          echo 'Clean Git merge and policy check passed; native acceptance still required.'
       - name: Upload merge diagnostics
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
