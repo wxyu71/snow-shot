@@ -51,9 +51,39 @@ def render_release_notes(version: str, root: Path = ROOT) -> str:
     template = (root / "docs" / "community-release-notes.md").read_text(encoding="utf-8")
     if template.count("@VERSION@") != 1:
         raise ValueError("Release notes must contain exactly one @VERSION@ placeholder")
-    rendered = template.replace("@VERSION@", version)
-    if "@VERSION@" in rendered:
-        raise ValueError("Unresolved release notes version placeholder")
+    if template.count("@DOWNLOADS@") != 1:
+        raise ValueError("Release notes must contain exactly one @DOWNLOADS@ placeholder")
+    base = f"https://github.com/wxyu71/snow-shot/releases/download/{release_tag(version)}"
+    lines = [
+        "## Download / 下载 — Windows x64",
+        "",
+        "Choose one installer / 请选择一种安装包：",
+        "",
+        "| Installer / 安装包 | Description / 说明 | SHA-256 |",
+        "| --- | --- | --- |",
+    ]
+    for variant, label, description, color in (
+        ("online", "Online", "Online installer / 在线安装包", "2563eb"),
+        ("offline", "Offline", "Offline installer / 离线安装包", "15803d"),
+    ):
+        name = f"snow-shot-{version}-windows-x64-{variant}.exe"
+        url = f"{base}/{name}"
+        badge = (
+            f"https://img.shields.io/badge/Windows_x64-{label}-{color}"
+            "?style=for-the-badge&logo=windows&logoColor=white"
+        )
+        lines.append(
+            f"| [![Download {label} installer]({badge})]({url}) "
+            f"[{label} .exe]({url}) | {description} | [SHA-256]({url}.sha256) |"
+        )
+    lines.extend((
+        "",
+        "The update ZIPs and signed latest-version.json are updater-only files, "
+        "not portable downloads. / 更新 ZIP 和签名 JSON 仅供程序自动更新使用，不是便携版。",
+    ))
+    rendered = template.replace("@VERSION@", version).replace("@DOWNLOADS@", "\n".join(lines))
+    if "@VERSION@" in rendered or "@DOWNLOADS@" in rendered:
+        raise ValueError("Unresolved release notes placeholder")
     return rendered
 
 
@@ -111,6 +141,16 @@ def selftest() -> None:
     validate_tag("v1.5.8-beta.1_snow-shot", version)
     notes = render_release_notes(version)
     assert "Release version: **1.5.8-beta.1**" in notes and "@VERSION@" not in notes
+    assert "@DOWNLOADS@" not in notes
+    for test_version in (version, "2.0.0-beta.42"):
+        body = render_release_notes(test_version)
+        base = f"https://github.com/wxyu71/snow-shot/releases/download/{release_tag(test_version)}"
+        for variant, label in (("online", "Online"), ("offline", "Offline")):
+            url = f"{base}/snow-shot-{test_version}-windows-x64-{variant}.exe"
+            assert f"]({url})" in body
+            assert f"[{label} .exe]({url})" in body
+            assert f"[SHA-256]({url}.sha256)" in body
+        assert "-update.zip)" not in body and "latest-version.json)" not in body
     for tag in ("v1.5.7_snow-shot", "v1.5.8-beta.1", "v1.5.8-beta.1_snow-shot-mini"):
         try:
             validate_tag(tag, version)
