@@ -61,7 +61,91 @@ assert ours.count(old) == 1
 ours = ours.replace(old, "`ant_design_qt/`, `snow-draw-engine/`, `snow_draw_qt/`, and `snow_memory/`")
 write_resolution(path, ours)
 
-print("Remaining paths after first-pass resolution:", len(stages()))
+
+# Reconcile individual diff3 hunks, preserving all automatically merged context.
+import re
+HUNK = re.compile(r"^<<<<<<< ours\n(.*?)^\|\|\|\|\|\|\| base\n(.*?)^=======\n(.*?)^>>>>>>> theirs\n", re.M | re.S)
+
+
+def resolve_hunks(path, handlers, post=None):
+    assert stages()[path] == {1, 2, 3}, path
+    git("checkout", "--conflict=diff3", "--", path)
+    text = Path(path).read_text(encoding="utf-8")
+    hunks = list(HUNK.finditer(text))
+    assert len(hunks) == len(handlers), (path, len(hunks))
+    for match, handler in reversed(list(zip(hunks, handlers))):
+        replacement = handler(*match.groups())
+        text = text[:match.start()] + replacement + text[match.end():]
+    assert not any(marker in text for marker in ("<<<<<<< ours", "||||||| base", ">>>>>>> theirs")), path
+    if post:
+        text = post(text)
+    Path(path).write_text(text, encoding="utf-8")
+    git("add", "--", path)
+    print("Resolved reviewed source hunks:", path)
+
+
+def additive(ours, base, theirs):
+    assert not base.strip(), base
+    return ours + theirs
+
+
+def retain_version(ours, base, theirs):
+    assert ours == 'set(SNOW_SHOT_VERSION "1.6.3-beta.2")\n'
+    assert theirs == 'set(SNOW_SHOT_VERSION "1.8.4")\n'
+    # Do not accidentally publish a version during integration.
+    return ours
+
+
+resolve_hunks("CMakeLists.txt", [retain_version])
+resolve_hunks("snow_shot/CMakeLists.txt", [additive])
+resolve_hunks("snow_shot/src/storage/configurationschema.cpp", [additive])
+
+
+def meter_api(ours, base, theirs):
+    assert "meter.try_update(" in ours and "meter.fetch_update(" in base
+    assert "self.shared.sources" in theirs and theirs.count("meter.fetch_update(") == 1
+    return theirs.replace("meter.fetch_update(", "meter.try_update(")
+
+
+resolve_hunks("snow-crates/crates/snow-audio-recorder/src/control.rs", [meter_api, meter_api])
+resolve_hunks("snow_shot/include/snow_shot/storage/capturehistorytypes.h", [additive])
+
+
+def history_list(ours, base, theirs):
+    assert "CaptureHistorySource::OnlineOcr})" in ours
+    assert "CaptureHistorySource::OpenedInImageEditing})" in theirs
+    return ours.replace("CaptureHistorySource::OnlineOcr})",
+                        "CaptureHistorySource::OnlineOcr,\n          CaptureHistorySource::OpenedInImageEditing})")
+
+
+resolve_hunks("snow_shot/src/storage/capturehistoryrepository.cpp", [additive, history_list])
+
+
+def fixture_runtime(ours, base, theirs):
+    assert "if (!cached)" in ours and "runtimes/1.5.3/" in ours
+    assert "kCurrentRuntimeVersion" in theirs
+    return "            if (!cached) {\n" + "".join("    " + line + "\n" for line in theirs.splitlines()) + "            }\n"
+
+
+resolve_hunks("snow_shot/tests/screenshot_ocr_assets_tests.cpp", [fixture_runtime])
+
+
+def retain_test(ours, base, theirs):
+    assert "futureVersion" in ours and "futureVersion" in theirs
+    return ours
+
+
+def remove_duplicate_future(text):
+    line = "    const int futureVersion = ConfigurationStore::currentSchemaVersion() + 1;\n"
+    assert text.count(line) == 1
+    return text.replace(line, "", 1)
+
+
+resolve_hunks("snow_shot/tests/free_translation_tests.cpp",
+              [retain_test, retain_test, retain_test], remove_duplicate_future)
+
+
+print("Remaining paths after reviewed resolutions:", len(stages()))
 for path in sorted(stages()):
     if stages()[path] == {1, 2, 3}:
         git("checkout", "--conflict=diff3", "--", path)
