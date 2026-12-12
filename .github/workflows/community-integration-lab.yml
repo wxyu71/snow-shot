@@ -1,0 +1,74 @@
+name: Community integration lab
+on:
+  push:
+    branches: [ci/upstream-integration-lab-20261213]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: community-integration-lab
+  cancel-in-progress: false
+jobs:
+  git-merge:
+    if: github.repository == 'wxyu71/snow-shot' && github.ref == 'refs/heads/ci/upstream-integration-lab-20261213'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Real rename-aware Git merge of pinned candidates
+        shell: bash
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          community=4becdf31cad26b94f39e54530aa4e22faffc56c2
+          release=0994a7dd146b3ed7d5fa75afc39d5c85dd3b8493
+          upstream=b18033d3ff5817dc7ca698d24f843c4d8c73de08
+          baseline=bd5ea7d4fc3258703df307154dd840adddf1800f
+          git fetch --no-tags origin refs/heads/ci/parallel-native-production-no-test-ltcg:refs/remotes/origin/lab-community refs/heads/feat/community-release-download-badges-20261212:refs/remotes/origin/lab-release
+          git fetch --no-tags https://github.com/mg-chao/snow-shot.git refs/heads/main:refs/remotes/upstream/main
+          git merge-base --is-ancestor "$community" origin/lab-community
+          git merge-base --is-ancestor "$release" origin/lab-release
+          git merge-base --is-ancestor "$upstream" upstream/main
+          git merge-base --is-ancestor "$baseline" "$community"
+          git config user.name 'Community integration CI'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git switch --detach "$community"
+          git merge --no-ff --no-edit "$release"
+          git merge-base --is-ancestor "$release" HEAD
+          echo "Combined Community and release candidate: $(git rev-parse HEAD)"
+          mkdir -p "$RUNNER_TEMP/integration-report"
+          report="$RUNNER_TEMP/integration-report"
+          git log -1 --format=fuller > "$report/community-merge.txt"
+          git merge-base HEAD "$upstream" > "$report/merge-base.txt"
+          set +e
+          git -c merge.renames=true -c merge.renameLimit=10000 merge --no-ff --no-commit "$upstream" 2>&1 | tee "$report/merge.log"
+          status=${PIPESTATUS[0]}
+          set -e
+          git status --short > "$report/status.txt"
+          git ls-files --unmerged > "$report/unmerged-index.txt"
+          git diff --name-only --diff-filter=U | tee "$report/conflict-paths.txt"
+          git diff --cc --no-ext-diff > "$report/conflict-diff.patch"
+          git diff --cached --stat > "$report/staged-stat.txt"
+          printf 'merge exit=%s; unresolved paths=%s\n' "$status" "$(wc -l < "$report/conflict-paths.txt")" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [[ "$status" != 0 ]]; then
+            if [[ ! -s "$report/conflict-paths.txt" ]]; then
+              echo "::error::Git merge failed without an unresolved index"
+            else
+              echo "::error::Manual per-path reconciliation required; no candidate published"
+            fi
+            exit 1
+          fi
+          test ! -s "$report/unmerged-index.txt"
+          git diff --cached --check
+          echo 'Clean Git merge only; Community policy and native acceptance are still required.'
+      - name: Upload merge diagnostics
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: pinned-upstream-merge-diagnostics
+          path: ${{ runner.temp }}/integration-report/
+          if-no-files-found: warn
+          retention-days: 14
