@@ -7,7 +7,7 @@ permissions:
   contents: read
 concurrency:
   group: community-integration-lab
-  cancel-in-progress: false
+  cancel-in-progress: true
 jobs:
   git-merge:
     if: github.repository == 'wxyu71/snow-shot' && github.ref == 'refs/heads/ci/upstream-integration-lab-20261213'
@@ -72,7 +72,30 @@ jobs:
             exit 1
           fi
           [[ "$(git rev-parse MERGE_HEAD)" == "$upstream" ]]
-          git diff --cached --check > "$report/whitespace.txt" || { cat "$report/whitespace.txt"; exit 1; }
+          # Unified patch context lines containing exactly one space are
+          # syntactically required. Verify them, never trim the patch itself.
+          git diff --cached --check > "$report/whitespace.txt" || true
+          python3 - "$report/whitespace.txt" <<'PY'
+          import re, sys
+          from pathlib import Path
+          report = Path(sys.argv[1]).read_text().splitlines()
+          allowed = {
+              "cmake/vcpkg-overlay-ports/crashpad/windows-initial-client-exit.patch",
+              "cmake/vcpkg-overlay-ports/ffmpeg/0059-recording-encoder-effort.patch",
+          }
+          failures = []
+          for line in report:
+              if line.startswith("+"):
+                  continue
+              match = re.fullmatch(r"(.+):(\d+): trailing whitespace\.", line)
+              if not match or match[1] not in allowed:
+                  failures.append(line)
+                  continue
+              if Path(match[1]).read_text().splitlines()[int(match[2])-1] != " ":
+                  failures.append(line)
+          assert not failures, "\n".join(failures)
+          print("Whitespace audit: only required unified-patch blank context lines exempt")
+          PY
           git commit -m "sync: integrate pinned official upstream with Community reconciliations"
           git merge-base --is-ancestor "$community" HEAD
           git merge-base --is-ancestor "$release" HEAD
