@@ -35,35 +35,6 @@ std::optional<QPoint> cursorMovementDirection(const QString& id) {
     return std::nullopt;
 }
 
-QString screenshotShortcutForGlobalAction(snow_shot::presentation::GlobalShortcutAction action) {
-    using Action = snow_shot::presentation::GlobalShortcutAction;
-    switch (action) {
-    case Action::ScreenshotPinToScreen:
-        return QStringLiteral("pin_to_screen");
-    case Action::ScreenshotPinWindowToScreen:
-        return QStringLiteral("pin_window_to_screen");
-    case Action::ScreenshotOcr:
-        return QStringLiteral("text_recognition");
-    case Action::ScreenshotOcrCopy:
-        return QStringLiteral("text_recognition_copy");
-    case Action::ScreenshotTranslation:
-        return QStringLiteral("text_translation");
-    case Action::ScreenshotScrolling:
-        return QStringLiteral("scrolling_screenshot");
-    case Action::ScreenshotCopy:
-        return QStringLiteral("copy_to_clipboard");
-    case Action::ScreenshotSave:
-        return QStringLiteral("save_as_file");
-    case Action::ScreenshotQuickSave:
-        return QStringLiteral("quick_save");
-    case Action::ScreenRecord:
-    case Action::ScreenRecordCopy:
-        return QStringLiteral("video_recording");
-    default:
-        return {};
-    }
-}
-
 bool recognitionTool(ScreenshotActiveTool tool) {
     return isScreenshotRecognitionTool(tool);
 }
@@ -104,6 +75,35 @@ ShortcutManager::Binding fixedBinding(QString id, QList<QKeyCombination> combina
     return binding;
 }
 
+QString shortcutForGlobalAction(snow_shot::presentation::GlobalShortcutAction action) {
+    using Action = snow_shot::presentation::GlobalShortcutAction;
+    switch (action) {
+    case Action::ScreenshotPinToScreen:
+        return QStringLiteral("pin_to_screen");
+    case Action::ScreenshotPinWindowToScreen:
+        return QStringLiteral("pin_window_to_screen");
+    case Action::ScreenshotOcr:
+        return QStringLiteral("text_recognition");
+    case Action::ScreenshotOcrCopy:
+        return QStringLiteral("text_recognition_copy");
+    case Action::ScreenshotTranslation:
+        return QStringLiteral("text_translation");
+    case Action::ScreenshotScrolling:
+        return QStringLiteral("scrolling_screenshot");
+    case Action::ScreenshotCopy:
+        return QStringLiteral("copy_to_clipboard");
+    case Action::ScreenshotSave:
+        return QStringLiteral("save_as_file");
+    case Action::ScreenshotQuickSave:
+        return QStringLiteral("quick_save");
+    case Action::ScreenRecord:
+    case Action::ScreenRecordCopy:
+        return QStringLiteral("video_recording");
+    default:
+        return {};
+    }
+}
+
 } // namespace
 
 struct ScreenshotOverlayShortcutController::Impl {
@@ -134,19 +134,28 @@ struct ScreenshotOverlayShortcutController::Impl {
         }
     }
 
-    [[nodiscard]] bool canActivateToolbarShortcut() const {
+    [[nodiscard]] bool canActivateToolbarShortcut(const QString& actionId = {},
+                                                  const QKeyEvent* event = nullptr) const {
+        const bool copyFromRecognition = actionId == QStringLiteral("text_recognition_copy") &&
+                                         recognitionTool(interaction.activeTool());
         return !shortcutManager.inputSuspended() && !interaction.inactive() &&
                !inputHandler.effectDragActive() && !inputHandler.externalDragActive() &&
-               !inputHandler.regionOperationActive() && actions.localShortcutInputAllowed() &&
+               !inputHandler.regionOperationActive() &&
+               (copyFromRecognition && event && actions.recognitionCopyInputAllowed
+                    ? actions.recognitionCopyInputAllowed(*event)
+                    : actions.localShortcutInputAllowed()) &&
                (interaction.selecting() ? inputHandler.canPrepareSelectionForToolbarShortcut()
-                                        : actions.mainToolbarVisible());
+                                        : actions.mainToolbarVisible() || copyFromRecognition);
     }
 
-    bool activateToolbarShortcut(const QString& id, bool drawing) {
-        if (!canActivateToolbarShortcut() || !inputHandler.acceptInput()) {
+    bool activateToolbarShortcut(const QString& id, bool drawing, const QKeyEvent* event = nullptr,
+                                 const std::function<bool(const QString&)>& dispatch = {}) {
+        if (!canActivateToolbarShortcut(id, event) || !inputHandler.acceptInput()) {
             return false;
         }
         const auto activate = [&] {
+            if (dispatch)
+                return dispatch(id);
             return drawing ? actions.activateDrawingShortcut(id)
                            : actions.activateScreenshotShortcut(id);
         };
@@ -262,6 +271,21 @@ struct ScreenshotOverlayShortcutController::Impl {
                 [this, reverse] { return inputHandler.cycleRegionType(reverse); });
             screenshotBindings.insert(actionId, shortcutManager.addBinding(&q, std::move(binding)));
         }
+        for (bool subtract : {false, true}) {
+            const QString actionId = subtract ? QStringLiteral("subtract_screenshot_region")
+                                              : QStringLiteral("add_screenshot_region");
+            auto binding = fixedBinding(
+                QStringLiteral("screenshot.configured.") + actionId, {},
+                ShortcutManager::StandardPriority::ScreenshotShortcut,
+                [this] { return inputHandler.canActivateRegionOperationShortcut(); },
+                [this, subtract] {
+                    if (!inputHandler.acceptInput())
+                        return false;
+                    inputHandler.beginRegionOperation(subtract);
+                    return true;
+                });
+            screenshotBindings.insert(actionId, shortcutManager.addBinding(&q, std::move(binding)));
+        }
         const QStringList screenshotIds = {
             QStringLiteral("move_tool"),
             QStringLiteral("move_cursor_up"),
@@ -292,6 +316,7 @@ struct ScreenshotOverlayShortcutController::Impl {
             QStringLiteral("quick_save"),
             QStringLiteral("print"),
             QStringLiteral("save_as_file"),
+            QStringLiteral("image_editing"),
             QStringLiteral("upload_to_cloud"),
             QStringLiteral("pin_to_screen"),
             QStringLiteral("pin_window_to_screen"),
@@ -309,7 +334,7 @@ struct ScreenshotOverlayShortcutController::Impl {
             }
             binding.priority = ShortcutManager::StandardPriority::ScreenshotShortcut;
             binding.autoRepeat = actionId.startsWith(QStringLiteral("move_cursor_"));
-            binding.canActivate = [this, actionId](const auto&) {
+            binding.canActivate = [this, actionId](const auto& context) {
                 if (actionId == QStringLiteral("duplicate_latest_region"))
                     return inputHandler.canDuplicateLatestRegion();
                 if (inputHandler.effectDragActive() &&
@@ -383,7 +408,7 @@ struct ScreenshotOverlayShortcutController::Impl {
                 if (actionId.startsWith(QStringLiteral("move_cursor_"))) {
                     return cursorMovementShortcutState();
                 }
-                return canActivateToolbarShortcut();
+                return canActivateToolbarShortcut(actionId, context.event);
             };
             if (actionId.startsWith(QStringLiteral("move_cursor_"))) {
                 binding.canActivateOutsideScope = [this](const auto&) {
@@ -458,7 +483,7 @@ struct ScreenshotOverlayShortcutController::Impl {
                            inputHandler.cancelRegionOperation() ||
                            actions.cancelCaptureViaShortcut();
                 }
-                return activateToolbarShortcut(actionId, false);
+                return activateToolbarShortcut(actionId, false, context.event);
             };
             if (const auto direction = cursorMovementDirection(actionId)) {
                 cursorMovement.configureBinding(binding, *direction, [this](const auto& combined) {
@@ -595,11 +620,12 @@ void ScreenshotOverlayShortcutController::reloadConfiguredShortcuts() {
 }
 
 bool ScreenshotOverlayShortcutController::handleGlobalScreenshotShortcut(
-    snow_shot::presentation::GlobalShortcutAction action, bool captureReady,
-    bool requireActivation) {
-    const QString id = screenshotShortcutForGlobalAction(action);
+    snow_shot::presentation::GlobalShortcutAction action, bool captureReady, bool requireActivation,
+    const std::function<bool(const QString&)>& dispatch) {
+    const QString id = shortcutForGlobalAction(action);
     if (id.isEmpty())
         return false;
-    const bool activated = captureReady && m_impl->activateToolbarShortcut(id, false);
+    const bool activated =
+        captureReady && m_impl->activateToolbarShortcut(id, false, nullptr, dispatch);
     return activated || !requireActivation;
 }

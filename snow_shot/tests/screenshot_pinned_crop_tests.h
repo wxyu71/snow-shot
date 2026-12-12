@@ -504,6 +504,51 @@ void cancelCrop() {
     window.hide();
 }
 
+void cropReleaseSuppressesMouseContextMenu() {
+    ScreenshotPinnedWindow window;
+    Access::prepareReplacement(window, config());
+    window.show();
+    auto* canvas = window.findChild<SnowCanvasWidget*>();
+    require(canvas, "the crop gesture has a canvas");
+
+    const auto press = [&](const QPointF& point) {
+        canvas_quick_selection_test::mouse(*canvas, QEvent::MouseButtonPress, point,
+                                           Qt::RightButton, Qt::RightButton);
+    };
+    const auto release = [&](const QPointF& point) {
+        canvas_quick_selection_test::mouse(*canvas, QEvent::MouseButtonRelease, point,
+                                           Qt::RightButton, Qt::NoButton);
+    };
+    const auto menuVisible = [&] {
+        const auto* menu = window.findChild<adqt::widgets::AdContextMenu*>(
+            QStringLiteral("screenshotPinnedContextMenu"));
+        return menu && menu->isPopupVisible();
+    };
+
+    const auto transform = canvas->canvasToViewTransform();
+    press(transform.map(QPointF(140, 220)));
+    canvas_quick_selection_test::mouse(*canvas, QEvent::MouseMove, transform.map(QPointF(120, 240)),
+                                       Qt::NoButton, Qt::RightButton);
+    require(Access::cropSelecting(window), "right dragging starts the crop before leaving");
+    const qreal outsideX = canvas->mapFrom(&window, QPointF(-20, 0)).x();
+    const QPointF outside(outsideX, transform.map(QPointF(100, 260)).y());
+    const QPoint global = canvas->mapToGlobal(outside).toPoint();
+    release(outside);
+    const auto crop = window.persistenceSnapshot().cropRect;
+    require(crop && qAbs(crop->left()) < .01 && !menuVisible(),
+            "an outside release crops to the edge and leaves the menu closed");
+    require(Access::dropRecognitionContent(window), "embedded OCR observes the crop window");
+    QContextMenuEvent context(QContextMenuEvent::Mouse, window.mapFromGlobal(global), global);
+    QApplication::sendEvent(&window, &context);
+    require(!menuVisible(), "the context event after the crop cannot open the pinned menu");
+
+    const QPointF click = canvas->rect().center();
+    press(click);
+    release(click);
+    require(menuVisible(), "a subsequent right click still opens the pinned menu");
+    window.hide();
+}
+
 void gesturesAndAlignment() {
     ScreenshotPinnedWindow window;
     Access::prepareReplacement(window, config());
@@ -682,7 +727,8 @@ void textAndRecognition() {
             "repeated applied crop composes pixel offsets");
 
     ScreenshotPinnedWindow recognized;
-    auto recognitionConfig = cachedOcrPinConfig(nullptr);
+    IdleOcrRecognition recognition;
+    auto recognitionConfig = cachedOcrPinConfig(&recognition);
     auto* session = Access::hiddenSelectionOffscreen(recognized, recognitionConfig);
     const auto full = recognized.recognitionSnapshot();
     require(Access::crop(recognized, {700, 420, 100, 70}), "crop recognized content");
@@ -692,12 +738,9 @@ void textAndRecognition() {
     session->activate(ScreenshotRecognitionSessionController::Mode::Text);
     Access::applyCrop(recognized);
     const auto applied = recognized.recognitionSnapshot();
-    require(applied.text &&
-                applied.text->presentation->lines.size() == full.text->presentation->lines.size() &&
-                applied.text->presentation->lines.first().quad ==
-                    full.text->presentation->lines.first().quad &&
-                Access::recognition(recognized)->active(),
-            "applied crop keeps full recognition geometry and active text presentation");
+    require(!applied.text && !applied.translatedText && session->active() &&
+                recognition.requests == 1,
+            "an applied crop refreshes visible text from a new target with empty caches");
     recognized.hide();
 }
 
@@ -1368,6 +1411,7 @@ void pinnedCropTests() {
     pinned_crop_tests::staticWindow();
     pinned_crop_tests::cancelCrop();
     pinned_crop_tests::restorationAndTransforms();
+    pinned_crop_tests::cropReleaseSuppressesMouseContextMenu();
     pinned_crop_tests::gesturesAndAlignment();
     pinned_crop_tests::inlineAnnotations();
     pinned_crop_tests::textAndRecognition();

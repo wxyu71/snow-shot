@@ -162,13 +162,33 @@ fn comparable_path(path: &Path) -> String {
     }
 }
 
+fn resolved_comparable_path(path: &Path) -> String {
+    let mut ancestor = absolute_clean(path);
+    let mut suffix = Vec::new();
+    loop {
+        if let Ok(mut resolved) = fs::canonicalize(&ancestor) {
+            for part in suffix.iter().rev() {
+                resolved.push(part);
+            }
+            return comparable_path(&resolved);
+        }
+        let Some(name) = ancestor.file_name() else {
+            return comparable_path(path);
+        };
+        suffix.push(name.to_os_string());
+        if !ancestor.pop() {
+            return comparable_path(path);
+        }
+    }
+}
+
 fn path_starts_with_case_insensitive(path: &Path, parent: &Path) -> bool {
-    let path = comparable_path(path);
-    let parent = comparable_path(parent);
-    path == parent
-        || path
-            .get(parent.len()..)
-            .is_some_and(|tail| tail.starts_with('/') && path[..parent.len()] == parent)
+    fn contains(path: &str, parent: &str) -> bool {
+        path == parent
+            || path.strip_prefix(parent).is_some_and(|tail| tail.starts_with('/'))
+    }
+    contains(&comparable_path(path), &comparable_path(parent))
+        || contains(&resolved_comparable_path(path), &resolved_comparable_path(parent))
 }
 
 fn installation_root_identity(root: &Path) -> Result<PathBuf> {

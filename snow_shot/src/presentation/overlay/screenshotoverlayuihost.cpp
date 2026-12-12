@@ -3,7 +3,7 @@
 
 #include "../capture/screenshotcaptureperfinstrumentation.h"
 #include "snow_shot/platform/screenshotnative.h"
-#include "snow_draw_engine_qt/snow_canvas_widget.h"
+#include "snow_draw_qt/snow_canvas_widget.h"
 #include "snow_shot/presentation/components/icons/iconrenderutils.h"
 #include "snow_shot/presentation/components/icons/snowshoticons.h"
 #include "snow_shot/presentation/screenshotcolorpickerwindow.h"
@@ -765,6 +765,15 @@ void ScreenshotOverlayUiHost::resetToolbarForNewCapture() {
             // a later show cannot reuse the previous selection frame.
             m_selectionToolbar->repaint();
         }
+    }
+}
+
+void ScreenshotOverlayUiHost::releaseCapturePopups() {
+    if (auto* palette = m_toolbar ? m_toolbar->palette() : nullptr) {
+        palette->releaseCapturePopups();
+    }
+    if (m_selectionToolbar) {
+        m_selectionToolbar->releaseCapturePopups();
     }
 }
 

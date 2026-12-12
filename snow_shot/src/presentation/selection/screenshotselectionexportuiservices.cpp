@@ -470,7 +470,7 @@ class ScreenshotPendingPinCoordinator final : public QObject {
             } else {
                 if (transaction.window)
                     transaction.window->acknowledgePersistedFile(transaction.snapshot);
-                restoreVisibleHiddenTransaction(transaction);
+                finishHiddenCreation(transaction);
             }
         }
     }
@@ -516,7 +516,7 @@ class ScreenshotPendingPinCoordinator final : public QObject {
                 if (!persisted.success) {
                     reportPersistenceFailure(*transaction, persisted.error);
                 } else {
-                    restoreVisibleHiddenTransaction(*transaction);
+                    finishHiddenCreation(*transaction);
                 }
             }
         } else if (!result.succeeded()) {
@@ -528,14 +528,17 @@ class ScreenshotPendingPinCoordinator final : public QObject {
         finish(persistenceId);
     }
 
-    void restoreVisibleHiddenTransaction(const Transaction& transaction) {
-        if (transaction.intent != snow_shot::storage::PinnedWindowCloseIntent::Hide ||
-            !m_restoreVisible)
+    void finishHiddenCreation(const Transaction& transaction) {
+        if (transaction.intent != snow_shot::storage::PinnedWindowCloseIntent::Hide)
             return;
-        auto& repository = snow_shot::storage::ApplicationStorage::instance().pinnedWindows();
+        auto& storage = snow_shot::storage::ApplicationStorage::instance();
+        auto& repository = storage.pinnedWindows();
         const auto found = repository.summary(transaction.snapshot.id);
-        if (found && !found->pending && !found->ignored && !found->hidden &&
-            found->groupId == repository.activeGroupId())
+        if (!found || found->pending)
+            return;
+        if (found->ignored)
+            storage.requestPinnedWindowRetentionCleanup();
+        else if (m_restoreVisible && !found->hidden && found->groupId == repository.activeGroupId())
             m_restoreVisible();
     }
 
@@ -580,6 +583,7 @@ bool presentPinnedWindowAndSynchronize(
     const std::function<void(const ScreenshotPinnedImageSnapshot&)>& imageSplittingRequested,
     const std::function<void(const QString&)>& imageEditingRequested,
     const std::function<void(const ScreenshotPinnedImageSnapshot&)>& imageCompressionRequested,
+    const std::function<void(const ScreenshotExportSource&)>& imageEditingSourceRequested,
     std::function<void(bool, QImage)> completion = {}) {
     ScreenshotPinnedWindow::Config config = requestedConfig;
     // Runtime preferences also apply when saved pins are recreated by a group switch or restore.
@@ -609,6 +613,22 @@ bool presentPinnedWindowAndSynchronize(
     if (imageEditingRequested) {
         QObject::connect(window, &ScreenshotPinnedWindow::imageEditingRequested, window,
                          imageEditingRequested);
+    }
+    QObject::disconnect(window, &ScreenshotPinnedWindow::imageEditingOutputRequested, window,
+                        nullptr);
+    QObject::disconnect(window, &ScreenshotPinnedWindow::imageEditingSnapshotRequested, window,
+                        nullptr);
+    if (imageEditingSourceRequested) {
+        QObject::connect(window, &ScreenshotPinnedWindow::imageEditingOutputRequested, window,
+                         imageEditingSourceRequested);
+        if (config.liveSource) {
+            QObject::connect(window, &ScreenshotPinnedWindow::imageEditingSnapshotRequested, window,
+                             [imageEditingSourceRequested](
+                                 const snow_shot::presentation::ImageEditingSource& snapshot) {
+                                 imageEditingSourceRequested(
+                                     ScreenshotExportSource::fromImage(snapshot.image));
+                             });
+        }
     }
     SNOW_SHOT_PIN_PERF_MILESTONE("ui.pinned_window_constructed");
     const QPointer<ScreenshotPinnedWindowPool> guardedPool(pool);
@@ -780,7 +800,8 @@ bool ScreenshotSelectionExportUiServices::presentPinnedSelection(
 
 bool ScreenshotSelectionExportUiServices::presentPinnedArtifact(
     const ScreenshotPinnedSelectionRequest& request,
-    std::shared_ptr<ScreenshotExportArtifact> artifact, PinnedArtifactCompletion completion) {
+    std::shared_ptr<ScreenshotExportArtifact> artifact, PinnedArtifactCompletion completion,
+    std::function<void(bool)> firstFrame) {
     SNOW_SHOT_PIN_PERF_SCOPE("ui.present_pinned_artifact");
     if (!request.isPrepared() || artifact == nullptr || !artifact->isValid() ||
         (!request.canvasSession.isEmpty() && request.layoutCompaction.enabled)) {
@@ -852,6 +873,7 @@ bool ScreenshotSelectionExportUiServices::presentPinnedArtifact(
     auto synchronizedCompletion = [coordinator, persistenceId, operation = artifact->diagnosticId(),
                                    window = QPointer<ScreenshotPinnedWindow>(pinnedWindow),
                                    editable = !request.canvasSession.isEmpty(), artifact,
+                                   firstFrame = std::move(firstFrame),
                                    completion = std::move(completion)](bool success,
                                                                        QImage) mutable {
         snow_shot::diagnostics::logEvent(
@@ -861,6 +883,8 @@ bool ScreenshotSelectionExportUiServices::presentPinnedArtifact(
              {QStringLiteral("outcome"),
               success ? QStringLiteral("succeeded") : QStringLiteral("failed")}},
             success ? QtInfoMsg : QtWarningMsg);
+        if (firstFrame)
+            firstFrame(success);
         if (!coordinator.isNull()) {
             coordinator->completePresentation(persistenceId, success);
         }
@@ -878,7 +902,7 @@ bool ScreenshotSelectionExportUiServices::presentPinnedArtifact(
     const bool presented = presentPinnedWindowAndSynchronize(
         m_windowPool.get(), pinnedWindow, config, m_showMainWindowRequested,
         m_imageSplittingRequested, m_imageEditingRequested, m_imageCompressionRequested,
-        std::move(synchronizedCompletion));
+        m_imageEditingSourceRequested, std::move(synchronizedCompletion));
     if (!presented) {
         artifact->cancel();
         m_pendingPinCoordinator->cancel(config.persistenceId);
@@ -972,7 +996,7 @@ bool ScreenshotSelectionExportUiServices::presentPinnedImageArtifact(
     const bool presented = presentPinnedWindowAndSynchronize(
         m_windowPool.get(), pinnedWindow, config, m_showMainWindowRequested,
         m_imageSplittingRequested, m_imageEditingRequested, m_imageCompressionRequested,
-        std::move(synchronizedCompletion));
+        m_imageEditingSourceRequested, std::move(synchronizedCompletion));
     if (!presented) {
         artifact->cancel();
         m_pendingPinCoordinator->cancel(config.persistenceId);
@@ -1158,8 +1182,6 @@ bool ScreenshotSelectionExportUiServices::presentPinnedImageOnCanvas(
     if (!image.isNull()) {
         config.imageSource = ScreenshotImageSource::fromImage(image, canvasRect);
     }
-    config.contentCanvasRect = canvasRect;
-    config.surfaceCanvasRect = canvasRect;
     config.initialWindowSize = initialWindowSize.isEmpty() ? imageSize : initialWindowSize;
     config.screen = screen;
     config.enableEditing = true;
@@ -1177,12 +1199,7 @@ bool ScreenshotSelectionExportUiServices::presentPinnedImageOnCanvas(
         config.borderAppearance =
             screenshotSelectionBorderAppearance(selection.selection.size(), config.resultStyle);
         config.checkerboardEnabled = screenshotSelectionNeedsCheckerboard(config.borderAppearance);
-        const auto layout = ScreenshotResultCompositor::layoutForContent(selection.selection.size(),
-                                                                         config.resultStyle);
-        config.surfaceCanvasRect =
-            QRectF(QPointF(selection.selection.topLeft() - layout.contentRect.topLeft()),
-                   QSizeF(layout.outputRect.size()));
-        config.initialWindowSize = layout.outputRect.size();
+        config.initialWindowSize = config.borderAppearance->sourceSize;
         config.initialCanvasSession = document->documentSession;
         config.initialCanvasHistory = document->canvasHistory;
         config.initialCanvasTool = document->tool;
@@ -1237,7 +1254,7 @@ bool ScreenshotSelectionExportUiServices::presentPinnedImageOnCanvas(
     const bool presented = presentPinnedWindowAndSynchronize(
         m_windowPool.get(), pinnedWindow, config, m_showMainWindowRequested,
         m_imageSplittingRequested, m_imageEditingRequested, m_imageCompressionRequested,
-        std::move(synchronizedCompletion));
+        m_imageEditingSourceRequested, std::move(synchronizedCompletion));
     if (!presented) {
         artifact->cancel();
         m_pendingPinCoordinator->cancel(config.persistenceId);
@@ -1268,7 +1285,7 @@ bool ScreenshotSelectionExportUiServices::presentPinnedDocument(const QImage& ba
 bool ScreenshotSelectionExportUiServices::presentLiveWindow(
     std::shared_ptr<snow_shot::presentation::LiveWindowSource> source, QScreen* screen,
     const QRect& nativeGeometry, const QSize& initialWindowSize, PinnedCompletion completion) {
-    if (!source || source->initialFrame().isNull() || !screen || !nativeGeometry.isValid())
+    if (!source || !screen || !nativeGeometry.isValid())
         return false;
     auto* window = m_windowPool ? m_windowPool->acquire(screen) : nullptr;
     if (!window)
@@ -1299,16 +1316,10 @@ bool ScreenshotSelectionExportUiServices::presentLiveWindow(
         }
     };
     configureVisibility(&config);
-    if (m_liveImageEditingRequested) {
-        QObject::connect(window, &ScreenshotPinnedWindow::imageEditingSnapshotRequested, window,
-                         [handler = m_liveImageEditingRequested](
-                             const snow_shot::presentation::ImageEditingSource& snapshot) {
-                             handler(ScreenshotExportSource::fromImage(snapshot.image));
-                         });
-    }
-    return presentPinnedWindowAndSynchronize(
-        m_windowPool.get(), window, config, m_showMainWindowRequested, m_imageSplittingRequested,
-        m_imageEditingRequested, m_imageCompressionRequested, std::move(completion));
+    return presentPinnedWindowAndSynchronize(m_windowPool.get(), window, config,
+                                             m_showMainWindowRequested, m_imageSplittingRequested,
+                                             m_imageEditingRequested, m_imageCompressionRequested,
+                                             m_imageEditingSourceRequested, std::move(completion));
 }
 
 void ScreenshotSelectionExportUiServices::configureVisibility(
@@ -1318,6 +1329,26 @@ void ScreenshotSelectionExportUiServices::configureVisibility(
     config->persistenceHider = [this, lifetime](const auto& record) {
         return !lifetime.isNull() && persistHiddenWindow(record);
     };
+    config->unpresentedGroupPins = [](const QString& group, const QSet<QString>& presented) {
+        auto& storage = snow_shot::storage::ApplicationStorage::instance();
+        return storage.isInitialized()
+                   ? storage.pinnedWindows().unpresentedGroupPins(group, presented)
+                   : snow_shot::storage::UnpresentedPins{};
+    };
+    config->closeUnpresentedPins =
+        [this, lifetime](const QString& group, const snow_shot::storage::UnpresentedPins& pins) {
+            auto& storage = snow_shot::storage::ApplicationStorage::instance();
+            if (!lifetime || !storage.isInitialized() ||
+                !storage.pinnedWindows().closeUnpresentedDeferred(group, pins).success)
+                return false;
+            for (auto it = pins.keyBegin(); it != pins.keyEnd(); ++it) {
+                cancelRestore(*it);
+                if (!storage.pinnedWindows().summary(*it))
+                    lifetime->cancel(*it);
+            }
+            storage.requestPinnedWindowRetentionCleanup();
+            return true;
+        };
     config->showAllWindowsRequested = [this, lifetime]() {
         if (!lifetime.isNull())
             showAllWindows();
@@ -1759,13 +1790,9 @@ bool ScreenshotSelectionExportUiServices::presentRestoredRecord(
     ScreenshotPinnedWindow::Config config;
     config.nativeGeometry = geometry(restored.placement);
     config.placement = restored.placement;
+    // Persisted bounds describe the transformed frame. Let presentation derive
+    // the initial surface from the original canvas and its unbaked effects.
     config.canvasSourceRect = record.canvasSourceRect;
-    // The persisted content/surface rects describe the post-transform
-    // frame. Presentation starts from the immutable source canvas and
-    // reapplies the transform below, so use the source rect for the
-    // containment contract during setup.
-    config.contentCanvasRect = record.canvasSourceRect;
-    config.surfaceCanvasRect = record.canvasSourceRect;
     config.initialWindowSize = record.initialWindowSize;
     config.screen = targetScreen;
     config.enableEditing = true;
@@ -1804,6 +1831,7 @@ bool ScreenshotSelectionExportUiServices::presentRestoredRecord(
     config.persistedExactInitialWindowSize = record.exactInitialWindowSize;
     config.persistedCropRect = record.cropRect;
     config.persistedScalePercent = record.scalePercent;
+    config.persistedContentCanvasRect = record.contentCanvasRect;
     config.persistedImageTransform = record.imageTransform;
     config.persistedQuarterTurns = record.quarterTurns;
     config.persistedHideToTopMode = record.hideToTopMode;
@@ -1875,10 +1903,18 @@ bool ScreenshotSelectionExportUiServices::presentRestoredRecord(
     auto* repositoryGuard = &snow_shot::storage::ApplicationStorage::instance().pinnedWindows();
     const quint64 generation = m_restoringIds.value(record.id).generation;
     m_restoringIds[record.id].window = window;
+    // A close can arrive after the shell is presented and before its first frame.
+    config.persistenceCloser = [this, lifetime, generation,
+                                close = std::move(config.persistenceCloser)](const auto& snapshot) {
+        if (lifetime && m_restoringIds.value(snapshot.id).generation == generation)
+            cancelRestore(snapshot.id);
+        if (close)
+            close(snapshot);
+    };
     trackSourceWindow(window, config.sourceIdentity);
     const bool presented = presentPinnedWindowAndSynchronize(
         m_windowPool.get(), window, config, m_showMainWindowRequested, m_imageSplittingRequested,
-        m_imageEditingRequested, m_imageCompressionRequested,
+        m_imageEditingRequested, m_imageCompressionRequested, m_imageEditingSourceRequested,
         [this, lifetime, id = record.id, generation, windowGuard, repositoryGuard](bool success,
                                                                                    QImage) {
             if (lifetime.isNull())

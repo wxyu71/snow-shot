@@ -7,3 +7,7 @@ Download the latest tested **prerelease** from [GitHub Releases](https://github.
 [中文](README.zh-CN.md) · [Documentation](docs/README.md) · [Build and release](docs/community-windows.md) · [Privacy](docs/community-privacy.md)
 
 Upstream copyright and licenses remain in effect; see the repository and component license notices.
+
+## Acknowledgments
+
+The upstream project acknowledges Bilibili's [Index Translate](https://index-translate.bilibili.com/) free translation API.

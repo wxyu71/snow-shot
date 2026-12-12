@@ -137,6 +137,7 @@ void ContentCardWidget::navigateTo(
         }
         m_activePage = routeWidget;
         m_activePageId = resolved.pageId;
+        updateHistoryBatchExportActions();
         m_stack->addWidget(routeWidget);
         m_stack->setCurrentWidget(routeWidget);
         if (auto* historyPage = dynamic_cast<ScreenshotHistoryPageWidget*>(routeWidget);
@@ -162,6 +163,22 @@ void ContentCardWidget::navigateTo(
     emit locationChanged(m_currentLocation);
 }
 
+void ContentCardWidget::trackHistoryBatchExport(QObject& session) {
+    m_historyBatchExport = &session;
+    connect(&session, &QObject::destroyed, this,
+            &ContentCardWidget::updateHistoryBatchExportActions);
+    updateHistoryBatchExportActions();
+}
+
+void ContentCardWidget::updateHistoryBatchExportActions() {
+    const bool busy = !m_historyBatchExport.isNull();
+    if (auto* page = qobject_cast<ScreenshotHistoryPageWidget*>(m_activePage.data()))
+        page->setBatchExportBusy(busy);
+    else if (auto* pinnedPage =
+                 qobject_cast<PinnedWindowManagementPageWidget*>(m_activePage.data()))
+        pinnedPage->setBatchExportBusy(busy);
+}
+
 QWidget* ContentCardWidget::createPage(
     const snow_shot::presentation::settings::SettingsPageDefinition& definition) {
     QWidget* page = nullptr;
@@ -169,6 +186,8 @@ QWidget* ContentCardWidget::createPage(
         auto* historyPage = new ScreenshotHistoryPageWidget(m_stack);
         connect(historyPage, &ScreenshotHistoryPageWidget::imageDragRequested, this,
                 &ContentCardWidget::imageDragRequested);
+        connect(historyPage, &ScreenshotHistoryPageWidget::batchExportRequested, this,
+                &ContentCardWidget::historyBatchExportRequested);
         connect(historyPage, &ScreenshotHistoryPageWidget::editRequested, this,
                 &ContentCardWidget::screenshotHistoryEditRequested);
         connect(historyPage, &ScreenshotHistoryPageWidget::pinRequested, this,
@@ -189,6 +208,8 @@ QWidget* ContentCardWidget::createPage(
         auto* pinnedPage = new PinnedWindowManagementPageWidget(m_stack);
         connect(pinnedPage, &PinnedWindowManagementPageWidget::imageDragRequested, this,
                 &ContentCardWidget::imageDragRequested);
+        connect(pinnedPage, &PinnedWindowManagementPageWidget::batchExportRequested, this,
+                &ContentCardWidget::historyBatchExportRequested);
         connect(pinnedPage, &PinnedWindowManagementPageWidget::stitchImagesRequested, this,
                 &ContentCardWidget::pinnedWindowStitchImagesRequested);
         connect(pinnedPage, &PinnedWindowManagementPageWidget::splitRequested, this,
@@ -278,11 +299,19 @@ void ContentCardWidget::destroyActivePage() {
 void ContentCardWidget::showTranslation(const QString& text) {
 #if SNOW_SHOT_ENABLE_TEXT_TRANSLATION
     setCurrentRoute(QStringLiteral("/tools/translation"));
-    if (auto* page = qobject_cast<TranslationPageWidget*>(m_activePage.data())) {
+    if (auto* page = translationPage()) {
         page->setSourceText(text);
     }
 #else
     Q_UNUSED(text);
+#endif
+}
+
+TranslationPageWidget* ContentCardWidget::translationPage() const {
+#if SNOW_SHOT_ENABLE_TEXT_TRANSLATION
+    return qobject_cast<TranslationPageWidget*>(m_activePage.data());
+#else
+    return nullptr;
 #endif
 }
 

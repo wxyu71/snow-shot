@@ -2,18 +2,20 @@
 #define SNOW_SHOT_PRESENTATION_SCREENSHOTTOOLPALETTEBUTTONS_H
 
 #include "icon_core.h"
-#include "snow_draw_engine_qt/snow_canvas_types.h"
+#include "snow_draw_qt/snow_canvas_types.h"
 #include "widgets/button.h"
 
 #include <QColor>
 #include <QFont>
 #include <QList>
+#include <QPointer>
 #include <QString>
 #include <QStringList>
 #include <QtGlobal>
 #include <QVector>
 
 #include <functional>
+#include <optional>
 
 class QAbstractButton;
 class QPaintEvent;
@@ -23,6 +25,7 @@ class QLabel;
 class QObject;
 class QStandardItem;
 class QWidget;
+class QWheelEvent;
 
 namespace adqt::widgets {
 class AdPopover;
@@ -146,7 +149,7 @@ materializeScreenshotToolPaletteOptionPopoverEditor(
 
 void configureScreenshotToolPaletteOptionPopoverEditor(
     adqt::widgets::AdPopover* popover, const QVector<adqt::widgets::AdButton*>& buttons,
-    int optionSpacing, const ScreenshotToolPaletteButtonMetrics& metrics);
+    int baseOptionSpacing, const ScreenshotToolPaletteButtonMetrics& metrics);
 
 void updateScreenshotToolPaletteOptionPopoverEditor(
     const QVector<adqt::widgets::AdButton*>& buttons, const QVector<int>& values, int activeValue);
@@ -195,6 +198,12 @@ class StrokeWidthPreviewButton final : public StylePreviewButton {
     explicit StrokeWidthPreviewButton(QWidget* parent = nullptr);
 
     void setStrokeWidth(double strokeWidth);
+    double strokeWidth() const {
+        return m_strokeWidth;
+    }
+    bool mixed() const {
+        return m_mixed;
+    }
     void setActiveStrokeWidth(bool active);
     void setMixed(bool mixed);
     void setTextFallbackEnabled(bool enabled);
@@ -217,6 +226,12 @@ class NumericValuePreviewButton final : public StylePreviewButton {
     explicit NumericValuePreviewButton(QWidget* parent = nullptr);
 
     void setValue(double value);
+    double value() const {
+        return m_value;
+    }
+    bool mixed() const {
+        return m_mixed;
+    }
     void setSuffix(const QString& suffix);
     void setMixed(bool mixed);
     void setStrokeWidthPreviewEnabled(bool enabled);
@@ -314,29 +329,12 @@ class StrokeStylePreviewButton final : public adqt::widgets::AdButton {
     explicit StrokeStylePreviewButton(QWidget* parent = nullptr);
 
     void setStrokeStyle(SnowCanvasStrokeStyle strokeStyle);
-    void setPhysicalScale(qreal scale);
-    void commitControlScale(const adqt::widgets::AdControlScaleContext& context) override;
-
-  protected:
-    void paintEvent(QPaintEvent* event) override;
-
-  private:
-    SnowCanvasStrokeStyle m_strokeStyle = SnowCanvasStrokeStyle::Solid;
-    qreal m_physicalScale = 1.0;
 };
 
 class StrokeRenderingStylePreviewButton final : public adqt::widgets::AdButton {
   public:
     explicit StrokeRenderingStylePreviewButton(SnowCanvasStrokeRenderingStyle style,
                                                QWidget* parent = nullptr);
-    void commitControlScale(const adqt::widgets::AdControlScaleContext& context) override;
-
-  protected:
-    void paintEvent(QPaintEvent* event) override;
-
-  private:
-    SnowCanvasStrokeRenderingStyle m_style;
-    qreal m_physicalScale = 1.0;
 };
 
 class FillStylePreviewButton final : public adqt::widgets::AdButton {
@@ -353,6 +351,7 @@ class FillStylePreviewButton final : public adqt::widgets::AdButton {
     void paintEvent(QPaintEvent* event) override;
 
   private:
+    void refreshIcon();
     QColor m_color;
     SnowCanvasFillStyle m_fillStyle = SnowCanvasFillStyle::Solid;
     qreal m_physicalScale = 1.0;
@@ -367,6 +366,9 @@ class IconNumericValuePreviewButton final : public adqt::widgets::AdButton {
     void setDecimalPlaces(int places);
     [[nodiscard]] QString valueText() const;
     [[nodiscard]] double value() const;
+    bool mixed() const {
+        return m_mixed;
+    }
     void setCornerRadius(int cornerRadius);
     void setMixed(bool mixed);
     void setIconRef(const adqt::icons::IconRef& iconRef);
@@ -390,6 +392,36 @@ class IconNumericValuePreviewButton final : public adqt::widgets::AdButton {
 };
 
 using CornerRadiusEditorButton = IconNumericValuePreviewButton;
+
+struct ScreenshotToolPaletteNumericSliderRowConfig {
+    const char* label = nullptr;
+    double minimum = 0;
+    double maximum = 0;
+    double step = 1;
+    QString objectName;
+    std::function<double()> readValue;
+    std::function<QString(double)> tooltipFormatter;
+    std::function<bool(double)> preview;
+    std::function<bool()> finishPreview;
+    std::function<void()> cancelPreview;
+    std::function<void(double)> commit;
+    std::function<bool(QWidget*, QWheelEvent*)> wheel;
+};
+
+struct ScreenshotToolPaletteNumericSliderConfig : ScreenshotToolPaletteNumericSliderRowConfig {
+    const char* labelContext = nullptr;
+    bool keyboardEnabled = false;
+    QPointer<QWidget> additionalEscapeWindow;
+    std::optional<ScreenshotToolPaletteNumericSliderRowConfig> bottomRow;
+    std::function<void(bool)> hoverChanged;
+    std::function<void(adqt::widgets::AdPopover*, bool)> popupInteractionChanged;
+};
+
+adqt::widgets::AdPopover*
+bindScreenshotToolPaletteNumericSlider(QWidget* trigger,
+                                       const ScreenshotToolPaletteNumericSliderConfig& config);
+void syncScreenshotToolPaletteNumericSliders(QWidget* trigger);
+void cancelScreenshotToolPaletteNumericSliders(QWidget* scope);
 
 void configureScreenshotToolPaletteTooltip(QWidget* trigger, const char* source);
 

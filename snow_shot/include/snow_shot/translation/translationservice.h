@@ -180,6 +180,7 @@ class TranslationJob final : public QObject {
     qsizetype m_autoIndex = 0;
     QString m_activeModelId;
     QHash<int, SnowShotApiClient::RequestToken> m_requests;
+    std::shared_ptr<SnowShotApiClient::FreeTranslationJob> m_freeTranslationJob;
     SnowShotTranslationResult m_result;
     State m_state = State::Idle;
     quint64 m_generation = 0;

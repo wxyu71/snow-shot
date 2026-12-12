@@ -3,6 +3,7 @@
 #include "snow_shot/storage/floatingtoolbarsettings.h"
 #include "snow_shot/storage/radialmenusettings.h"
 #include "snow_shot/storage/exporttasks.h"
+#include "snow_shot/storage/settingsadapters.h"
 #include "snow_shot/app/edition.h"
 #include "snow_shot/shortcuts/shortcutbinding.h"
 
@@ -71,6 +72,12 @@ QJsonArray metadata() {
     return result;
 }
 
+const QStringList& historyViewModeKeys() {
+    static const QStringList keys{QStringLiteral("interface/screenshot_history_view_mode"),
+                                  QStringLiteral("interface/pinned_window_management_view_mode")};
+    return keys;
+}
+
 
 #ifdef Q_OS_WIN
 // The original author baseline is intentionally immutable. Only the five
@@ -127,7 +134,7 @@ QJsonObject communityToolbarBaseline(QJsonObject entry) {
 }
 #endif
 
-void publicMetadataMatchesOriginal(const QJsonArray& allActual) {
+void publicMetadataMatchesOriginal(const QJsonArray& allActual, [[maybe_unused]] bool exportTasksOnly = false) {
     require(ConfigurationSchema::defaultValue(QStringLiteral("screenshot_ui/selection_grid_guide_line_color")) ==
                 QStringLiteral("#4096FF00"),
             "selection grid guide retains the upstream RGBA default");
@@ -157,7 +164,14 @@ void publicMetadataMatchesOriginal(const QJsonArray& allActual) {
     require(fixture.value(QStringLiteral("edition")).toString() ==
                 (snow_shot::app::edition::isMini ? QStringLiteral("mini") : QStringLiteral("full")),
             "the reference must match the linked storage edition");
-    const auto expected = fixture.value(QStringLiteral("entries")).toArray();
+    const auto includeEntry = [exportTasksOnly](QStringView key) {
+        return !exportTasksOnly || key.startsWith(u"export_tasks/");
+    };
+    QJsonArray expected;
+    for (const auto& entry : fixture.value(QStringLiteral("entries")).toArray()) {
+        if (includeEntry(entry.toObject().value(QStringLiteral("key")).toString()))
+            expected.append(entry);
+    }
     // Validate the one additive Community translation preference separately.
     QJsonArray actual;
     int priorityEntries = 0;
@@ -171,7 +185,13 @@ void publicMetadataMatchesOriginal(const QJsonArray& allActual) {
                     "translation priority is an additive structured preference");
             continue;
         }
-        actual.append(value);
+        const auto key = entry.value(QStringLiteral("key")).toString();
+#if SNOW_SHOT_ENABLE_TEXT_TRANSLATION
+        if (key == snow_shot::storage::TranslationPageSettings::textFontSizeKey)
+            continue;
+#endif
+        if (!historyViewModeKeys().contains(key) && !key.startsWith(u"silent_execution/"))
+            actual.append(value);
     }
     require(priorityEntries == (snow_shot::app::edition::isMini ? 0 : 1),
             "only the Full edition adds the translation priority preference");
@@ -201,6 +221,14 @@ void publicMetadataMatchesOriginal(const QJsonArray& allActual) {
             "Community annotation cycle shortcut must retain its typed Tab default");
     }
     require(foundCommunityKey, "Community annotation cycle shortcut must be present");
+    if (exportTasksOnly) {
+        QJsonArray filtered;
+        for (const auto& value : actual) {
+            if (includeEntry(value.toObject().value(QStringLiteral("key")).toString()))
+                filtered.append(value);
+        }
+        actual = filtered;
+    }
     if (actual.size() != expected.size()) {
         std::cerr << "schema entries: actual=" << actual.size() << " expected=" << expected.size()
                   << '\n';
@@ -257,6 +285,55 @@ void publicMetadataMatchesOriginal(const QJsonArray& allActual) {
             "every native entry must expose complete metadata");
 #endif
 }
+
+void historyViewModesAreValidatedAndPersisted() {
+    using snow_shot::storage::ConfigurationStore;
+    const auto& keys = historyViewModeKeys();
+    const auto list = QStringLiteral("list");
+    const auto grid = QStringLiteral("grid");
+    for (const auto& key : keys) {
+        require(ConfigurationSchema::defaultValue(key) == list &&
+                    ConfigurationSchema::normalize(key, list).valid &&
+                    ConfigurationSchema::normalize(key, grid).valid &&
+                    !ConfigurationSchema::normalize(key, QStringLiteral("unknown")).valid &&
+                    !ConfigurationSchema::normalize(key, 1).valid,
+                "view settings default to List and accept only supported view names");
+    }
+    QTemporaryDir directory;
+    require(directory.isValid(), "view settings require an isolated configuration directory");
+    const QString file = directory.filePath(QStringLiteral("settings.json"));
+    ConfigurationStore store(file, true, true);
+    require(store.setValue(keys[0], grid) && store.flushNow().success,
+            "save the screenshot grid preference");
+    ConfigurationStore reopened(file, true, false);
+    require(reopened.value(keys[0]) == grid && reopened.value(keys[1]) == list,
+            "a saved screenshot view is restored independently of the pinned view");
+}
+
+#if SNOW_SHOT_ENABLE_TEXT_TRANSLATION
+void translationTextSizeIsValidatedAndPersisted() {
+    using snow_shot::storage::ConfigurationStore;
+    using snow_shot::storage::TranslationPageSettings;
+    const auto& key = TranslationPageSettings::textFontSizeKey;
+    require(ConfigurationSchema::defaultValue(key) == 0 &&
+                ConfigurationSchema::normalize(key, 0).valid &&
+                !ConfigurationSchema::normalize(key, 11).valid &&
+                ConfigurationSchema::normalize(key, 12).valid &&
+                ConfigurationSchema::normalize(key, 48).valid &&
+                !ConfigurationSchema::normalize(key, 49).valid,
+            "translation size supports theme sizing and bounded logical pixels");
+    QTemporaryDir directory;
+    require(directory.isValid(), "translation size requires isolated storage");
+    const QString file = directory.filePath(QStringLiteral("settings.json"));
+    {
+        ConfigurationStore store(file, true, true);
+        require(store.value(key) == 0 && store.setValue(key, 26) && store.flushNow().success,
+                "persist the chosen translation size");
+    }
+    ConfigurationStore reopened(file, true, false);
+    require(reopened.value(key) == 26, "restore the chosen size from disk");
+}
+#endif
 
 void entryReferencesAndCopiesRemainIndependent() {
     const auto& entries = ConfigurationSchema::entries();
@@ -563,7 +640,17 @@ int main(int argc, char** argv) {
     QCoreApplication application(argc, argv);
     QStandardPaths::setTestModeEnabled(true);
     const auto before = metadata();
+#ifdef Q_OS_WIN
+    if (application.arguments().contains(QStringLiteral("--export-tasks-only"))) {
+        publicMetadataMatchesOriginal(before, true);
+        return 0;
+    }
+#endif
     publicMetadataMatchesOriginal(before);
+    historyViewModesAreValidatedAndPersisted();
+#if SNOW_SHOT_ENABLE_TEXT_TRANSLATION
+    translationTextSizeIsValidatedAndPersisted();
+#endif
     nativeDefaultsRemainIntact(movies, pictures);
     entryReferencesAndCopiesRemainIndependent();
     desktopToolLayouts();

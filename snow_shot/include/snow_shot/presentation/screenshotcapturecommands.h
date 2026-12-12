@@ -4,7 +4,9 @@
 #include "snow_shot/presentation/screenshotcontroller.h"
 #include "snow_shot/presentation/screenshotinteractionstate.h"
 #include "snow_shot/presentation/screenshottoolbarcommands.h"
+#include <QAnyStringView>
 #include <QStringView>
+#include <algorithm>
 #include <optional>
 
 namespace snow_shot::presentation {
@@ -21,6 +23,8 @@ struct ScreenshotCaptureCommand {
     QLatin1StringView item;
     ScreenshotToolbarCommandSink::Action execute;
     std::optional<ScreenshotActiveTool> tool;
+    bool supportsSilentExecution = false;
+    bool requiresInteractiveImage = false;
 };
 
 inline constexpr ScreenshotCaptureCommand screenshotCaptureCommands[] = {
@@ -28,18 +32,22 @@ inline constexpr ScreenshotCaptureCommand screenshotCaptureCommands[] = {
      QLatin1StringView("pin_to_screen"),
      QLatin1StringView("pin-to-screen"),
      &ScreenshotToolbarCommandSink::pinSelectionToScreen,
-     {}},
+     {},
+     true,
+     true},
     {ScreenshotController::CaptureAction::PinWindow,
      QLatin1StringView("pin_window_to_screen"),
      QLatin1StringView("pin-window-to-screen"),
      &ScreenshotToolbarCommandSink::pinWindowSelectionToScreen,
-     {}},
+     {},
+     false,
+     true},
     {ScreenshotController::CaptureAction::RecognizeText, QLatin1StringView("text_recognition"),
      QLatin1StringView("text-recognition"), &ScreenshotToolbarCommandSink::setOcrTool,
-     ScreenshotActiveTool::Ocr},
+     ScreenshotActiveTool::Ocr, true},
     {ScreenshotController::CaptureAction::RecognizeTextAndCopy,
      QLatin1StringView("text_recognition_copy"), QLatin1StringView("text-recognition"),
-     &ScreenshotToolbarCommandSink::recognizeTextAndCopy, ScreenshotActiveTool::Ocr},
+     &ScreenshotToolbarCommandSink::recognizeTextAndCopy, ScreenshotActiveTool::Ocr, true},
     {ScreenshotController::CaptureAction::RecognizeTextTranslation,
      QLatin1StringView("text_translation"), QLatin1StringView("text-translation"),
      &ScreenshotToolbarCommandSink::setTextTranslationTool, ScreenshotActiveTool::TextTranslation},
@@ -83,27 +91,42 @@ inline constexpr ScreenshotCaptureCommand screenshotCaptureCommands[] = {
      QLatin1StringView("copy_to_clipboard"),
      QLatin1StringView("copy"),
      &ScreenshotToolbarCommandSink::copySelectionToClipboard,
-     {}},
+     {},
+     true,
+     true},
     {ScreenshotController::CaptureAction::Save,
      QLatin1StringView("save_as_file"),
      QLatin1StringView("save-as-file"),
      &ScreenshotToolbarCommandSink::saveSelectionToFile,
      {}},
+    {ScreenshotController::CaptureAction::None,
+     QLatin1StringView("image_editing"),
+     QLatin1StringView("image-editing"),
+     &ScreenshotToolbarCommandSink::openSelectionInImageEditor,
+     {},
+     false,
+     true},
     {ScreenshotController::CaptureAction::QuickSave,
      QLatin1StringView("quick_save"),
      QLatin1StringView("quick-save"),
      &ScreenshotToolbarCommandSink::quickSaveSelection,
-     {}},
+     {},
+     true,
+     true},
     {ScreenshotController::CaptureAction::None,
      QLatin1StringView("print"),
      QLatin1StringView("print"),
      &ScreenshotToolbarCommandSink::printSelection,
-     {}},
+     {},
+     false,
+     true},
     {ScreenshotController::CaptureAction::None,
      QLatin1StringView("upload_to_cloud"),
      QLatin1StringView("upload-to-cloud"),
      &ScreenshotToolbarCommandSink::uploadSelectionToCloud,
-     {}},
+     {},
+     false,
+     true},
     {ScreenshotController::CaptureAction::None,
      QLatin1StringView("cancel_screenshot"),
      QLatin1StringView("cancel"),
@@ -113,7 +136,9 @@ inline constexpr ScreenshotCaptureCommand screenshotCaptureCommands[] = {
      {},
      QLatin1StringView("airdrop"),
      &ScreenshotToolbarCommandSink::airDropSelection,
-     {}},
+     {},
+     false,
+     true},
     {ScreenshotController::CaptureAction::None,
      QLatin1StringView("undo"),
      QLatin1StringView("undo"),
@@ -133,6 +158,12 @@ inline constexpr ScreenshotCaptureCommand screenshotCaptureCommands[] = {
      QLatin1StringView("move"), &ScreenshotToolbarCommandSink::setMoveTool,
      ScreenshotActiveTool::Move},
 };
+
+[[nodiscard]] inline bool captureActionRequiresInteractiveImage(QAnyStringView item) {
+    return std::ranges::any_of(screenshotCaptureCommands, [item](const auto& command) {
+        return command.requiresInteractiveImage && QAnyStringView(command.item) == item;
+    });
+}
 
 inline const ScreenshotCaptureCommand*
 captureCommandForAction(ScreenshotToolbarCommandSink::Action action) {

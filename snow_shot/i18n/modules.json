@@ -76,7 +76,8 @@
   "annotation": [
     "ScreenshotQuickTextAnnotationToolbar",
     "snow_shot::presentation::GlobalCanvasController",
-    "ScreenshotToolPalette"
+    "ScreenshotToolPalette",
+    "SerialNumberToolbar"
   ],
   "export": [
     "ScreenshotClipboardService",
@@ -130,6 +131,7 @@
   ],
   "history": [
     "CaptureHistoryRepository",
+    "HistoryBatchExport",
     "ImageStitchingDocument",
     "ImageStitchingEditorWidget",
     "ImageStitchingPdfExport",
@@ -139,6 +141,7 @@
     "ImageStitchingWindow",
     "HistoryEntryWidget",
     "HistoryFileLocation",
+    "HistoryView",
     "ImageEditingWindow",
     "ImageSplitDocument",
     "ImageSplitEditorWidget",

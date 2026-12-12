@@ -4,11 +4,11 @@
 #include "snow_shot/platform/screenshotnative.h"
 #include "snow_shot/presentation/screenshotcanvastoolstyles.h"
 #include "snow_shot/presentation/screenshotcanvasrenderer.h"
-#include "snow_draw_engine_qt/snow_canvas_widget.h"
+#include "snow_draw_qt/snow_canvas_widget.h"
 #include "snow_shot/presentation/screenshotdisplaysession.h"
 #include "snow_shot/presentation/screenshotgeometry.h"
 #include "snow_shot/presentation/screenshotoverlaywindow.h"
-#include "snow_draw_engine_qt/snow_canvas_cursor.h"
+#include "snow_draw_qt/snow_canvas_cursor.h"
 #include "snow_shot/presentation/components/icons/snowshoticons.h"
 #include "icon_renderer.h"
 
@@ -368,7 +368,7 @@ void updateOverlayStateForDisplaySession(const ScreenshotDisplaySession& display
             ScreenshotHalfOpenRect::fromRectF(ScreenshotGeometryMapper::displayCanvasRect(display));
         const bool selectionIntersectsDisplay =
             hasSelection && selectionRect.intersects(displayRect);
-        overlay->setScreenshotMaskVisible(true);
+        overlay->setScreenshotMaskVisible(!displaySession.minimalMode);
         if (selectionIntersectsDisplay) {
             overlay->setScreenshotSelectionState(selectionState);
         } else {
@@ -643,14 +643,16 @@ void ScreenshotOverlayCanvasPresenter::refreshCanvasCreationStyles(
 }
 
 bool ScreenshotOverlayCanvasPresenter::resetEditingState(
-    const ScreenshotDisplaySession& displaySession) const {
+    const ScreenshotDisplaySession& displaySession, bool preserveTool) const {
     bool reset = true;
-    displaySession.forEachOverlay([&reset](qsizetype, ScreenshotOverlayWindow* overlay) {
-        SnowCanvasWidget* canvas = overlay->canvas();
-        if (canvas != nullptr && !canvas->resetEditingState()) {
-            reset = false;
-        }
-    });
+    displaySession.forEachOverlay(
+        [&reset, preserveTool](qsizetype, ScreenshotOverlayWindow* overlay) {
+            SnowCanvasWidget* canvas = overlay->canvas();
+            if (canvas != nullptr && !(preserveTool ? canvas->resetEditingStatePreservingTool()
+                                                    : canvas->resetEditingState())) {
+                reset = false;
+            }
+        });
     return reset;
 }
 

@@ -9,8 +9,8 @@
 #include "snow_shot/storage/applicationstorage.h"
 #include "snow_shot/storage/settingsadapters.h"
 #include "snow_shot/shortcuts/shortcutdisplayservice.h"
-#include "snow_draw_engine_qt/snow_canvas_widget.h"
-#include "snow_draw_engine_qt/snow_canvas_runtime.h"
+#include "snow_draw_qt/snow_canvas_widget.h"
+#include "snow_draw_qt/snow_canvas_runtime.h"
 #include "../src/presentation/recording/screenrecordingselection.h"
 #include "widgets/button.h"
 #include "widgets/checkbox.h"
@@ -161,6 +161,7 @@ void nativeRecordingWindowPoliciesSurviveInputAndVisibilityChanges() {
     ScreenRecordingAreaWindow area;
     ScreenRecordingToolbarWindow toolbar;
     area.setRecordingRegion(QRect(40, 40, 321, 239));
+    area.setWebcamOverlay(QRectF(20, 20, 100, 100), area.recordingRegion().size());
     toolbar.setTransientOwnerWindow(&area);
     toolbar.placeForRecordingRegion(area.recordingRegion());
     for (int iteration = 0; iteration < 2; ++iteration) {
@@ -171,6 +172,15 @@ void nativeRecordingWindowPoliciesSurviveInputAndVisibilityChanges() {
         NSWindow* toolbarWindow = reinterpret_cast<NSView*>(toolbar.winId()).window;
         require(areaWindow && toolbarWindow && toolbarWindow.level > areaWindow.level,
                 "the native recording toolbar must remain above its drawing area");
+        QWidget* webcamTools =
+            area.findChild<QWidget*>(QStringLiteral("screenRecordingWebcamOrientationToolbar"));
+        require(webcamTools, "the webcam preview must have an orientation toolbar");
+        for (QWidget* control :
+             {static_cast<QWidget*>(&toolbar), toolbar.autoHideControlWindow(), webcamTools}) {
+            NSWindow* window = reinterpret_cast<NSView*>(control->winId()).window;
+            require(window && !(window.styleMask & NSWindowStyleMaskResizable),
+                    "recording toolbar edges must not offer native window resizing");
+        }
         const auto spaces = NSWindowCollectionBehaviorCanJoinAllSpaces |
                             NSWindowCollectionBehaviorFullScreenAuxiliary;
         require((areaWindow.collectionBehavior & spaces) == spaces &&
@@ -1382,13 +1392,14 @@ void recordingAreaHistoryShortcuts() {
     int next = 0;
     bool eligible = true;
     ScreenRecordingShortcutController shortcuts(area, toolbar);
-    shortcuts.setAreaHistoryActions([&] { return eligible; },
-                                    [&](bool backwards) {
-                                        if (backwards)
-                                            ++previous;
-                                        else
-                                            ++next;
-                                    });
+    shortcuts.setAreaActions([&] { return eligible; },
+                             [&](bool backwards) {
+                                 if (backwards)
+                                     ++previous;
+                                 else
+                                     ++next;
+                             },
+                             {});
     auto* palette = toolbar.palette();
     auto* settings = palette->findChild<adqt::widgets::AdButton*>(
         QStringLiteral("screenRecordingExportSettings"));

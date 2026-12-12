@@ -2,13 +2,16 @@
 #define SNOW_SHOT_PRESENTATION_SCREENSHOTRECOGNITIONSESSIONCONTROLLER_H
 
 #include "snow_shot/presentation/screenshotrecognitioncopy.h"
+#include "snow_shot/presentation/screenshotrecognitionmode.h"
 #include "snow_shot/network/snowshotapiclient.h"
 #include "snow_shot/app/edition.h"
 #if SNOW_SHOT_ENABLE_TEXT_TRANSLATION
 #include "snow_shot/translation/translationservice.h"
 #endif
 #include "snow_shot/presentation/screenshotocrrecognitionservice.h"
+#include "snow_shot/presentation/screenshotactionresult.h"
 #include "snow_shot/presentation/screenshotclipboardservice.h"
+#include "snow_shot/presentation/screenshotexportcoordinator.h"
 #include "snow_shot/presentation/screenshotqrrecognitionservice.h"
 #include "snow_shot/presentation/screenshotrecognitionresults.h"
 #include "snow_shot/presentation/screenshotrecognitionimage.h"
@@ -30,6 +33,7 @@
 
 #include <functional>
 #include <memory>
+#include <optional>
 #include <atomic>
 #include <tuple>
 #include <utility>
@@ -119,21 +123,16 @@ struct ScreenshotRecognitionSessionActions {
     Qt::WindowModality translationSettingsModality = Qt::WindowModal;
     // The current host owns export side effects; a standalone session publishes directly.
     std::function<bool(ScreenshotRecognitionCopy)> requestCopy{};
+    std::function<void(const QString&)> setFullTextCopyMessage{};
+    std::function<void(bool)> setTextRecognitionModelAvailable{};
 };
 
 class ScreenshotRecognitionSessionController final : public QObject {
     Q_OBJECT
 
   public:
-    enum class Mode {
-        Text = 0,
-        Table = 1,
-        Qr = 2,
-        Markdown = 3,
-        Html = 4,
-        Latex = 5,
-        Document = 6
-    };
+    using Mode = ScreenshotRecognitionMode;
+    enum class FullTextResult { Recognition, Translation };
 
     ScreenshotRecognitionSessionController(ScreenshotOcrRecognitionPort* recognition,
                                            ScreenshotQrRecognitionPort* qrRecognition,
@@ -162,12 +161,30 @@ class ScreenshotRecognitionSessionController final : public QObject {
     [[nodiscard]] ScreenshotRecognitionResults cachedRecognitionResults() const;
     [[nodiscard]] ScreenshotRecognitionResults recognitionResultsSnapshot() const;
     [[nodiscard]] bool hasTarget() const;
+    [[nodiscard]] bool hasTarget(const QString& key) const {
+        return m_target.key == key && hasTarget();
+    }
     void prefetchText();
     // Copies the current target's original text independently of its displayed view or draft.
     bool copySourceTextToClipboard(ScreenshotClipboardService::PublicationId publication = 0,
                                    std::function<void(bool published)> finished = {});
+    void copyFullTextToClipboard(FullTextResult result,
+                                 ScreenshotClipboardService::PublicationId publication,
+                                 std::function<void(bool published)> finished = {});
+    using TextCopyCompletion = std::function<void(ScreenshotActionResult)>;
+    // Submit immutable input for a detached session whose target has no raster yet.
+    [[nodiscard]] bool prepareFullTextCopyImage(ScreenshotExportCoordinator::Work render,
+                                                qint64 workingBytes);
+    void requestFullTextCopy(FullTextResult result,
+                             ScreenshotClipboardService::PublicationId publication,
+                             TextCopyCompletion finished);
+    // Release the capture's presentation while preserving work owned by this session.
+    void detachFromCapture();
+    void cancelFullTextCopy();
+    void suspendTextBackground();
     void renderTextBackground();
-    void activate(Mode mode, ScreenshotClipboardService::PublicationId copySourceOnReady = 0);
+    void activate(Mode mode, ScreenshotClipboardService::PublicationId copySourceOnReady = 0,
+                  bool deferTextRecognition = false);
     void setRecognitionModel(const QString& selection);
     void retryRecognition();
     [[nodiscard]] QString recognitionModelSelection(Mode mode) const;
@@ -195,14 +212,17 @@ class ScreenshotRecognitionSessionController final : public QObject {
     void redoTextEdit();
 
     void beginTextEditing();
+    void toggleTextEditing();
     void beginTextTranslation();
     [[nodiscard]] bool activateCachedTextTranslation();
     void synchronizeUiState() const;
     void endTextEditing();
+    void endTextTranslation();
     void openTranslationSettings();
     void resetTextEditing();
     void applyTextFormatting(const QString& value);
     void applyTextPunctuation(const QString& value);
+    bool applyTextRecognitionModel(const QString& value, bool translate);
     void applyTextTargetLanguage(const QString& language);
     // Catalog discovery belongs to the selector, independently of translation job readiness.
     void requestTextTranslationServices();
@@ -288,7 +308,27 @@ class ScreenshotRecognitionSessionController final : public QObject {
     void
     prepareParagraphs(const QString& key,
                       std::function<void(std::shared_ptr<ScreenshotOcrPresentation>)> completion);
+    void finishParagraphPreparation(QString key, std::shared_ptr<ParagraphPreparation> state,
+                                    std::optional<ScreenshotOcrParagraphResult> result);
     void cancelParagraphPreparations();
+    bool prepareSourceText(std::function<void(QString)> prepared);
+    struct FullTextCopy {
+        enum class Stage { Recognition, Formatting, Translation, Publishing };
+        FullTextResult result;
+        ScreenshotClipboardService::PublicationId publication;
+        TextCopyCompletion finished;
+        Stage stage = Stage::Recognition;
+        bool loading = false;
+    };
+    std::optional<FullTextCopy> m_fullTextCopy;
+    ScreenshotExportJobHandle m_fullTextImageJob;
+    std::optional<ScreenshotActionResult> m_fullTextImageFailure;
+    QMetaObject::Connection m_fullTextClipboardChanged;
+    ScreenshotClipboardCommitHandle m_fullTextClipboardCommit;
+    void advanceFullTextCopy();
+    [[nodiscard]] bool waitingForFullTextRecognition() const;
+    void publishFullTextCopy(ScreenshotClipboardService::PublicationId publication, QString text);
+    bool finishFullTextCopy(ScreenshotActionResult result);
     void copyPendingSourceText();
     ScreenshotClipboardService::PublicationId m_pendingSourceCopy = 0;
     void cancelClipboardCopy();
@@ -371,7 +411,6 @@ class ScreenshotRecognitionSessionController final : public QObject {
 #if SNOW_SHOT_ENABLE_TEXT_TRANSLATION
         std::shared_ptr<ScreenshotOcrTextEditingSession> translationSession;
         QPointer<snow_shot::translation::TranslationJob> translationJob;
-        bool jobInImage = false;
         QString translationText;
         QString successfulTranslation;
         TranslationStatus translationStatus = TranslationStatus::Absent;
@@ -385,6 +424,13 @@ class ScreenshotRecognitionSessionController final : public QObject {
         QFont overlayLayoutFont;
         snow_shot::storage::ScreenshotTranslationConfiguration translationConfiguration;
         bool hasTranslationConfiguration = false;
+
+        [[nodiscard]] bool supportsTranslationOverlay() const {
+            return !formatted && presentation != nullptr;
+        }
+        [[nodiscard]] TranslationStatus translationResultStatus() const {
+            return supportsTranslationOverlay() ? overlayTranslation.status : translationStatus;
+        }
 #endif
     };
 
@@ -407,6 +453,8 @@ class ScreenshotRecognitionSessionController final : public QObject {
     }
 
     void startTextRecognition(ScreenshotOcrRequestPriority priority);
+    [[nodiscard]] bool canChangeTextRecognitionModel() const;
+    void cancelTextModelRefresh();
     void startTextRender();
     void startTableRecognition();
     void startDocumentRecognition();
@@ -464,12 +512,21 @@ class ScreenshotRecognitionSessionController final : public QObject {
     void applyQrContents(const QStringList& contents);
     void handleTextDocumentChanged(const QString& key);
     void handleTranslationDocumentChanged(const QString& key);
-    void prepareIndependentTranslation(TextCacheEntry& entry, const QString& key);
+    void restoreSourceTextPresentation();
+    void prepareFullTextTranslation();
     void startTranslation();
-    bool showOverlayTranslation();
+    bool prepareOverlayTranslation();
     void reportOverlayTranslationFailure();
     void failTranslationPreparation(const QString& message);
 #if SNOW_SHOT_ENABLE_TEXT_TRANSLATION
+    bool showTranslationEditor();
+    bool presentOverlayTranslation();
+    void ensureTranslationDocument(TextCacheEntry& entry, const QString& key);
+    bool refreshOverlayTranslationDraft(const QString& key, bool settled);
+    [[nodiscard]] static std::optional<QString>
+    completedTranslationText(const TextCacheEntry& entry);
+    [[nodiscard]] bool waitingForFullTextTranslation() const;
+    void finishFullTextTranslation(const QString& error);
     bool eventFilter(QObject* watched, QEvent* event) override;
     bool finishOverlayTranslationLines(snow_shot::translation::TranslationJob* job);
     bool publishOverlayUpdates(const QString& key, ScreenshotOcrPresentation& presentation,
@@ -594,6 +651,12 @@ class ScreenshotRecognitionSessionController final : public QObject {
 #endif
     quint64 m_textGeneration = 0;
     quint64 m_textRenderGeneration = 0;
+    struct TextModelRefresh {
+        QString value;
+        quint64 transition;
+        bool translate;
+    };
+    std::optional<TextModelRefresh> m_textModelRefresh;
 #if SNOW_SHOT_ENABLE_TABLE_RECOGNITION
     quint64 m_tableGeneration = 0;
 #endif
@@ -645,10 +708,10 @@ class ScreenshotRecognitionSessionController final : public QObject {
     bool m_editing = false;
 #if SNOW_SHOT_ENABLE_TEXT_TRANSLATION
     bool m_translating = false;
-    bool m_translationInImage = false;
+    bool m_translationEditorOpen = false;
 #else
     static constexpr bool m_translating = false;
-    static constexpr bool m_translationInImage = false;
+    static constexpr bool m_translationEditorOpen = false;
 #endif
 #if SNOW_SHOT_ENABLE_TEXT_TRANSLATION
     QPointer<adqt::widgets::AdModal> m_translationSettingsModal;

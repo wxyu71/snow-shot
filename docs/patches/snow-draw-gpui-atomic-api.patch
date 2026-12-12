@@ -1,0 +1,28 @@
+# Checked against mg-chao/snow-draw-gpui e838169bbcb2457e449583609c5ac8f01e0c44c3
+# Optional GPUI adapter only; not part of the Windows Community package.
+diff --git a/src/gpu_wake.rs b/src/gpu_wake.rs
+index c6f3ec8b..48570e23 100644
+--- a/src/gpu_wake.rs
++++ b/src/gpu_wake.rs
+@@ -89,7 +89,7 @@ impl Fence {
+     pub fn arm(&self, service: Arc<dyn GpuService>) -> Result<GpuCompletionWake> {
+         let value = self
+             .next
+-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
++            .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
+             .map_err(|_| anyhow::anyhow!("GPU wake fence sequence exhausted"))?;
+         // Submit the signal before registering the event. A failed registration
+         // therefore cannot leave an event attached to an unreachable fence value.
+diff --git a/src/smart_erase.rs b/src/smart_erase.rs
+index 1f05bcb9..7c53223f 100644
+--- a/src/smart_erase.rs
++++ b/src/smart_erase.rs
+@@ -30,7 +30,7 @@ impl Cancellation {
+         #[cfg(test)]
+         if let Some(remaining) = &self.remaining
+             && remaining
+-                .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(1))
++                .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(1))
+                 .is_err()
+         {
+             self.cancel();
