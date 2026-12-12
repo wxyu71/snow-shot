@@ -97,6 +97,78 @@ contract = contract[:start] + part + contract[end:]
 merged["src/contract.rs"] = (mode, contract)
 assert b'0.10.0' in merged["Cargo.toml"][1]
 
+
+# Resolve the Windows long/short path discrepancy without losing lexical
+# comparisons: canonicalize the deepest existing ancestor of each path,
+# append any not-yet-created suffix, and compare both representations.
+mode, transaction = merged["src/transaction.rs"]
+old = b"""fn path_starts_with_case_insensitive(path: &Path, parent: &Path) -> bool {
+    let path = comparable_path(path);
+    let parent = comparable_path(parent);
+    path == parent
+        || path
+            .get(parent.len()..)
+            .is_some_and(|tail| tail.starts_with('/') && path[..parent.len()] == parent)
+}"""
+new = br"""fn resolved_comparable_path(path: &Path) -> String {
+    let mut ancestor = absolute_clean(path);
+    let mut suffix = Vec::new();
+    loop {
+        if let Ok(mut resolved) = fs::canonicalize(&ancestor) {
+            for part in suffix.iter().rev() {
+                resolved.push(part);
+            }
+            return comparable_path(&resolved);
+        }
+        let Some(name) = ancestor.file_name() else {
+            return comparable_path(path);
+        };
+        suffix.push(name.to_os_string());
+        if !ancestor.pop() {
+            return comparable_path(path);
+        }
+    }
+}
+
+fn path_starts_with_case_insensitive(path: &Path, parent: &Path) -> bool {
+    fn contains(path: &str, parent: &str) -> bool {
+        path == parent
+            || path.strip_prefix(parent).is_some_and(|tail| tail.starts_with('/'))
+    }
+    contains(&comparable_path(path), &comparable_path(parent))
+        || contains(&resolved_comparable_path(path), &resolved_comparable_path(parent))
+}"""
+assert transaction.count(old) == 1
+transaction = transaction.replace(old, new)
+merged["src/transaction.rs"] = (mode, transaction)
+
+# These tests exercise the production trust-store path, which intentionally
+# queries only GitHub in Community Full x64. Assert the exact allowed source,
+# not just a smaller count; leave dual-source explicit-fixture tests intact.
+mode, service = merged["src/service.rs"]
+for name in (
+    "apply_checks_for_a_new_release_before_using_a_cached_payload",
+    "manual_apply_revalidates_a_cached_payload_after_a_failed_installation",
+    "metadata_request_exposes_proxy_timeout_and_cancellation_policy",
+):
+    start = service.index(("async fn " + name + "()").encode())
+    end = service.index(b"\n    #[", start)
+    part = service[start:end]
+    expected = b"assert_eq!(network.requests().len(), 2);"
+    count = b"if !crate::edition::MINI && crate::edition::PLATFORM == \"windows-x64\" { 1 } else { 2 }"
+    if expected in part:
+        part = part.replace(expected, b"assert_eq!(network.requests().len(), " + count + b");")
+        part = part.replace(b"assert_eq!(service.status.state, \"Checking\");", b"""assert_eq!(service.status.state, "Checking");
+            if !crate::edition::MINI && crate::edition::PLATFORM == "windows-x64" {
+                assert!(network.requests().iter().all(|request| request.url.as_str().contains("github") || request.url.host_str() == Some("127.0.0.1")));
+            }""")
+    else:
+        assert part.count(b"assert_eq!(requests.len(), 2);") == 1
+        part = part.replace(b"assert_eq!(requests.len(), 2);", b"assert_eq!(requests.len(), " + count + b");")
+        part = part.replace(b"vec![METADATA_TIMEOUT, METADATA_TIMEOUT]", b"vec![METADATA_TIMEOUT; " + count + b"]")
+    service = service[:start] + part + service[end:]
+merged["src/service.rs"] = (mode, service)
+
 # A vendored subtree records the exact upstream source pin for future updates.
 merged["COMMUNITY-UPSTREAM.md"] = ("100644", (
     "# Community updater source\n\n"
