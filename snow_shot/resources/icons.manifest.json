@@ -503,14 +503,6 @@
     },
     {
       "variant": "outlined",
-      "symbol": "CreditsCoin",
-      "name": "credits-coin",
-      "source": "../src/presentation/components/icons/resources/credits-coin.svg",
-      "colorModel": "monochrome",
-      "fit": "contain"
-    },
-    {
-      "variant": "outlined",
       "symbol": "CropHorizontal",
       "name": "crop-horizontal",
       "source": "../src/presentation/components/icons/resources/crop-horizontal.svg",
@@ -1810,6 +1802,14 @@
       "symbol": "ToolWavyUnderline",
       "name": "tool-wavy-underline",
       "source": "../src/presentation/components/icons/resources/tool-wavy-underline.svg",
+      "colorModel": "monochrome",
+      "fit": "contain"
+    },
+    {
+      "variant": "outlined",
+      "symbol": "ToolbarSnowflake",
+      "name": "toolbar-snowflake",
+      "source": "../src/presentation/components/icons/resources/toolbar-snowflake.svg",
       "colorModel": "monochrome",
       "fit": "contain"
     },

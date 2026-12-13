@@ -107,9 +107,9 @@ void everySnowShotEntryRenders() {
     require(adqt::icons::describeIcon(icons::outlined::FitToWindow()).key.name ==
                 QStringLiteral("fit-to-window"),
             "fit to window should resolve to its project-owned icon");
-    require(adqt::icons::describeIcon(icons::outlined::CreditsCoin()).key.name ==
-                QStringLiteral("credits-coin"),
-            "account credits should resolve to their project-owned coin icon");
+    require(adqt::icons::describeIcon(icons::outlined::ToolbarSnowflake()).key.name ==
+                QStringLiteral("toolbar-snowflake"),
+            "floating toolbar should resolve to its project-owned snowflake icon");
     require(adqt::icons::describeIcon(icons::outlined::RecordingFollowMouse()).key.name ==
                 QStringLiteral("recording-follow-mouse"),
             "follow mouse recording should resolve to its project-owned icon");

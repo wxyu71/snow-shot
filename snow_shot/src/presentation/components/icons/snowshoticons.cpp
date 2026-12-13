@@ -789,7 +789,7 @@ constexpr IconDescriptor kEntries[] = {
      std::string_view("29176abc8dd031a18998206905d263ce06f891dea33074b6d237cfaab34e59a5"),
      IconColorModel::Monochrome, IconFit::Contain,
      IconStaticColors{std::string_view(""), std::string_view(""), std::string_view("")}, false},
-    {std::string_view("snow-shot"), std::string_view("outlined"), std::string_view("credits-coin"), std::string_view(R"ADQT_SVG_62(<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" fill="none" stroke="__ADQT_SLOT_PRIMARY__" stroke-width="68" stroke-linejoin="round">
+    {std::string_view("snow-shot"), std::string_view("outlined"), std::string_view("toolbar-snowflake"), std::string_view(R"ADQT_SVG_62(<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" fill="none" stroke="__ADQT_SLOT_PRIMARY__" stroke-width="68" stroke-linejoin="round">
   <path d="M512 512V108m-106 130 106 90 106-90"/>
   <g transform="rotate(60 512 512)">
     <path d="M512 512V108m-106 130 106 90 106-90"/>
@@ -3144,7 +3144,7 @@ adqt::icons::IconRef ColorPicker(const adqt::icons::IconColors& colors) {
     return pack().icon(61, colors);
 }
 
-adqt::icons::IconRef CreditsCoin(const adqt::icons::IconColors& colors) {
+adqt::icons::IconRef ToolbarSnowflake(const adqt::icons::IconColors& colors) {
     return pack().icon(62, colors);
 }
 
