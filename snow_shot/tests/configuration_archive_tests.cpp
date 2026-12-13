@@ -4,6 +4,7 @@
 #include "snow_shot/storage/exporttasks.h"
 #include "snow_shot/platform/minizippath.h"
 #include "snow_shot/customaimodelconfiguration.h"
+#include "snow_shot/texttranslationconfiguration.h"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -789,6 +790,40 @@ void mcpCredentialRedactionAndRevision(const QTemporaryDir& temporary) {
     require(snow_shot::customAiModelsFromJson(imported.values.value(key)).first().apiKey.isEmpty(),
             "redacted imports must not copy credentials to a different provider URL");
 
+    unrelated = model;
+    unrelated.provider = QStringLiteral("openai");
+    imported = storage::ConfigurationArchive::read(path);
+    imported.preserveOmittedCredentials({{key, snow_shot::customAiModelsToJson({unrelated})}});
+    require(snow_shot::customAiModelsFromJson(imported.values.value(key)).first().apiKey.isEmpty(),
+            "redacted imports must not copy credentials across provider protocols");
+
+    const QString translationKey = QStringLiteral("api_configuration/text_translation");
+    const snow_shot::TextTranslationConfiguration translator{
+        QStringLiteral("22222222-2222-4222-8222-222222222222"), QStringLiteral("Microsoft"),
+        QStringLiteral("microsoft"), QStringLiteral("https://example.invalid/translate"),
+        QStringLiteral("translation-fixture-secret"), {}, 2, QStringLiteral("eastasia")};
+    const QMap<QString, QJsonValue> translationValues{
+        {translationKey, snow_shot::textTranslationConfigurationsToJson({translator})}};
+    const auto translationPath = temporary.filePath(QStringLiteral("translation-redacted.zip"));
+    require(storage::ConfigurationArchive::write(
+                translationPath, translationValues, storage::ConfigurationStore::currentSchemaVersion(),
+                true).isEmpty(),
+            "translation credentials export with redaction");
+    auto translationImport = storage::ConfigurationArchive::read(translationPath);
+    require(translationImport.isValid(), "translation archive is valid");
+    translationImport.preserveOmittedCredentials(translationValues);
+    require(snow_shot::textTranslationConfigurationsFromJson(
+                translationImport.values.value(translationKey)).first().apiKey == translator.apiKey,
+            "matching translation configuration restores its own credential");
+    auto otherRegion = translator;
+    otherRegion.region = QStringLiteral("westus");
+    translationImport = storage::ConfigurationArchive::read(translationPath);
+    translationImport.preserveOmittedCredentials(
+        {{translationKey, snow_shot::textTranslationConfigurationsToJson({otherRegion})}});
+    require(snow_shot::textTranslationConfigurationsFromJson(
+                translationImport.values.value(translationKey)).first().apiKey.isEmpty(),
+            "changed translation region must not inherit credentials");
+
     storage::ConfigurationStore store(temporary.filePath(QStringLiteral("mcp-cas.json")), true,
                                       true);
     const auto revision = store.revision();
@@ -814,6 +849,51 @@ void mcpCredentialRedactionAndRevision(const QTemporaryDir& temporary) {
                 current, [&] { return store.setValue(QStringLiteral("mcp/enabled"), true); }) &&
                 store.revision() == current,
             "no-op writes preserve revision");
+}
+
+void authenticatedProxyCredentialsAreProtected(const QTemporaryDir& temporary) {
+    const QString key = QStringLiteral("network/http_proxy");
+    const QString proxy = QStringLiteral("http://fixture-user:fixture-secret@127.0.0.1:8123");
+    const QString publicProxy = QStringLiteral("http://127.0.0.1:8123");
+    const QMap<QString, QJsonValue> original{{key, proxy}};
+    const auto archive = temporary.filePath(QStringLiteral("proxy-redacted.zip"));
+    require(storage::ConfigurationArchive::write(
+                archive, original, storage::ConfigurationStore::currentSchemaVersion(), true)
+                .isEmpty(),
+            "authenticated proxy archive export succeeds");
+    const auto raw = readZipConfiguration(archive);
+    require(raw.value(key).toString() == publicProxy &&
+                !QJsonDocument(raw).toJson().contains("fixture-secret") &&
+                !QJsonDocument(raw).toJson().contains("fixture-user"),
+            "portable archive retains only the proxy origin");
+    auto imported = storage::ConfigurationArchive::read(archive);
+    require(imported.isValid(), "redacted proxy archive is valid");
+    imported.preserveOmittedCredentials(original);
+    require(imported.values.value(key).toString() == proxy,
+            "same proxy origin can restore its local authentication");
+    imported = storage::ConfigurationArchive::read(archive);
+    imported.preserveOmittedCredentials(
+        {{key, QStringLiteral("http://fixture-user:fixture-secret@127.0.0.1:8124")}});
+    require(imported.values.value(key).toString() == publicProxy,
+            "different proxy origin cannot inherit a local credential");
+
+    const auto path = temporary.filePath(QStringLiteral("proxy-protected.json"));
+    {
+        storage::ConfigurationStore store(path, true, true, 60000);
+        require(store.setValue(key, proxy) && store.flushNow().success,
+                "authenticated proxy settings persist");
+    }
+#ifdef Q_OS_WIN
+    QFile stored(path);
+    require(stored.open(QIODevice::ReadOnly), "read protected settings");
+    const auto bytes = stored.readAll();
+    require(!bytes.contains("fixture-secret") && !bytes.contains("fixture-user") &&
+                bytes.contains("windows-dpapi-v1"),
+            "Windows configuration protects authenticated proxy URLs at rest");
+#endif
+    storage::ConfigurationStore reloaded(path, true, true, 60000);
+    require(reloaded.value(key).toString() == proxy,
+            "protected proxy authentication survives restart");
 }
 
 void smartSelectionArchivesMigrateAndRoundTrip(const QTemporaryDir& temporary) {
@@ -861,6 +941,11 @@ int main(int argc, char** argv) {
 
     QTemporaryDir temporary;
     require(temporary.isValid(), "temporary directory unavailable");
+    if (application.arguments().contains(QStringLiteral("--credential-boundaries-only"))) {
+        mcpCredentialRedactionAndRevision(temporary);
+        authenticatedProxyCredentialsAreProtected(temporary);
+        return 0;
+    }
     if (application.arguments().contains(QStringLiteral("--auto-save-after-execution-only"))) {
         autoSaveAfterExecutionArchivesMigrateAndRoundTrip(temporary);
         return 0;
@@ -889,5 +974,6 @@ int main(int argc, char** argv) {
     recognitionModelPreferencesSurviveRestart(temporary);
     legacyRecognitionModelPreferencesMigrateOnce(temporary);
     mcpCredentialRedactionAndRevision(temporary);
+    authenticatedProxyCredentialsAreProtected(temporary);
     return 0;
 }

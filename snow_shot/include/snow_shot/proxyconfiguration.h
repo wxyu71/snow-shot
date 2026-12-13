@@ -22,6 +22,16 @@ namespace snow_shot {
     url.setPort(url.port(80));
     return url.toString(QUrl::FullyEncoded);
 }
+
+// Proxy authentication is part of the URL, unlike separate API-key fields.
+[[nodiscard]] inline std::optional<QString> httpProxyUrlWithoutCredentials(const QString& value) {
+    const auto normalized = normalizedHttpProxyUrl(value);
+    if (!normalized || normalized->isEmpty())
+        return normalized;
+    QUrl url(*normalized);
+    url.setUserInfo(QString());
+    return url.toString(QUrl::FullyEncoded);
+}
 } // namespace snow_shot
 
 #endif // SNOW_SHOT_PROXYCONFIGURATION_H

@@ -1,4 +1,5 @@
 #include "snow_shot/storage/configurationarchive.h"
+#include "snow_shot/proxyconfiguration.h"
 #include "snow_shot/app/edition.h"
 #include "snow_shot/storage/configurationschema.h"
 #include "snow_shot/platform/minizippath.h"
@@ -28,6 +29,8 @@ constexpr int kConfigArchiveFormatVersion = 1;
 constexpr int kConfigArchiveMaxEntries = 16;
 constexpr qint64 kConfigArchiveMaxManifestBytes = 64 * 1024;
 constexpr qint64 kConfigArchiveMaxConfigurationBytes = 8 * 1024 * 1024;
+const QString kProxyKey = QStringLiteral("network/http_proxy");
+const QString kProxyCredentialId = QStringLiteral("proxy:http");
 
 const QStringList& configArchiveLocalDirectoryKeys() {
     static const QStringList keys{QStringLiteral("screenshot/image_save_directory"),
@@ -130,6 +133,14 @@ QString ConfigurationArchive::write(const QString& archivePath,
     QJsonObject manifest;
     QJsonArray cloudOmitted;
     if (redactCredentials) {
+        if (configuration.contains(kProxyKey)) {
+            const auto proxy = configuration.value(kProxyKey).toString();
+            const auto stripped = httpProxyUrlWithoutCredentials(proxy);
+            const auto normalized = normalizedHttpProxyUrl(proxy);
+            if (!stripped || !normalized || *stripped != *normalized)
+                cloudOmitted.append(kProxyCredentialId);
+            configuration.insert(kProxyKey, stripped.value_or(QString()));
+        }
         auto cloud = configuration.value(QStringLiteral("cloud_upload/configuration")).toObject();
         auto profiles = cloud.value(QStringLiteral("configurations")).toArray();
         for (qsizetype i = 0; i < profiles.size(); ++i) {
@@ -379,6 +390,14 @@ void ConfigurationArchiveReadResult::preserveOmittedDirectories(
 
 void ConfigurationArchiveReadResult::preserveOmittedCredentials(
     const QMap<QString, QJsonValue>& current) {
+    if (redactedCredentialIds.contains(kProxyCredentialId) && values.contains(kProxyKey)) {
+        const auto imported = normalizedHttpProxyUrl(values.value(kProxyKey).toString());
+        const auto previous = normalizedHttpProxyUrl(current.value(kProxyKey).toString());
+        const auto stripped = httpProxyUrlWithoutCredentials(current.value(kProxyKey).toString());
+        if (imported && previous && stripped && !imported->isEmpty() &&
+            *imported == *stripped && *previous != *stripped)
+            values.insert(kProxyKey, *previous);
+    }
 #if SNOW_SHOT_ENABLE_API_CONFIGURATION
     for (const auto& key : {QStringLiteral("api_configuration/custom_models"),
                             QStringLiteral("api_configuration/text_translation")}) {
@@ -398,10 +417,12 @@ void ConfigurationArchiveReadResult::preserveOmittedCredentials(
                                                : QStringLiteral("base_url")) ==
                         model.value(translation ? QStringLiteral("endpoint")
                                                 : QStringLiteral("base_url")) &&
-                    (!translation || (previous.value(QStringLiteral("provider")) ==
-                                          model.value(QStringLiteral("provider")) &&
-                                      previous.value(QStringLiteral("application_id")) ==
-                                          model.value(QStringLiteral("application_id"))))) {
+                    previous.value(QStringLiteral("provider")) ==
+                        model.value(QStringLiteral("provider")) &&
+                    (!translation || (previous.value(QStringLiteral("application_id")) ==
+                                          model.value(QStringLiteral("application_id")) &&
+                                      previous.value(QStringLiteral("region")).toString() ==
+                                          model.value(QStringLiteral("region")).toString()))) {
                     model.insert(QStringLiteral("api_key"),
                                  previous.value(QStringLiteral("api_key")));
                     break;
