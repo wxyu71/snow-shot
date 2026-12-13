@@ -266,9 +266,12 @@ void downloadsUseTheSavedAndUpdatedProxy() {
 #endif
 } // namespace
 
+void ocrRuntimeConfigurationTests() {
+    committedRuntimeConfigurationSurvivesStorageRelocation();
+}
+
 void ocrProxyConfigurationTests() {
     savedProxyAppliesWithoutScreenshotConsumers();
-    committedRuntimeConfigurationSurvivesStorageRelocation();
 #ifdef Q_OS_WIN
     downloadsUseTheSavedAndUpdatedProxy();
 #endif

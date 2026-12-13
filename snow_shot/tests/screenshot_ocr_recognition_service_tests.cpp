@@ -1130,6 +1130,7 @@ void paragraphOperationDoesNotRequireRecognitionModels() {
 }
 
 void ocrProxyConfigurationTests();
+void ocrRuntimeConfigurationTests();
 
 int main(int argc, char** argv) {
     QCoreApplication application(argc, argv);
@@ -1138,6 +1139,10 @@ int main(int argc, char** argv) {
         return 0;
     }
 
+    if (application.arguments().contains(QStringLiteral("--runtime-configuration-only"))) {
+        ocrRuntimeConfigurationTests();
+        return 0;
+    }
     if (application.arguments().contains(QStringLiteral("--proxy-configuration-only"))) {
         ocrProxyConfigurationTests();
         return 0;

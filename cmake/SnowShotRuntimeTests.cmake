@@ -90,6 +90,11 @@ function(snow_shot_add_ocr_runtime_tests)
         COMMAND snow-shot-ocr-recognition-service-tests --storage-relocation-only)
     set_tests_properties(snow-shot-ocr-storage-relocation-tests PROPERTIES LABELS "unit" TIMEOUT 30
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+    add_test(NAME snow-shot-ocr-runtime-configuration-tests
+        COMMAND snow-shot-ocr-recognition-service-tests --runtime-configuration-only)
+    set_tests_properties(snow-shot-ocr-runtime-configuration-tests PROPERTIES
+        LABELS "unit;community;community-fast" TIMEOUT 30
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
     add_test(NAME snow-shot-ocr-proxy-configuration-tests
         COMMAND snow-shot-ocr-recognition-service-tests --proxy-configuration-only)
     set_tests_properties(snow-shot-ocr-proxy-configuration-tests PROPERTIES LABELS "unit" TIMEOUT 30
