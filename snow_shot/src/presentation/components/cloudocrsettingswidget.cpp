@@ -1,5 +1,6 @@
 #include "snow_shot/presentation/components/cloudocrsettingswidget.h"
 #include "snow_shot/network/communitycloudocrsettings.h"
+#include "snow_shot/network/communitycloudocrendpoint.h"
 
 #include <QDesktopServices>
 #include <QFormLayout>
@@ -17,16 +18,6 @@
 namespace {
 namespace controls = snow_shot::presentation::components;
 
-bool validCloudOcrEndpoint(const QString& value) {
-    const QUrl url(value);
-    const QString host = url.host().toLower();
-    return url.isValid() && !host.isEmpty() && url.userInfo().isEmpty() &&
-           url.query().isEmpty() && url.fragment().isEmpty() &&
-           (url.scheme() == QStringLiteral("https") ||
-            (url.scheme() == QStringLiteral("http") &&
-             (host == QStringLiteral("localhost") || host == QStringLiteral("127.0.0.1") ||
-              host == QStringLiteral("::1"))));
-}
 } // namespace
 
 CloudOcrSettingsWidget::CloudOcrSettingsWidget(QWidget* parent) : SettingsCustomWidget(parent) {
@@ -209,7 +200,7 @@ void CloudOcrSettingsWidget::scheduleAutoSave() {
 void CloudOcrSettingsWidget::flushAutoSave() {
     m_autoSaveTimer->stop();
     const auto options = currentOptions();
-    if (validCloudOcrEndpoint(options.apiUrl))
+    if (snow_shot::network::normalizedCommunityCloudOcrUrl(options.apiUrl))
         persistOptions(options);
     else
         m_status->setText(tr("Enter a valid HTTPS API URL. Changes have not been saved."));
@@ -233,7 +224,7 @@ void CloudOcrSettingsWidget::setTesting(bool busy) {
 
 void CloudOcrSettingsWidget::testConnection() {
     auto options = currentOptions();
-    if (!validCloudOcrEndpoint(options.apiUrl) || options.accessToken.isEmpty()) {
+    if (!snow_shot::network::normalizedCommunityCloudOcrUrl(options.apiUrl) || options.accessToken.isEmpty()) {
         m_status->setText(tr("Enter a valid HTTPS URL and Access Token before testing."));
         return;
     }

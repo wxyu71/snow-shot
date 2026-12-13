@@ -1,4 +1,5 @@
 #include "snow_shot/network/baidupaddleocrclient.h"
+#include "snow_shot/network/communitycloudocrendpoint.h"
 
 #include <QBuffer>
 #include <QCoreApplication>
@@ -152,15 +153,7 @@ BaiduPaddleOcrClient::~BaiduPaddleOcrClient() {
 }
 
 bool BaiduPaddleOcrClient::acceptableUrl(const QUrl& url) {
-    if (!url.isValid() || url.host().isEmpty() || !url.userInfo().isEmpty() ||
-        !url.fragment().isEmpty())
-        return false;
-    if (url.scheme() == QStringLiteral("https"))
-        return true;
-    return url.scheme() == QStringLiteral("http") &&
-           (url.host() == QStringLiteral("127.0.0.1") ||
-            url.host() == QStringLiteral("localhost") ||
-            url.host() == QStringLiteral("::1"));
+    return acceptableCommunityCloudOcrResultUrl(url);
 }
 
 void BaiduPaddleOcrClient::cancel() {
@@ -257,19 +250,15 @@ void BaiduPaddleOcrClient::recognize(const QImage& image, Options options,
     }
     m_candidateIndex = 0;
     m_submitRetries = 0;
-    QString base = options.apiUrl.trimmed();
-    while (base.endsWith(u'/'))
-        base.chop(1);
-    if (!base.endsWith(QStringLiteral("/api/v2/ocr/jobs")))
-        base += QStringLiteral("/api/v2/ocr/jobs");
-    m_endpoint = QUrl(base);
-    // Loopback fake-server contract tests must not wait five seconds per job.
-    m_pollIntervalMs = m_endpoint.scheme() == u"http" ? 10 : kPollIntervalMs;
-    m_pollTimer.setInterval(m_pollIntervalMs);
-    if (!acceptableUrl(m_endpoint) || m_endpoint.hasQuery()) {
+    const auto endpoint = communityCloudOcrJobsUrl(options.apiUrl);
+    if (!endpoint) {
         finish({}, QCoreApplication::translate("BaiduPaddleOcrClient", "PaddleOCR API URL must be HTTPS (or localhost for testing)"));
         return;
     }
+    m_endpoint = *endpoint;
+    // Loopback fake-server contract tests must not wait five seconds per job.
+    m_pollIntervalMs = m_endpoint.scheme() == u"http" ? 10 : kPollIntervalMs;
+    m_pollTimer.setInterval(m_pollIntervalMs);
     QByteArray png;
     QBuffer buffer(&png);
     if (!buffer.open(QIODevice::WriteOnly) || !image.save(&buffer, "PNG") ||

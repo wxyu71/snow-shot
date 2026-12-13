@@ -356,16 +356,25 @@ void checkUnsafeUrl() {
     snow_shot::network::BaiduPaddleOcrClient client;
     QImage image(10, 10, QImage::Format_RGBA8888);
     image.fill(Qt::white);
-    bool finished = false;
-    client.recognize(image, {QStringLiteral("http://example.com"),
-                             QStringLiteral("token"), QStringLiteral("PP-OCRv6")},
-                     [&](QString data, QString error) {
-        finished = true;
-        require(data.isEmpty() && error.contains(QStringLiteral("HTTPS")),
-                "non-local HTTP is rejected without sending credentials");
-    });
-    require(finished, "unsafe URL reports a synchronous validation error");
+    for (const auto& endpoint : {QStringLiteral("http://example.com"),
+                                 QStringLiteral("https://example.com?"),
+                                 QStringLiteral("https://example.com#"),
+                                 QStringLiteral("https://@example.com"),
+                                 QStringLiteral("https://user@example.com"),
+                                 QStringLiteral("https://example.com?key=value"),
+                                 QStringLiteral("https://example.com/%zz")}) {
+        bool finished = false;
+        client.recognize(image, {endpoint, QStringLiteral("token"), QStringLiteral("PP-OCRv6")},
+                         [&](QString data, QString error) {
+                             finished = true;
+                             require(data.isEmpty() && error.contains(QStringLiteral("HTTPS")),
+                                     "unsafe API URL is rejected without sending credentials");
+                         });
+        require(finished, "unsafe URL reports a synchronous validation error");
+        client.cancel();
+    }
 }
+
 } // namespace
 
 int main(int argc, char** argv) {
