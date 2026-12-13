@@ -6,6 +6,11 @@ Release version: **@VERSION@**
 
 Windows x64 full edition. Select the online or offline installer; the accompanying SHA-256 files and manifests describe the verified release assets. The two transaction update ZIPs and RSA-PSS signed latest-version.json are for the application updater, not portable editions.
 
+## Beta 3 candidate
+
+- Integrates the Community feature and upstream native candidate branches for Windows x64 acceptance.
+- Provides direct online and offline installer download links with SHA-256 sidecars.
+
 ## Changes in Beta 2
 
 - Online PaddleOCR: automatic model selection or manual selection, with quota-aware fallback between compatible models and bounded retries for a full provider queue.
