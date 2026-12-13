@@ -392,6 +392,52 @@ void ocrHistoryRetainsOnlyRecognitionPixels(const QString& root) {
             "OCR entries must obey the original shared screenshot history count limit");
 }
 
+void mixedOcrHistoryDoesNotBlockEditorNavigation(const QString& root) {
+    storage::CaptureHistoryRepositoryOptions options;
+    options.policy.maxEntries = 10;
+    auto repository = storage::makeCaptureHistoryRepository(root, std::move(options));
+    HistoryMetadataFixture fixture;
+    const auto started = QDateTime::currentDateTimeUtc();
+    int tick = 0;
+    ScreenshotHistoryService history(fixture.context(), *repository,
+                                     [&] { return started.addMSecs(tick++); });
+    const QImage older = solidImage(QSize(16, 16), qRgb(20, 40, 60));
+    const QImage newer = solidImage(QSize(16, 16), qRgb(40, 60, 80));
+    const QImage ocr = solidImage(QSize(16, 16), qRgb(100, 110, 120));
+    const QImage live = solidImage(QSize(16, 16), qRgb(80, 90, 100));
+    const auto capture = [&](const QImage& image) {
+        fixture.displays.displayAt(0).image = image;
+        history.commit(takeSnapshot(history.snapshotCurrent(true), "mixed history snapshot failed"));
+        history.drainPendingWrites();
+    };
+    capture(older);
+    require(history.recordOcrImage(ocr, false), "interleaved local OCR record was not queued");
+    history.drainPendingWrites();
+    capture(newer);
+    require(history.recordOcrImage(ocr, true), "latest online OCR record was not queued");
+    history.drainPendingWrites();
+    require(repository->records().size() == 4,
+            "mixed records still share the same repository and retention policy");
+
+    fixture.displays.displayAt(0).image = live;
+    require(history.canNavigatePrevious() && history.navigatePrevious(),
+            "latest OCR result must not block older editor sessions");
+    waitForNavigation(history, "newer mixed history navigation timed out");
+    require(equalPixels(fixture.displays.displayAt(0).image, newer),
+            "previous navigation must skip the latest result-only record");
+    require(history.navigatePrevious(), "interleaved OCR result blocked previous navigation");
+    waitForNavigation(history, "older mixed history navigation timed out");
+    require(equalPixels(fixture.displays.displayAt(0).image, older) &&
+                !history.canNavigatePrevious(),
+            "oldest editor session and boundary must remain correct");
+    require(history.navigateNext(), "interleaved OCR result blocked next navigation");
+    waitForNavigation(history, "next mixed history navigation timed out");
+    require(equalPixels(fixture.displays.displayAt(0).image, newer),
+            "next navigation must skip result-only records");
+    require(history.navigateNext() && equalPixels(fixture.displays.displayAt(0).image, live),
+            "latest OCR result must not block returning to the live editor");
+}
+
 void waitForHistoryWrites(ScreenshotHistoryService& history, std::size_t expected,
                           const char* message) {
     QElapsedTimer timer;
@@ -8563,6 +8609,8 @@ int main(int argc, char** argv) {
     auto metadataLifecycle = [&]() {
         const QDir root(temporary.path());
         ocrHistoryRetainsOnlyRecognitionPixels(root.filePath(QStringLiteral("ocr-history")));
+        mixedOcrHistoryDoesNotBlockEditorNavigation(
+            root.filePath(QStringLiteral("mixed-ocr-history")));
         idlePublicationsReconcileRepositoryLimits(root.filePath(QStringLiteral("metadata-limits")));
         rejectedPublicationsPreservePendingMetadata(
             root.filePath(QStringLiteral("metadata-pending")));

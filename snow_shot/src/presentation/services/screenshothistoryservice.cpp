@@ -595,21 +595,36 @@ bool ScreenshotHistoryService::ensureLiveEndpoint() {
     return true;
 }
 
+std::optional<int> ScreenshotHistoryService::adjacentSessionIndex(bool previous) const {
+    // Positions remain one-based in the complete metadata list. Zero denotes the
+    // live editor snapshot, and size()+1 denotes a detached historical snapshot.
+    if (!previous && m_navigationIndex <= 0)
+        return std::nullopt;
+    const int step = previous ? 1 : -1;
+    const int first = previous ? std::max(0, m_navigationIndex) + 1 : m_navigationIndex - 1;
+    for (int index = first; index > 0 && index <= m_entries.size(); index += step) {
+        if (m_entries.at(index - 1).contentKind ==
+            snow_shot::storage::CaptureHistoryContentKind::ScreenshotSession)
+            return index;
+    }
+    if (!previous)
+        return 0;
+    return std::nullopt;
+}
+
 bool ScreenshotHistoryService::canNavigatePrevious() {
     if (m_navigationInProgress ||
         m_repository->policy().mode != snow_shot::storage::CaptureHistoryMode::Full)
         return false;
     refreshMetadata();
-    const int target = std::max(0, m_navigationIndex);
-    return target < m_entries.size() &&
-           m_entries[target].contentKind ==
-               snow_shot::storage::CaptureHistoryContentKind::ScreenshotSession;
+    return adjacentSessionIndex(true).has_value();
 }
 
 bool ScreenshotHistoryService::navigatePrevious() {
     if (!canNavigatePrevious() || !ensureLiveEndpoint())
         return false;
-    return navigateTo(m_navigationIndex + 1);
+    const auto target = adjacentSessionIndex(true);
+    return target && navigateTo(*target);
 }
 
 bool ScreenshotHistoryService::navigateNext() {
@@ -621,7 +636,8 @@ bool ScreenshotHistoryService::navigateNext() {
         m_navigationIndex <= 0 || !ensureLiveEndpoint()) {
         return false;
     }
-    return navigateTo(m_navigationIndex - 1);
+    const auto target = adjacentSessionIndex(false);
+    return target && navigateTo(*target);
 }
 
 bool ScreenshotHistoryService::viewingHistoricalScreenshot() const {

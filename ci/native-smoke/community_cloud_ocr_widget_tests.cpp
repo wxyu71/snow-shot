@@ -220,11 +220,11 @@ class CommunityCloudOcrWidgetTests final : public QObject {
 
         auto rejected = saved;
         rejected.accessToken = QStringLiteral("replacement-fixture-token");
-        for (const auto& endpoint : {QStringLiteral("https://example.com?"),
-                                     QStringLiteral("https://example.com#"),
-                                     QStringLiteral("https://@example.com"),
-                                     QStringLiteral("http://example.com"),
-                                     QStringLiteral("https://example.com/%zz")}) {
+        const QStringList unsafeEndpoints = {
+            QStringLiteral("https://example.com?"), QStringLiteral("https://example.com#"),
+            QStringLiteral("https://@example.com"), QStringLiteral("http://example.com"),
+            QStringLiteral("https://example.com/%zz")};
+        for (const auto& endpoint : unsafeEndpoints) {
             rejected.apiUrl = endpoint;
             QVERIFY(!writeCommunityCloudOcrSettings(rejected));
             QCOMPARE(readCommunityCloudOcrSettings().apiUrl, QStringLiteral("https://example.com"));
