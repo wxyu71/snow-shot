@@ -3,6 +3,7 @@
 #include "translation_test_support.h"
 #include "snow_shot/presentation/screenshottableeditor.h"
 #include "snow_shot/presentation/screenshotocrpresentation.h"
+#include "snow_shot/presentation/screenshotocrhistoryretention.h"
 #include "snow_shot/presentation/screenshotocrtexttransform.h"
 #include "snow_shot/presentation/screenshotrecognitionwindow.h"
 #include "snow_shot/presentation/screenshotclipboardservice.h"
@@ -2329,6 +2330,43 @@ void translationLanguageSelectsUseCodePrefixGroups() {
 
 void runLatexRecognitionTests();
 void runCommunityCloudOcrTests();
+
+void ocrHistoryIdentitySeparatesSourceAndPixels() {
+    snow_shot::presentation::OcrHistoryRetention retention;
+    const QString selection = QStringLiteral("capture:fixed-region");
+    QImage image(12, 8, QImage::Format_RGBA8888);
+    image.fill(Qt::white);
+    int local = 0;
+    int online = 0;
+    bool accept = true;
+    const auto publish = [&](const QImage&, bool remote) {
+        if (!accept)
+            return false;
+        ++(remote ? online : local);
+        return true;
+    };
+    require(retention.recordIfNew(selection, image, false, publish),
+            "first local recognition is retained");
+    require(!retention.recordIfNew(selection, image.copy(), false, publish),
+            "identical copied pixels do not duplicate local history");
+    require(retention.recordIfNew(selection, image, true, publish),
+            "online recognition of the same selection is a distinct source");
+    require(!retention.recordIfNew(selection, image, false, publish),
+            "switching sources does not forget the previous local identity");
+    image.setPixelColor(0, 0, Qt::black);
+    require(retention.recordIfNew(selection, image, false, publish),
+            "changed pixels at the same coordinates must be retained");
+    accept = false;
+    require(!retention.recordIfNew(selection, image, true, publish),
+            "failed publication must not retire the new identity");
+    accept = true;
+    require(retention.recordIfNew(selection, image, true, publish) &&
+                local == 2 && online == 2,
+            "failed publication can retry and sources remain independent");
+    require(retention.recordIfNew(QStringLiteral("new-capture:fixed-region"), image, false,
+                                  publish) && local == 3,
+            "an independent capture is retained even with identical pixels");
+}
 void runImageConversionLayoutTests();
 
 void documentSessionCancelsPendingRequestOnProviderChange() {
@@ -2620,6 +2658,7 @@ int main(int argc, char** argv) {
     }
     if (application.arguments().contains(QStringLiteral("--community-cloud-ocr-only"))) {
         runCommunityCloudOcrTests();
+        ocrHistoryIdentitySeparatesSourceAndPixels();
         snow_shot::storage::ApplicationStorage::instance().shutdown();
         return 0;
     }
