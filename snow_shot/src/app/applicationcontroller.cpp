@@ -56,6 +56,7 @@
 #endif
 #include "snow_shot/presentation/screenshotocrrecognitionservice.h"
 #include "snow_shot/presentation/screenshotocrproxyconfiguration.h"
+#include "snow_shot/presentation/screenshotocrruntimeconfiguration.h"
 #include "snow_shot/presentation/screenshotpinnedwindow.h"
 #include "snow_shot/presentation/screenrecordingfolder.h"
 #include "snow_shot/presentation/systemtraycontroller.h"
@@ -123,7 +124,6 @@ const QString kTrayMenuOptionsKey = QStringLiteral("tray/menu_options");
 const QString kScreenshotDelaySecondsKey = QStringLiteral("screenshot/delay_seconds");
 const QString kFullscreenSuppressionKey =
     QStringLiteral("global_shortcuts/disable_on_focused_fullscreen_window");
-const QString kOcrModelTypeKey = QStringLiteral("text_recognition/model_type");
 const QString kOcrTextDetectionProcessingKey =
     QStringLiteral("text_recognition/text_detection_processing");
 const QString kMcpEnabledKey = QStringLiteral("mcp/enabled");
@@ -651,6 +651,11 @@ class ApplicationController::Impl {
                          [this](const QString& key, const QJsonValue& value) {
                              applyRuntimeConfiguration(value, key);
                          });
+        QObject::connect(&configuration, &storage::ConfigurationStore::committedKeysChanged, &q,
+                         [this](const QStringList& keys) {
+                             if (started && presentation::ocrRuntimeConfigurationChanged(keys))
+                                 applyOcrConfiguration();
+                         });
         mcpLifecycle = std::make_unique<mcp::McpRuntimeLifecycle>(mcp::McpRuntimeLifecycle::Hooks{
             [this] { return startMcp(); }, [this](auto done) { mcpGraph.drain(std::move(done)); },
             [this] { mcpGraph.stop(); }});
@@ -1103,13 +1108,7 @@ class ApplicationController::Impl {
             return;
         const auto& configuration = storage::ApplicationStorage::instance().configuration();
         ocrRecognition->setRuntimeConfiguration(
-            {screenshotOcrModelTypeFromValue(configuration.value(kOcrModelTypeKey).toString()),
-             configuration.value(QStringLiteral("text_recognition/resident_process")).toBool(),
-             configuration.value(QStringLiteral("text_recognition/model_hot_start")).toBool(),
-             screenshotOcrTextDetectionProcessingFromValue(
-                 configuration.value(kOcrTextDetectionProcessingKey).toString()),
-             configuration.value(QStringLiteral("text_recognition/hardware_acceleration"))
-                 .toBool()});
+            presentation::readOcrRuntimeConfiguration(configuration));
     }
 
     void reconcileMcpConfiguration() {
@@ -1691,12 +1690,6 @@ class ApplicationController::Impl {
             systemTray.setQuickActionChecked(
                 presentation::GlobalShortcutAction::ToggleDisableOnFocusedFullscreenWindow,
                 value.toBool());
-        } else if (key == kOcrModelTypeKey || key == kOcrTextDetectionProcessingKey ||
-                   key == QStringLiteral("text_recognition/resident_process") ||
-                   key == QStringLiteral("text_recognition/model_hot_start") ||
-                   key == QStringLiteral("text_recognition/hardware_acceleration")) {
-            if (started)
-                applyOcrConfiguration();
         }
     }
 

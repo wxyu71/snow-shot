@@ -110,6 +110,7 @@
 #include "snow_shot/presentation/screenshotocrcontroller.h"
 #include "snow_shot/presentation/screenshotocrrecognitionservice.h"
 #include "snow_shot/presentation/screenshotocrproxyconfiguration.h"
+#include "snow_shot/presentation/screenshotocrruntimeconfiguration.h"
 #include "snow_shot/presentation/screenshotqrrecognitionservice.h"
 #include "snow_shot/presentation/screenshotselectioneditworkflow.h"
 #include "snow_shot/presentation/screenshotselectionexportuiservices.h"
@@ -1052,17 +1053,6 @@ ScreenshotController::Impl::Impl(ScreenshotController& controller,
                     if (!m_interaction.inactive()) {
                         m_presentationServices->updateOverlayState();
                     }
-                } else if (key == QStringLiteral("text_recognition/model_type") &&
-                           m_ocrRecognition != nullptr) {
-                    m_ocrRecognition->setModelType(
-                        screenshotOcrModelTypeFromValue(value.toString()));
-                } else if (key == QStringLiteral("text_recognition/text_detection_processing") &&
-                           m_ocrRecognition != nullptr) {
-                    m_ocrRecognition->setTextDetectionProcessing(
-                        screenshotOcrTextDetectionProcessingFromValue(value.toString()));
-                } else if (key == QStringLiteral("text_recognition/hardware_acceleration") &&
-                           m_ocrRecognition != nullptr) {
-                    m_ocrRecognition->setHardwareAcceleration(value.toBool());
                 }
             });
     }
@@ -1635,9 +1625,14 @@ bool ScreenshotController::Impl::ensureRecognitionFeature() {
         m_ownedOcrRecognition =
             std::make_unique<ScreenshotOcrRecognitionService>(ocrOptions, &owner);
         m_ocrRecognition = m_ownedOcrRecognition.get();
-        if (applicationStorage.isInitialized())
+        // The application owns configuration of the injected shared service. Bind only
+        // the fallback service owned by this controller.
+        if (applicationStorage.isInitialized()) {
             snow_shot::presentation::bindOcrProxyConfiguration(*m_ownedOcrRecognition,
                                                                applicationStorage.configuration());
+            snow_shot::presentation::bindOcrRuntimeConfiguration(*m_ownedOcrRecognition,
+                                                                 applicationStorage.configuration());
+        }
     }
 #if SNOW_SHOT_ENABLE_QR_RECOGNITION
     if (!m_qrRecognition)
