@@ -844,6 +844,65 @@ void orderedAutomaticFallback(const QString& directory) {
     waitUntil([&] { return timeout->state() == TranslationJob::State::Completed; }, "timeout fallback completes");
 }
 
+void inactiveProviderEditsDoNotInvalidateAutomaticJob(const QString& directory) {
+    Server free;
+    Server unused;
+    Server google;
+    SnowShotApiClient client{QString()};
+    configure(free, client);
+    SnowShotApiClientTestAccess::googleEndpoint(
+        client, google.url() + QStringLiteral("/translate_a/single"));
+    ConfigurationStore settings(directory + QStringLiteral("/retired-provider.json"), true, true,
+                                60000);
+    const snow_shot::TextTranslationConfiguration future{
+        QStringLiteral("33333333-3333-4333-8333-333333333333"),
+        QStringLiteral("Unused DeepLX"),
+        QStringLiteral("deeplx"),
+        unused.url() + QStringLiteral("/translate"),
+        {},
+        {}};
+    const auto providerKey = QStringLiteral("api_configuration/text_translation");
+    TranslationProviderPriority priority;
+    priority.order = {freeTranslationId, future.selectionId(), googleTranslationId};
+    priority.enabled = priority.order;
+    require(settings.setValues({{providerKey, snow_shot::textTranslationConfigurationsToJson({future})},
+                                {translationPriorityKey, translationPriorityToJson(priority)},
+                                {modelKey, automaticTranslationId}}),
+            "configure an ordered automatic provider snapshot");
+    auto& service = TranslationService::forClient(client, settings, QLocale::English);
+    auto preferences = service.preferences();
+    preferences.sourceLanguage = QStringLiteral("en");
+    preferences.targetLanguage = QStringLiteral("zh-Hant");
+    preferences.secondaryTargetLanguage = preferences.targetLanguage;
+    require(service.savePreferences(preferences), "persist single target for automatic job");
+    QObject owner;
+    auto* job = service.createJob({QStringLiteral("first"), QStringLiteral("second")}, &owner);
+    job->start();
+    waitUntil([&] { return free.streams.size() == 1; }, "automatic job starts on Free Translation");
+    free.delta(0, QStringLiteral("first result"));
+    free.finish(0);
+    waitUntil([&] { return free.streams.size() == 2; }, "second unit is in flight");
+    free.delta(1, QStringLiteral("partial"));
+    waitUntil([&] { return job->units()[1].text == u"partial"; }, "partial output received");
+
+    require(settings.setValue(providerKey, snow_shot::textTranslationConfigurationsToJson({})),
+            "delete inactive provider while a different provider is translating");
+    require(job->state() == TranslationJob::State::Streaming &&
+                job->activeModelId() == freeTranslationId &&
+                job->units()[0].text == u"first result" &&
+                job->units()[1].text == u"partial",
+            "unrelated provider invalidation keeps active requests and completed output intact");
+    free.fail(1);
+    waitUntil([&] { return google.textRequests.size() == 1; },
+              "fallback skips the retired provider");
+    require(unused.textRequests.isEmpty() && job->units()[0].text == u"first result",
+            "retired configuration never receives text and completed units are not resent");
+    google.finishText(0, R"([[["second result","second",null,null,1]],null,"en"])");
+    waitUntil([&] { return job->state() == TranslationJob::State::Completed; },
+              "unrelated settings edit does not prevent completion");
+    require(job->units()[1].text == u"second result", "fallback preserves final output");
+}
+
 void officialProviderContracts() {
     Server server;
     SnowShotApiClient client{QString()};
@@ -907,6 +966,7 @@ int main(int argc, char** argv) {
     migration(directory.path());
     localCatalogAndRetry(directory.path());
     orderedAutomaticFallback(directory.path());
+    inactiveProviderEditsDoNotInvalidateAutomaticJob(directory.path());
     officialProviderContracts();
     return 0;
 }

@@ -114,6 +114,8 @@ TranslationService::TranslationService(SnowShotApiClient& client,
     connect(&client, &SnowShotApiClient::customModelInvalidated, this,
             [this](const QString& id, bool translation, bool) {
                 if (translation) {
+                    // Cooldown belongs to the retired provider configuration, not its ID.
+                    m_autoCooldown.remove(id);
                     m_modelInvalidationPending = true;
                     emit modelInvalidated(id);
                 }
@@ -689,7 +691,10 @@ void TranslationJob::advanceAutomaticProvider(const SnowShotTranslationResult& r
     do {
         ++m_autoIndex;
     } while (m_autoIndex < m_autoCandidates.size() &&
-             m_service->m_autoCooldown.value(m_autoCandidates.at(m_autoIndex)) > now);
+             (m_service->m_autoCooldown.value(m_autoCandidates.at(m_autoIndex)) > now ||
+              (m_autoCandidates.at(m_autoIndex) != freeTranslationId &&
+               (!m_client ||
+                !m_client->textTranslationAvailableForAutomatic(m_autoCandidates.at(m_autoIndex))))));
     if (m_autoIndex >= m_autoCandidates.size()) {
         fail(tr("No translation services are available"));
         return;
@@ -840,8 +845,19 @@ void TranslationJob::fail(const QString& error) {
 }
 
 void TranslationJob::invalidateModel(const QString& id) {
-    if (m_preferences.modelId != id && m_activeModelId != id &&
-        !(busy() && m_preferences.modelId == automaticTranslationId && m_autoCandidates.contains(id)))
+    if (m_preferences.modelId == automaticTranslationId && busy() && m_activeModelId != id) {
+        // A job owns a snapshot of its candidate order. Retire an edited or
+        // deleted inactive provider without cancelling unrelated in-flight work.
+        // A new job/retry can admit the new configuration.
+        const auto index = m_autoCandidates.indexOf(id);
+        if (index >= 0) {
+            m_autoCandidates.removeAt(index);
+            if (index < m_autoIndex)
+                --m_autoIndex;
+        }
+        return;
+    }
+    if (m_preferences.modelId != id && m_activeModelId != id)
         return;
     cancel();
     for (auto& unit : m_units) {
