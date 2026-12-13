@@ -15302,6 +15302,8 @@ if(SNOW_SHOT_BUILD_TESTS)
         snow-shot-recognition-session-controller-tests
         snow-shot-settings-page-loading-tests
         snow-shot-screenshot-history-tests
+        snow-shot-configuration-archive-tests
+        snow-shot-ocr-recognition-service-tests
         snow-shot-configuration-schema-tests)
 endif()
 
