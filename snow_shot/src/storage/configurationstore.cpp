@@ -23,6 +23,7 @@
 #include <QJsonParseError>
 #include <QMutexLocker>
 #include <QSaveFile>
+#include <QScopedValueRollback>
 #include <QSet>
 #include <QThread>
 
@@ -531,6 +532,18 @@ bool ConfigurationStore::mutateIfRevision(quint64 expectedRevision,
     return !stale && mutation && mutation();
 }
 
+void ConfigurationStore::afterPendingChanges(const std::function<void()>& transition) {
+    Q_ASSERT(QThread::currentThread() == thread());
+    QMutexLocker mutationLock(&m_mutationMutex);
+    {
+        QScopedValueRollback delivering(m_deliveringChanges, true);
+        while (!m_pendingChanges.isEmpty())
+            m_pendingChanges.takeFirst()();
+    }
+    if (transition)
+        transition();
+}
+
 bool ConfigurationStore::isDirty() const {
     QMutexLocker locker(&m_mutex);
     return m_dirty;
@@ -619,7 +632,7 @@ bool ConfigurationStore::setValues(const QMap<QString, QJsonValue>& values) {
 }
 
 void ConfigurationStore::announceChanges(QVector<QPair<QString, QJsonValue>> changed) {
-    const auto notify = [this, changed = std::move(changed)]() {
+    auto notify = [this, changed = std::move(changed)]() {
         QStringList keys;
         keys.reserve(changed.size());
         for (const auto& item : changed)
@@ -630,11 +643,18 @@ void ConfigurationStore::announceChanges(QVector<QPair<QString, QJsonValue>> cha
         }
         scheduleFlush();
     };
-    if (QThread::currentThread() == thread()) {
+    // Both mutation entry points hold m_mutationMutex while announcing changes.
+    // Preserve commit order even when the store thread writes before a queued worker notification.
+    const bool onStoreThread = QThread::currentThread() == thread();
+    if (onStoreThread && m_pendingChanges.isEmpty() && !m_deliveringChanges) {
         notify();
-    } else {
-        QMetaObject::invokeMethod(this, notify, Qt::QueuedConnection);
+        return;
     }
+    m_pendingChanges.append(std::move(notify));
+    if (onStoreThread && !m_deliveringChanges)
+        afterPendingChanges({});
+    else if (!onStoreThread && m_pendingChanges.size() == 1)
+        QMetaObject::invokeMethod(this, [this] { afterPendingChanges({}); }, Qt::QueuedConnection);
 }
 
 bool ConfigurationStore::applySnapshot(const QMap<QString, QJsonValue>& values, int schemaVersion) {

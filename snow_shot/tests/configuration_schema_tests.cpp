@@ -18,6 +18,7 @@
 
 #include <cstdlib>
 #include <iostream>
+#include <thread>
 #include <utility>
 
 namespace {
@@ -469,6 +470,32 @@ void committedStyleKeysAreBatched() {
             "snapshot replacement emits one batch with committed reset values");
 }
 
+void pendingWorkerChangesPrecedeObserverTransition() {
+    using snow_shot::storage::ConfigurationStore;
+    QTemporaryDir directory;
+    require(directory.isValid(), "create temporary pending transaction settings");
+    ConfigurationStore store(directory.filePath(QStringLiteral("config.json")), true, true);
+    const auto textKey = QStringLiteral("drawing/text_style");
+    const auto arrowKey = QStringLiteral("drawing/arrow_style");
+    const QJsonObject text{{QStringLiteral("font_size"), 29}};
+    const QJsonObject arrow{{QStringLiteral("stroke_width"), 7}};
+    QStringList events;
+    QObject::connect(&store, &ConfigurationStore::committedKeysChanged, &store,
+                     [&](const QStringList& keys) { events.append(keys); });
+    bool workerAccepted = false;
+    std::thread worker([&] { workerAccepted = store.setValue(textKey, text); });
+    worker.join();
+    require(workerAccepted && events.isEmpty(), "worker notification waits for store thread");
+    store.afterPendingChanges([&] {
+        require(events == QStringList{textKey}, "worker commit delivered before transition");
+        events.append(QStringLiteral("transition"));
+        require(store.setValue(arrowKey, arrow), "transition can write under recursive lock");
+    });
+    QCoreApplication::processEvents();
+    require(events == QStringList{textKey, QStringLiteral("transition"), arrowKey},
+            "queued delivery must not repeat or reorder committed notifications");
+}
+
 void boundStylesMigrateOnceAndSurviveRestart() {
     using namespace snow_shot::storage;
     QTemporaryDir directory;
@@ -655,6 +682,7 @@ int main(int argc, char** argv) {
     entryReferencesAndCopiesRemainIndependent();
     desktopToolLayouts();
     committedStyleKeysAreBatched();
+    pendingWorkerChangesPrecedeObserverTransition();
     boundStylesMigrateOnceAndSurviveRestart();
     require(metadata() == before, "copy mutation must not change any public schema field");
     return 0;

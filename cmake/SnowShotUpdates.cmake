@@ -1,14 +1,14 @@
 if(NOT APPLE AND NOT SNOW_SHOT_DISTRIBUTION_CHANNEL STREQUAL "store")
-    # Full and Mini build the same pinned updater with different Cargo features.
+    # Community retains the reconciled updater source and its own trusted public keys.
     set(_snow_shot_updater_manifest_dir
         "${CMAKE_CURRENT_SOURCE_DIR}/rust/snow-shot-updater")
     if(NOT EXISTS "${_snow_shot_updater_manifest_dir}/Cargo.toml")
         message(FATAL_ERROR
-            "Initialize Snow Updater with git submodule update --init --recursive -- snow_shot/rust/snow-shot-updater")
+            "Community updater Cargo.toml is missing")
     endif()
     set(_snow_shot_updater_environment
         ${SNOW_UPDATER_CRASH_ENVIRONMENT}
-        "SNOW_SHOT_UPDATE_KEYS_PATH=${_snow_shot_updater_manifest_dir}/resources/update-trusted-keys.json"
+        "SNOW_SHOT_UPDATE_KEYS_PATH=${CMAKE_CURRENT_SOURCE_DIR}/resources/update-trusted-keys.json"
         "SNOW_SHOT_VERSION=${SNOW_SHOT_VERSION}"
         "SNOW_SHOT_ICON_PATH=${CMAKE_CURRENT_SOURCE_DIR}/resources/app-icon.ico")
     snow_add_rust_executable(snow-shot-updater-binary
