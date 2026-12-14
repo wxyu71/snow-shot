@@ -1,4 +1,5 @@
 #include "snow_shot/network/baidupaddleocrclient.h"
+#include "snow_shot/network/communitycloudocrendpoint.h"
 
 #include <QBuffer>
 #include <QCoreApplication>
@@ -14,6 +15,7 @@
 #include <QNetworkRequest>
 #include <QUrl>
 
+#include <memory>
 #include <utility>
 #include <QStringList>
 
@@ -152,15 +154,7 @@ BaiduPaddleOcrClient::~BaiduPaddleOcrClient() {
 }
 
 bool BaiduPaddleOcrClient::acceptableUrl(const QUrl& url) {
-    if (!url.isValid() || url.host().isEmpty() || !url.userInfo().isEmpty() ||
-        !url.fragment().isEmpty())
-        return false;
-    if (url.scheme() == QStringLiteral("https"))
-        return true;
-    return url.scheme() == QStringLiteral("http") &&
-           (url.host() == QStringLiteral("127.0.0.1") ||
-            url.host() == QStringLiteral("localhost") ||
-            url.host() == QStringLiteral("::1"));
+    return acceptableCommunityCloudOcrResultUrl(url);
 }
 
 void BaiduPaddleOcrClient::cancel() {
@@ -199,23 +193,35 @@ void BaiduPaddleOcrClient::requestFinished(
     QNetworkReply* reply, std::function<void(int, QByteArray, QString)> handler) {
     m_reply = reply;
     const quint64 generation = m_generation;
+    // Bound both the Qt unread buffer and our accumulated payload. Reject as
+    // soon as the limit is exceeded, even when Content-Length is absent.
+    reply->setReadBufferSize(64 * 1024);
+    auto body = std::make_shared<QByteArray>();
+    const auto consume = [reply, body] {
+        if (body->size() <= kMaxResultBytes && reply->bytesAvailable() > 0)
+            body->append(reply->read(kMaxResultBytes + 1 - body->size()));
+        return body->size() <= kMaxResultBytes;
+    };
+    connect(reply, &QNetworkReply::readyRead, this, [this, reply, generation, consume] {
+        if (generation == m_generation && m_completion && !consume())
+            reply->abort();
+    });
     connect(reply, &QNetworkReply::finished, this,
-            [this, reply, generation, handler = std::move(handler)]() mutable {
-                const int status = reply->attribute(
-                    QNetworkRequest::HttpStatusCodeAttribute).toInt();
-                const QString error = reply->error() == QNetworkReply::NoError
-                                          ? QString{} : reply->errorString();
-                const QByteArray body = reply->readAll();
+            [this, reply, generation, body, consume, handler = std::move(handler)]() mutable {
                 reply->deleteLater();
                 if (generation != m_generation || !m_completion)
                     return;
                 if (m_reply == reply)
                     m_reply.clear();
-                if (body.size() > kMaxResultBytes) {
+                if (!consume()) {
                     finish({}, QCoreApplication::translate("BaiduPaddleOcrClient", "PaddleOCR response exceeds 8 MiB"));
                     return;
                 }
-                handler(status, body, error);
+                const int status = reply->attribute(
+                    QNetworkRequest::HttpStatusCodeAttribute).toInt();
+                const QString error = reply->error() == QNetworkReply::NoError
+                                          ? QString{} : reply->errorString();
+                handler(status, std::move(*body), error);
             });
 }
 
@@ -257,19 +263,15 @@ void BaiduPaddleOcrClient::recognize(const QImage& image, Options options,
     }
     m_candidateIndex = 0;
     m_submitRetries = 0;
-    QString base = options.apiUrl.trimmed();
-    while (base.endsWith(u'/'))
-        base.chop(1);
-    if (!base.endsWith(QStringLiteral("/api/v2/ocr/jobs")))
-        base += QStringLiteral("/api/v2/ocr/jobs");
-    m_endpoint = QUrl(base);
-    // Loopback fake-server contract tests must not wait five seconds per job.
-    m_pollIntervalMs = m_endpoint.scheme() == u"http" ? 10 : kPollIntervalMs;
-    m_pollTimer.setInterval(m_pollIntervalMs);
-    if (!acceptableUrl(m_endpoint) || m_endpoint.hasQuery()) {
+    const auto endpoint = communityCloudOcrJobsUrl(options.apiUrl);
+    if (!endpoint) {
         finish({}, QCoreApplication::translate("BaiduPaddleOcrClient", "PaddleOCR API URL must be HTTPS (or localhost for testing)"));
         return;
     }
+    m_endpoint = *endpoint;
+    // Loopback fake-server contract tests must not wait five seconds per job.
+    m_pollIntervalMs = m_endpoint.scheme() == u"http" ? 10 : kPollIntervalMs;
+    m_pollTimer.setInterval(m_pollIntervalMs);
     QByteArray png;
     QBuffer buffer(&png);
     if (!buffer.open(QIODevice::WriteOnly) || !image.save(&buffer, "PNG") ||
@@ -449,14 +451,29 @@ void BaiduPaddleOcrClient::poll() {
     });
 }
 
-void BaiduPaddleOcrClient::downloadResult(const QUrl& url, bool jsonl) {
-    // The signed result download never carries Authorization. Allow only
-    // HTTPS->HTTPS redirects used by object storage, never downgrade to HTTP.
+void BaiduPaddleOcrClient::downloadResult(const QUrl& url, bool jsonl, int redirectsRemaining) {
+    // Each anonymous result request, including redirect targets, must satisfy
+    // the result URL contract. Never forward API credentials or downgrade HTTPS.
     QNetworkRequest request(url);
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
-                         QNetworkRequest::NoLessSafeRedirectPolicy);
+                         QNetworkRequest::ManualRedirectPolicy);
     request.setTransferTimeout(kTimeoutMs);
-    requestFinished(m_network.get(request), [this, jsonl](int status, QByteArray body, QString error) {
+    auto* reply = m_network.get(request);
+    requestFinished(reply, [this, reply, url, jsonl, redirectsRemaining](int status, QByteArray body, QString error) {
+        if (status == 301 || status == 302 || status == 303 || status == 307 || status == 308) {
+            const auto location =
+                reply->attribute(QNetworkRequest::RedirectionTargetAttribute).toUrl();
+            const auto target = url.resolved(location);
+            if (redirectsRemaining <= 0 || location.isEmpty() || !acceptableUrl(target) ||
+                (url.scheme() == u"https" && target.scheme() != u"https")) {
+                finish({}, QCoreApplication::translate("BaiduPaddleOcrClient",
+                    "PaddleOCR result download failed (HTTP %1): %2")
+                    .arg(status).arg(QStringLiteral("Invalid result redirect")));
+                return;
+            }
+            downloadResult(target, jsonl, redirectsRemaining - 1);
+            return;
+        }
         if (status < 200 || status >= 300 || !error.isEmpty()) {
             finish({}, QCoreApplication::translate("BaiduPaddleOcrClient", "PaddleOCR result download failed (HTTP %1): %2")
                            .arg(status).arg(error));

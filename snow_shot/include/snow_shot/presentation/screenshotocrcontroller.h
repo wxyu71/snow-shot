@@ -7,6 +7,7 @@
 #include "snow_shot/presentation/screenshotselectiongeometry.h"
 #include "snow_shot/presentation/screenshotmessageservice.h"
 #include "snow_shot/presentation/screenshotocrrecognitionservice.h"
+#include "snow_shot/presentation/screenshotocrhistoryretention.h"
 #include "snow_shot/presentation/screenshotqrrecognitionservice.h"
 #include "snow_shot/network/snowshotapiclient.h"
 
@@ -215,7 +216,7 @@ class ScreenshotOcrController final : public QObject {
     QPointer<snow_shot::network::BaiduPaddleOcrClient> m_backgroundOcr;
     QPointer<QWidget> m_backgroundMessageHost;
     QString m_surfaceKey;
-    QString m_lastRetainedOcrKey;
+    snow_shot::presentation::OcrHistoryRetention m_historyRetention;
     QString m_importedTargetKey;
     std::shared_ptr<QTextDocument> m_importedFormattedDocument;
     QString m_importedPlainText;

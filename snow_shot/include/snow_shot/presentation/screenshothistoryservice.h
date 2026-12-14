@@ -82,6 +82,9 @@ class ScreenshotHistoryService final : public QObject {
 
     [[nodiscard]] QRect currentCanvasBounds() const;
     [[nodiscard]] bool ensureLiveEndpoint();
+    // Editor navigation skips result-only records; selection history and repository quotas
+    // still use the complete shared metadata list.
+    [[nodiscard]] std::optional<int> adjacentSessionIndex(bool previous) const;
     [[nodiscard]] bool navigateTo(int index);
     [[nodiscard]] bool applyEntry(const ScreenshotHistoryEntry& entry);
     void finishPersistentNavigation(quint64 generation, int index, const QString& entryId,

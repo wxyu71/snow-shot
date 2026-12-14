@@ -1807,6 +1807,14 @@
     },
     {
       "variant": "outlined",
+      "symbol": "ToolbarSnowflake",
+      "name": "toolbar-snowflake",
+      "source": "../src/presentation/components/icons/resources/toolbar-snowflake.svg",
+      "colorModel": "monochrome",
+      "fit": "contain"
+    },
+    {
+      "variant": "outlined",
       "symbol": "TransparentLayer",
       "name": "transparent-layer",
       "source": "../src/presentation/components/icons/resources/transparent-layer.svg",

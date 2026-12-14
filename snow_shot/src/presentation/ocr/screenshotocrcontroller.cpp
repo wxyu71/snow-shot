@@ -631,9 +631,8 @@ void ScreenshotOcrController::retainOcrImage(const QImage& source, bool online) 
     if (source.isNull() || m_context.captureState.presentationSuppressed ||
         !m_context.recordOcrImage)
         return;
-    const QString key = currentCacheKey();
-    if (key != m_lastRetainedOcrKey && m_context.recordOcrImage(source, online))
-        m_lastRetainedOcrKey = key;
+    static_cast<void>(m_historyRetention.recordIfNew(
+        currentCacheKey(), source, online, m_context.recordOcrImage));
 }
 
 QString ScreenshotOcrController::currentCacheKey() const {

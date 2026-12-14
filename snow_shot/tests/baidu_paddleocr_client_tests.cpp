@@ -26,6 +26,10 @@ enum class ReplyMode {
     VendorQuota,
     FailedJob,
     InvalidJsonl,
+    OversizedResult,
+    ResultRedirect,
+    ResultRedirectWithUserInfo,
+    ResultRedirectLoop,
     InvalidParameters,
     SuccessWithoutCode,
     MissingState,
@@ -94,6 +98,7 @@ RunResult runCase(const QString& model, ReplyMode mode,
                 const bool bearer = lower.split('\n').contains(expectedAuthorization + '\r');
                 QByteArray body;
                 QByteArray status = "200 OK";
+                QByteArray extraHeaders;
                 if (headers.startsWith("POST /api/v2/ocr/jobs ")) {
                     QString actual = model;
                     if (model == QStringLiteral("auto")) {
@@ -170,10 +175,24 @@ RunResult runCase(const QString& model, ReplyMode mode,
                             .arg(root).toUtf8();
                     }
                     outcome.pollResponses.append(QString::fromUtf8(body));
-                } else if (headers.startsWith("GET /result ")) {
+                } else if (headers.startsWith("GET /result ") ||
+                           headers.startsWith("GET /redirected-result?signature=fixture ")) {
                     ++outcome.downloads;
-                    outcome.downloadIsAnonymous = !lower.contains("authorization:");
-                    if (mode == ReplyMode::InvalidJsonl) {
+                    outcome.downloadIsAnonymous = !lower.contains("authorization:") &&
+                        (outcome.downloads == 1 || outcome.downloadIsAnonymous);
+                    if (mode == ReplyMode::ResultRedirect && outcome.downloads == 1) {
+                        status = "302 Found";
+                        extraHeaders = "Location: /redirected-result?signature=fixture\r\n";
+                    } else if (mode == ReplyMode::ResultRedirectWithUserInfo) {
+                        status = "302 Found";
+                        extraHeaders = "Location: http://fixture-user@127.0.0.1:" +
+                            QByteArray::number(server.serverPort()) + "/result\r\n";
+                    } else if (mode == ReplyMode::ResultRedirectLoop) {
+                        status = "302 Found";
+                        extraHeaders = "Location: /result\r\n";
+                    } else if (mode == ReplyMode::OversizedResult) {
+                        body = QByteArray(8 * 1024 * 1024 + 1, 'x');
+                    } else if (mode == ReplyMode::InvalidJsonl) {
                         body = "{not-valid-json}";
                     } else if (mode == ReplyMode::SuccessWithoutCode) {
                         body = R"({"result":{"layoutParsingResults":[{"markdown":{"text":"# Page 1"}}]}})";
@@ -192,7 +211,7 @@ RunResult runCase(const QString& model, ReplyMode mode,
                 }
                 const QByteArray response = "HTTP/1.1 " + status +
                     "\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: " +
-                    QByteArray::number(body.size()) + "\r\n\r\n" + body;
+                    QByteArray::number(body.size()) + "\r\n" + extraHeaders + "\r\n" + body;
                 require(socket->write(response) == response.size(), "fixture queues a complete HTTP response");
                 // Qt drains pending bytes before the graceful close. No forced
                 // flush or abort while the HTTP body is still being delivered.
@@ -316,6 +335,19 @@ void checkErrors() {
                     malformed.polls == 1 && malformed.downloads == 0,
                 "missing, non-string and unknown states fail without another poll or download");
     }
+    const auto oversized = runCase(model, ReplyMode::OversizedResult);
+    require(oversized.markdown.isEmpty() && oversized.error.contains(QStringLiteral("8 MiB")),
+            "oversized result is rejected before parsing or publication");
+    const auto redirect = runCase(model, ReplyMode::ResultRedirect);
+    require(redirect.error.isEmpty() && redirect.downloads == 2 && redirect.downloadIsAnonymous,
+            "relative signed result redirect succeeds without API authorization");
+    const auto unsafeRedirect = runCase(model, ReplyMode::ResultRedirectWithUserInfo);
+    require(!unsafeRedirect.error.isEmpty() && unsafeRedirect.downloads == 1,
+            "result redirect containing userinfo is rejected before dispatch");
+    const auto redirectLoop = runCase(model, ReplyMode::ResultRedirectLoop);
+    require(!redirectLoop.error.isEmpty() && redirectLoop.downloads == 6,
+            "result redirects have a bounded hop count");
+
     auto invalid = runCase(model, ReplyMode::InvalidJsonl);
     require(invalid.markdown.isEmpty() &&
             invalid.error.contains(QStringLiteral("JSONL")),
@@ -356,16 +388,25 @@ void checkUnsafeUrl() {
     snow_shot::network::BaiduPaddleOcrClient client;
     QImage image(10, 10, QImage::Format_RGBA8888);
     image.fill(Qt::white);
-    bool finished = false;
-    client.recognize(image, {QStringLiteral("http://example.com"),
-                             QStringLiteral("token"), QStringLiteral("PP-OCRv6")},
-                     [&](QString data, QString error) {
-        finished = true;
-        require(data.isEmpty() && error.contains(QStringLiteral("HTTPS")),
-                "non-local HTTP is rejected without sending credentials");
-    });
-    require(finished, "unsafe URL reports a synchronous validation error");
+    for (const auto& endpoint : {QStringLiteral("http://example.com"),
+                                 QStringLiteral("https://example.com?"),
+                                 QStringLiteral("https://example.com#"),
+                                 QStringLiteral("https://@example.com"),
+                                 QStringLiteral("https://user@example.com"),
+                                 QStringLiteral("https://example.com?key=value"),
+                                 QStringLiteral("https://example.com/%zz")}) {
+        bool finished = false;
+        client.recognize(image, {endpoint, QStringLiteral("token"), QStringLiteral("PP-OCRv6")},
+                         [&](QString data, QString error) {
+                             finished = true;
+                             require(data.isEmpty() && error.contains(QStringLiteral("HTTPS")),
+                                     "unsafe API URL is rejected without sending credentials");
+                         });
+        require(finished, "unsafe URL reports a synchronous validation error");
+        client.cancel();
+    }
 }
+
 } // namespace
 
 int main(int argc, char** argv) {

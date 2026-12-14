@@ -3905,6 +3905,11 @@ if(SNOW_SHOT_BUILD_TESTS)
     )
     add_test(NAME snow-shot-configuration-archive-tests
              COMMAND snow-shot-configuration-archive-tests)
+    add_test(NAME snow-shot-credential-boundaries-tests
+        COMMAND snow-shot-configuration-archive-tests --credential-boundaries-only)
+    set_tests_properties(snow-shot-credential-boundaries-tests PROPERTIES
+        LABELS "unit;community;community-fast" TIMEOUT 60
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
     add_test(NAME snow-shot-auto-save-execution-archive-tests
         COMMAND snow-shot-configuration-archive-tests --auto-save-after-execution-only)
     set_tests_properties(snow-shot-auto-save-execution-archive-tests PROPERTIES
@@ -15297,6 +15302,8 @@ if(SNOW_SHOT_BUILD_TESTS)
         snow-shot-recognition-session-controller-tests
         snow-shot-settings-page-loading-tests
         snow-shot-screenshot-history-tests
+        snow-shot-configuration-archive-tests
+        snow-shot-ocr-recognition-service-tests
         snow-shot-configuration-schema-tests)
 endif()
 

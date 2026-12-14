@@ -210,6 +210,37 @@ class CommunityCloudOcrWidgetTests final : public QObject {
         QCOMPARE(stored.accessToken, QStringLiteral("test-connection-token"));
     }
 
+    void persistenceRejectsUnsafeEndpointsBeforeChangingCredentials() {
+        using namespace snow_shot::network;
+        CommunityCloudOcrSettings saved;
+        saved.apiUrl = QStringLiteral("https://example.com/");
+        saved.accessToken = QStringLiteral("original-fixture-token");
+        QVERIFY(writeCommunityCloudOcrSettings(saved));
+        QCOMPARE(readCommunityCloudOcrSettings().apiUrl, QStringLiteral("https://example.com"));
+
+        auto rejected = saved;
+        rejected.accessToken = QStringLiteral("replacement-fixture-token");
+        const QStringList unsafeEndpoints = {
+            QStringLiteral("https://example.com?"), QStringLiteral("https://example.com#"),
+            QStringLiteral("https://@example.com"), QStringLiteral("http://example.com"),
+            QStringLiteral("https://example.com/%zz")};
+        for (const auto& endpoint : unsafeEndpoints) {
+            rejected.apiUrl = endpoint;
+            QVERIFY(!writeCommunityCloudOcrSettings(rejected));
+            QCOMPARE(readCommunityCloudOcrSettings().apiUrl, QStringLiteral("https://example.com"));
+            QCOMPARE(readCommunityCloudOcrSettings().accessToken, saved.accessToken);
+        }
+
+        CloudOcrSettingsWidget widget;
+        auto* endpoint = widget.findChild<QLineEdit*>(QStringLiteral("paddleOcrApiUrl"));
+        auto* status = widget.findChild<QLabel*>(QStringLiteral("paddleOcrConnectionStatus"));
+        QVERIFY(endpoint);
+        QVERIFY(status);
+        endpoint->setText(QStringLiteral("https://example.com?"));
+        QTRY_VERIFY(status->text().contains(QStringLiteral("valid HTTPS API URL")));
+        QCOMPARE(readCommunityCloudOcrSettings().apiUrl, QStringLiteral("https://example.com"));
+    }
+
     void widgetSavesPaddleAndNormalizesLegacyChoices() {
         const QString organization = QStringLiteral("SnowShot");
         const QString application = QStringLiteral("CloudOcr");

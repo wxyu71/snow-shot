@@ -132,7 +132,7 @@ class SnowflakeButton final : public QAbstractButton {
                            : underMouse() ? colors.colorPrimaryHover
                                           : colors.colorPrimary;
         p.drawPixmap((width() - size) / 2, (height() - size) / 2,
-                     icons::renderTintedIconPixmap(icons::custom::outlined::CreditsCoin(),
+                     icons::renderTintedIconPixmap(icons::custom::outlined::ToolbarSnowflake(),
                                                    QSize(size, size), devicePixelRatioF(), ink));
     }
 
