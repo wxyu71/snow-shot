@@ -300,6 +300,10 @@ so every moment on screen can be expressed clearly and shared easily</translatio
             <translation>Opacity: %1%</translation>
         </message>
         <message>
+            <source>Release to resume capture</source>
+            <translation>Release to resume capture</translation>
+        </message>
+        <message>
             <source>Rendering preview</source>
             <translation>Rendering preview</translation>
         </message>
@@ -536,28 +540,20 @@ so every moment on screen can be expressed clearly and shared easily</translatio
             <translation>%1 cannot be used as an annotation shortcut, try another key</translation>
         </message>
         <message>
-            <source>%1 is already assigned to another annotation tool, try another key</source>
-            <translation>%1 is already assigned to another annotation tool, try another key</translation>
-        </message>
-        <message>
-            <source>%1 is already assigned to another pinned window action, try another key</source>
-            <translation>%1 is already assigned to another pinned window action, try another key</translation>
-        </message>
-        <message>
-            <source>%1 is already assigned to another recording action, try another key</source>
-            <translation>%1 is already assigned to another recording action, try another key</translation>
-        </message>
-        <message>
-            <source>%1 is already assigned to another shortcut, try another key</source>
-            <translation>%1 is already assigned to another shortcut, try another key</translation>
+            <source>%1 is already assigned</source>
+            <translation>%1 is already assigned</translation>
         </message>
         <message>
             <source>%1 is assigned to %2</source>
             <translation>%1 is assigned to %2</translation>
         </message>
         <message>
-            <source>Add key configuration</source>
-            <translation>Add key configuration</translation>
+            <source>Add shortcut</source>
+            <translation>Add shortcut</translation>
+        </message>
+        <message>
+            <source>Could not remove this binding</source>
+            <translation>Could not remove this binding</translation>
         </message>
         <message>
             <source>Global shortcuts are not supported on this platform</source>
@@ -588,16 +584,16 @@ so every moment on screen can be expressed clearly and shared easily</translatio
             <translation>Invalid screenshot shortcut</translation>
         </message>
         <message>
-            <source>Please press a key</source>
-            <translation>Please press a key</translation>
+            <source>Press a letter or digit</source>
+            <translation>Press a letter or digit</translation>
         </message>
         <message>
-            <source>Tap Control to focus Unregister</source>
-            <translation>Tap Control to focus Unregister</translation>
+            <source>Press a shortcut</source>
+            <translation>Press a shortcut</translation>
         </message>
         <message>
-            <source>The conflicting binding could not be cleared</source>
-            <translation>The conflicting binding could not be cleared</translation>
+            <source>This context menu access key is already assigned</source>
+            <translation>This context menu access key is already assigned</translation>
         </message>
         <message>
             <source>This key cannot be registered as a global shortcut, try another key</source>
@@ -620,24 +616,12 @@ so every moment on screen can be expressed clearly and shared easily</translatio
             <translation>This key cannot be used as an annotation shortcut, try another key</translation>
         </message>
         <message>
-            <source>This key is already assigned to another annotation tool, try another key</source>
-            <translation>This key is already assigned to another annotation tool, try another key</translation>
+            <source>This shortcut is already assigned</source>
+            <translation>This shortcut is already assigned</translation>
         </message>
         <message>
-            <source>This key is already assigned to another pinned window action, try another key</source>
-            <translation>This key is already assigned to another pinned window action, try another key</translation>
-        </message>
-        <message>
-            <source>This key is already assigned to another recording action, try another key</source>
-            <translation>This key is already assigned to another recording action, try another key</translation>
-        </message>
-        <message>
-            <source>This key is already assigned to another shortcut, try another key</source>
-            <translation>This key is already assigned to another shortcut, try another key</translation>
-        </message>
-        <message>
-            <source>Unregister</source>
-            <translation>Unregister</translation>
+            <source>Unbind</source>
+            <translation>Unbind</translation>
         </message>
         <message>
             <source>Unsupported key</source>
@@ -862,6 +846,10 @@ so every moment on screen can be expressed clearly and shared easily</translatio
         <message>
             <source>Translation service request failed (HTTP %1, code %2)</source>
             <translation>Translation service request failed (HTTP %1, code %2)</translation>
+        </message>
+        <message>
+            <source>Translation service requires an API key</source>
+            <translation>Translation service requires an API key</translation>
         </message>
         <message>
             <source>Translation service response is too large</source>

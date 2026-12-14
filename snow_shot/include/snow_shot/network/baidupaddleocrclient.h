@@ -39,7 +39,7 @@ class BaiduPaddleOcrClient final : public QObject {
   private:
     void submit();
     void poll();
-    void downloadResult(const QUrl& url, bool jsonl);
+    void downloadResult(const QUrl& url, bool jsonl, int redirectsRemaining = 5);
     void requestFinished(QNetworkReply* reply,
                          std::function<void(int status, QByteArray body, QString error)> handler);
     void finish(QString markdown, QString error);

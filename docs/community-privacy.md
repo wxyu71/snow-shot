@@ -4,7 +4,7 @@ This is a personal fork, not the upstream official account or paid-service distr
 
 Online OCR sends selected content to the PaddleOCR endpoint configured by the user. Use a trusted endpoint; its own privacy and retention policy applies. Do not commit credentials or personal capture data.
 
-Updates are obtained from the fixed [Community GitHub Releases](https://github.com/wxyu71/snow-shot/releases) origin. The unsigned automatic updater remains disabled: download the prerelease installer and verify its SHA-256 before installation. HTTPS and checksums help detect corruption but do not independently authenticate a compromised release account.
+Updates are obtained from the fixed [Community GitHub Releases](https://github.com/wxyu71/snow-shot/releases) origin. The signed updater verifies the release feed using the independently pinned Community public key and checks the update payload against the authenticated metadata. Older builds without the signed updater must be upgraded manually using the prerelease installer. Verify its published SHA-256 before installation; HTTPS and checksums alone do not independently authenticate a compromised release account. Feed signing is distinct from Windows Authenticode and does not remove SmartScreen warnings. See [build and release](community-windows.md#modern-installer-and-transactional-in-app-updates) for the update and rollback policy.
 
 ## User-owned WebDAV settings sync (development)
 

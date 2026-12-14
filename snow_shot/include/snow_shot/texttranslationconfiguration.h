@@ -20,6 +20,7 @@ struct TextTranslationConfiguration {
     QString apiKey;
     QString applicationId;
     int concurrency = 8;
+    QString region{};
 
     QString selectionId() const {
         return QStringLiteral("translation:") + id;
@@ -38,13 +39,16 @@ inline bool validTranslationEndpoint(const QString& endpoint) {
 inline QJsonArray textTranslationConfigurationsToJson(const TextTranslationConfigurations& values) {
     QJsonArray result;
     for (const auto& value : values) {
-        result.append(QJsonObject{{QStringLiteral("id"), value.id},
+        QJsonObject object{{QStringLiteral("id"), value.id},
                                   {QStringLiteral("name"), value.name},
                                   {QStringLiteral("provider"), value.provider},
                                   {QStringLiteral("endpoint"), value.endpoint},
                                   {QStringLiteral("api_key"), value.apiKey},
                                   {QStringLiteral("application_id"), value.applicationId},
-                                  {QStringLiteral("concurrency"), value.concurrency}});
+                                  {QStringLiteral("concurrency"), value.concurrency}};
+        if (!value.region.isEmpty())
+            object.insert(QStringLiteral("region"), value.region);
+        result.append(object);
     }
     return result;
 }
@@ -72,15 +76,20 @@ inline TextTranslationConfigurations textTranslationConfigurationsFromJson(const
             object.value(QStringLiteral("endpoint")).toString().trimmed(),
             object.value(QStringLiteral("api_key")).toString().trimmed(),
             object.value(QStringLiteral("application_id")).toString().trimmed(),
-            concurrency};
+            concurrency, object.value(QStringLiteral("region")).toString().trimmed()};
+        typesValid = typesValid && (!object.contains(QStringLiteral("region")) ||
+                                    object.value(QStringLiteral("region")).isString());
         const bool providerValid = value.provider == QStringLiteral("deepl") ||
                                    value.provider == QStringLiteral("deeplx") ||
                                    value.provider == QStringLiteral("baidu") ||
-                                   value.provider == QStringLiteral("youdao");
+                                   value.provider == QStringLiteral("youdao") ||
+                                   value.provider == QStringLiteral("google-cloud") ||
+                                   value.provider == QStringLiteral("microsoft");
         if (!typesValid || !providerValid || QUuid(value.id).isNull() ||
             QUuid(value.id).toString(QUuid::WithoutBraces) != value.id || value.name.isEmpty() ||
             !validTranslationEndpoint(value.endpoint) || concurrency < 1 || concurrency > 16 ||
             value.apiKey.contains(u'\r') || value.apiKey.contains(u'\n') ||
+            value.region.contains(u'\r') || value.region.contains(u'\n') ||
             ids.contains(value.id) || names.contains(value.name.toCaseFolded())) {
             allValid = false;
             continue;

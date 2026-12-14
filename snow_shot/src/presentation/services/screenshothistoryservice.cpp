@@ -13,7 +13,7 @@
 #include "snow_shot/presentation/screenshotselectionlimits.h"
 #include "snow_shot/presentation/screenshotselectionmodel.h"
 
-#include "snow_draw_engine_qt/snow_canvas_runtime.h"
+#include "snow_draw_qt/snow_canvas_runtime.h"
 
 #include <QUuid>
 
@@ -77,10 +77,19 @@ bool structurallyValidCanvasPayload(const QByteArray& payload) {
 snow_shot::storage::PersistedSelection
 persistedSelection(const ScreenshotSelectionParams& selection) {
     return {
-        selection.selection,   selection.radius,           selection.shadowWidth,
-        selection.shadowColor, selection.lockAspectRatio,  selection.lockDragAspectRatio,
-        selection.region,      selection.layoutCompaction, selection.backgroundOpacityPercent,
-        selection.borderType,  selection.borderWidth,      selection.borderColor,
+        selection.selection,
+        selection.radius,
+        selection.shadowWidth,
+        selection.shadowColor,
+        selection.lockAspectRatio,
+        selection.lockDragAspectRatio,
+        selection.region,
+        selection.layoutCompaction,
+        selection.backgroundOpacityPercent,
+        selection.borderType,
+        selection.borderWidth,
+        selection.borderColor,
+        selection.backgroundBlurPercent,
     };
 }
 
@@ -91,6 +100,7 @@ presentationSelection(const snow_shot::storage::PersistedSelection& selection) {
     result.region = selection.region;
     result.layoutCompaction = selection.layoutCompaction;
     result.backgroundOpacityPercent = selection.backgroundOpacityPercent;
+    result.backgroundBlurPercent = selection.backgroundBlurPercent;
     result.radius = selection.cornerRadius;
     result.borderType = selection.borderType;
     result.borderWidth = selection.borderWidth;
@@ -460,6 +470,11 @@ QRect ScreenshotHistoryService::currentCanvasBounds() const {
 
 std::optional<ScreenshotHistoryEntry>
 ScreenshotHistoryService::snapshotCurrent(bool persistent) const {
+    return snapshotCurrent(persistent, false);
+}
+
+std::optional<ScreenshotHistoryEntry>
+ScreenshotHistoryService::snapshotCurrent(bool persistent, bool resultOnly) const {
     using snow_shot::storage::CaptureHistoryMode;
     const auto mode =
         persistent && m_repository ? m_repository->policy().mode : CaptureHistoryMode::Full;
@@ -486,7 +501,7 @@ ScreenshotHistoryService::snapshotCurrent(bool persistent) const {
             }
         });
     entry.selection = m_context.selection.params(bounds);
-    if (mode == CaptureHistoryMode::ResultsOnly) {
+    if (resultOnly || mode == CaptureHistoryMode::ResultsOnly) {
         if (!entry.desktopGeometry || entry.selection.selection.isEmpty())
             return std::nullopt;
         entry.contentKind = snow_shot::storage::CaptureHistoryContentKind::ResultOnly;
@@ -523,6 +538,19 @@ ScreenshotHistoryService::snapshotCurrent(bool persistent) const {
         return std::nullopt;
     }
     return entry;
+}
+
+bool ScreenshotHistoryService::recordOcrImage(const QImage& image, bool online) {
+    if (image.isNull())
+        return false;
+    auto entry = snapshotCurrent(true, true);
+    if (!entry)
+        return false;
+    entry->source = online ? snow_shot::storage::CaptureHistorySource::OnlineOcr
+                           : snow_shot::storage::CaptureHistorySource::LocalOcr;
+    entry->resultImage = image;
+    commit(std::move(*entry));
+    return true;
 }
 
 void ScreenshotHistoryService::commit(ScreenshotHistoryEntry entry) {
@@ -567,21 +595,36 @@ bool ScreenshotHistoryService::ensureLiveEndpoint() {
     return true;
 }
 
+std::optional<int> ScreenshotHistoryService::adjacentSessionIndex(bool previous) const {
+    // Positions remain one-based in the complete metadata list. Zero denotes the
+    // live editor snapshot, and size()+1 denotes a detached historical snapshot.
+    if (!previous && m_navigationIndex <= 0)
+        return std::nullopt;
+    const int step = previous ? 1 : -1;
+    const int first = previous ? std::max(0, m_navigationIndex) + 1 : m_navigationIndex - 1;
+    for (int index = first; index > 0 && index <= m_entries.size(); index += step) {
+        if (m_entries.at(index - 1).contentKind ==
+            snow_shot::storage::CaptureHistoryContentKind::ScreenshotSession)
+            return index;
+    }
+    if (!previous)
+        return 0;
+    return std::nullopt;
+}
+
 bool ScreenshotHistoryService::canNavigatePrevious() {
     if (m_navigationInProgress ||
         m_repository->policy().mode != snow_shot::storage::CaptureHistoryMode::Full)
         return false;
     refreshMetadata();
-    const int target = std::max(0, m_navigationIndex);
-    return target < m_entries.size() &&
-           m_entries[target].contentKind ==
-               snow_shot::storage::CaptureHistoryContentKind::ScreenshotSession;
+    return adjacentSessionIndex(true).has_value();
 }
 
 bool ScreenshotHistoryService::navigatePrevious() {
     if (!canNavigatePrevious() || !ensureLiveEndpoint())
         return false;
-    return navigateTo(m_navigationIndex + 1);
+    const auto target = adjacentSessionIndex(true);
+    return target && navigateTo(*target);
 }
 
 bool ScreenshotHistoryService::navigateNext() {
@@ -593,15 +636,12 @@ bool ScreenshotHistoryService::navigateNext() {
         m_navigationIndex <= 0 || !ensureLiveEndpoint()) {
         return false;
     }
-    return navigateTo(m_navigationIndex - 1);
+    const auto target = adjacentSessionIndex(false);
+    return target && navigateTo(*target);
 }
 
-bool ScreenshotHistoryService::returnToCurrentScreenshot() {
-    if (m_navigationInProgress || m_navigationIndex <= 0 || !m_liveEndpoint.has_value()) {
-        return false;
-    }
-    reapCompletedWrites();
-    return navigateTo(0);
+bool ScreenshotHistoryService::viewingHistoricalScreenshot() const {
+    return m_navigationIndex > 0;
 }
 
 bool ScreenshotHistoryService::navigateTo(int index) {
@@ -893,6 +933,8 @@ bool ScreenshotHistoryService::applyEntry(const ScreenshotHistoryEntry& entry) {
     m_context.selection = restoredSelection;
     resetSelectionNavigation();
     m_context.interaction.cancelDrag();
+    if (!entry.persistent)
+        m_context.intelligentSelection.setSmartSelectionSuppressed(false);
     bool requestIntelligentSelection = false;
     if (entry.persistent || !m_context.selection.hasPixelSelection()) {
         m_context.intelligentSelection.clearTransientState();
@@ -918,6 +960,8 @@ bool ScreenshotHistoryService::applyEntry(const ScreenshotHistoryEntry& entry) {
 
 void ScreenshotHistoryService::resetCaptureNavigation() {
     resetSelectionNavigation();
+    if (viewingHistoricalScreenshot())
+        m_context.intelligentSelection.setSmartSelectionSuppressed(false);
     ++m_navigationGeneration;
     if (m_navigationInProgress) {
         m_navigationInProgress = false;

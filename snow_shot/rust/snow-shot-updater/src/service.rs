@@ -3076,7 +3076,10 @@ mod tests {
         tokio::task::yield_now().await;
         assert_eq!(service.active, Some(ActiveOperation::Check));
         assert_eq!(service.status.state, "Checking");
-        assert_eq!(network.requests().len(), 2);
+            if !crate::edition::MINI && crate::edition::PLATFORM == "windows-x64" {
+                assert!(network.requests().iter().all(|request| request.url.as_str().contains("github") || request.url.host_str() == Some("127.0.0.1")));
+            }
+        assert_eq!(network.requests().len(), if !crate::edition::MINI && crate::edition::PLATFORM == "windows-x64" { 1 } else { 2 });
 
         let release = UpdateRelease {
             platform: crate::edition::PLATFORM.to_owned(),
@@ -3129,7 +3132,10 @@ mod tests {
             tokio::task::yield_now().await;
             assert_eq!(service.active, Some(ActiveOperation::Check));
             assert_eq!(service.status.state, "Checking");
-            assert_eq!(network.requests().len(), 2);
+            if !crate::edition::MINI && crate::edition::PLATFORM == "windows-x64" {
+                assert!(network.requests().iter().all(|request| request.url.as_str().contains("github") || request.url.host_str() == Some("127.0.0.1")));
+            }
+            assert_eq!(network.requests().len(), if !crate::edition::MINI && crate::edition::PLATFORM == "windows-x64" { 1 } else { 2 });
             assert!(!service.awaiting_handoff);
         }
     }
@@ -3290,7 +3296,7 @@ mod tests {
             _ => panic!("expected signature failure"),
         }
         let requests = network.requests();
-        assert_eq!(requests.len(), 2);
+        assert_eq!(requests.len(), if !crate::edition::MINI && crate::edition::PLATFORM == "windows-x64" { 1 } else { 2 });
         assert_eq!(
             requests[0].url.as_str(),
             "http://127.0.0.1:8080/releases?per_page=100&page=1"
@@ -3300,7 +3306,7 @@ mod tests {
         assert!(requests[0].http_proxy.is_none());
         assert_eq!(requests[0].timeout, METADATA_TIMEOUT);
         assert!(requests[0].range.is_none());
-        assert_eq!(clock.sleeps(), vec![METADATA_TIMEOUT, METADATA_TIMEOUT]);
+        assert_eq!(clock.sleeps(), vec![METADATA_TIMEOUT; if !crate::edition::MINI && crate::edition::PLATFORM == "windows-x64" { 1 } else { 2 }]);
     }
 
     #[tokio::test]
@@ -3548,14 +3554,14 @@ mod tests {
     fn signed_fixture() -> &'static (Vec<u8>, Vec<u8>) {
         static FIXTURE: std::sync::OnceLock<(Vec<u8>, Vec<u8>)> = std::sync::OnceLock::new();
         FIXTURE.get_or_init(|| {
-            let private = rsa::RsaPrivateKey::new(&mut rand::rngs::OsRng, 3072).unwrap();
+            let private = crate::contract::tests::test_signing_key();
             (
                 crate::contract::tests::sign_payload(
                     &crate::contract::tests::valid_payload(),
-                    &private,
+                    private,
                     32,
                 ),
-                crate::contract::tests::trusted_key(&private, None),
+                crate::contract::tests::trusted_key(private, None),
             )
         })
     }
@@ -3682,10 +3688,10 @@ mod tests {
                 })
             }
         }
-        let private = rsa::RsaPrivateKey::new(&mut rand::rngs::OsRng, 3072).unwrap();
-        let keys = crate::contract::tests::trusted_key(&private, None);
+        let private = crate::contract::tests::test_signing_key();
+        let keys = crate::contract::tests::trusted_key(private, None);
         let payload = crate::contract::tests::valid_payload();
-        let signed = crate::contract::tests::sign_payload(&payload, &private, 32);
+        let signed = crate::contract::tests::sign_payload(&payload, private, 32);
         for mutation in [false, true] {
             let mut rejected = payload.clone();
             if mutation {
@@ -3709,7 +3715,7 @@ mod tests {
                         .replace(github::REPOSITORY, "https://gitee.com/wxyu71/snow-shot")
                 );
             }
-            let rejected_signed = crate::contract::tests::sign_payload(&rejected, &private, 32);
+            let rejected_signed = crate::contract::tests::sign_payload(&rejected, private, 32);
             let network = FakeNetwork::routed([
                 (format!("{}?per_page=100&page=1", github::API), vec![reply(StatusCode::OK, &serde_json::to_vec(&json!([github_fixture("2.0.0", &[crate::edition::FEED_NAME])] )).unwrap())]),
                 (format!("{}/releases/download/v2.0.0_snow-shot/{feed}", github::REPOSITORY, feed = crate::edition::FEED_NAME), vec![reply(StatusCode::OK, &signed)]),

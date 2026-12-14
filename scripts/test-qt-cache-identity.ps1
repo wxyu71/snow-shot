@@ -46,7 +46,24 @@ try {
     if ((Get-Identity) -ceq $afterPngChange) {
         throw 'Changing the installed zlib ABI did not invalidate Qt cache.'
     }
-    Write-Information -InformationAction Continue -MessageData 'Qt cache identity regression: PASS (stable inputs, libpng ABI, zlib ABI)'
+    $oldCI = $env:CI
+    $oldLane = $env:SNOW_CI_BUILD_LANE
+    $oldPolicy = $env:SNOW_CI_NATIVE_QT_NO_LTCG
+    try {
+        $production = Get-Identity
+        $env:CI = 'true'
+        $env:SNOW_CI_BUILD_LANE = 'native'
+        $env:SNOW_CI_NATIVE_QT_NO_LTCG = '1'
+        $native = Get-Identity
+        if ($native -ceq $production -or (Get-Identity) -cne $native) {
+            throw 'Native-only Qt identity must be distinct and deterministic.'
+        }
+    } finally {
+        $env:CI = $oldCI
+        $env:SNOW_CI_BUILD_LANE = $oldLane
+        $env:SNOW_CI_NATIVE_QT_NO_LTCG = $oldPolicy
+    }
+    Write-Information -InformationAction Continue -MessageData 'Qt cache identity regression: PASS (stable inputs, dependency ABI, native-only Qt policy)'
 }
 finally {
     if ($null -eq $previousOutput) {

@@ -15,7 +15,7 @@
 #include "snow_shot/presentation/windowcloseshortcut.h"
 #include "snow_shot/storage/applicationstorage.h"
 #include "snow_shot/storage/capturehistoryrepository.h"
-#include "snow_draw_engine_qt/snow_canvas_image.h"
+#include "snow_draw_qt/snow_canvas_image.h"
 #include "../services/imageimportsourcereader_p.h"
 #include "icon_renderer.h"
 #include "widgets/button.h"
@@ -157,6 +157,7 @@ struct ImportItem {
     std::shared_ptr<const ImageSplitSnapshot> split = {};
     qint64 splitIndex = 0;
     std::shared_ptr<bool> explorerBatchPresented = {};
+    std::shared_ptr<const ScreenshotPinnedRenderPreparation> pinnedPreparation = {};
 };
 
 struct ImportedImage {
@@ -267,7 +268,7 @@ struct ImageStitchingWindow::Impl {
         if (modal)
             return;
         editor = new components::ImageStitchingEditorWidget(document);
-        modal = new AdModal(&q);
+        modal = new AdModal(&q, AdModal::WindowTitleBar::Platform);
         modal->setObjectName(QStringLiteral("collageModal"));
         modal->setMode(AdModal::Mode::Window);
         modal->setCentered(true);
@@ -914,9 +915,11 @@ struct ImageStitchingWindow::Impl {
         if (!request.pinnedId.isEmpty() && services.requestPinnedSnapshot) {
             const QPointer<ImageStitchingWindow> guard(&q);
             const QString id = request.pinnedId;
+            const auto options = request.pinnedPreparation->exportOptions;
             services.requestPinnedSnapshot(
-                id, [guard, request = std::move(request), decoded,
-                     token](std::optional<ScreenshotPinnedImageSnapshot> snapshot) mutable {
+                id, options,
+                [guard, request = std::move(request), decoded,
+                 token](std::optional<ScreenshotPinnedImageSnapshot> snapshot) mutable {
                     if (!guard || guard->m_impl->closing || token != guard->m_impl->generation)
                         return;
                     if (snapshot) {
@@ -936,9 +939,7 @@ struct ImageStitchingWindow::Impl {
         const auto historyReader = services.readHistory;
         const bool queued = importQueue.enqueue(
             ScreenshotExportCoordinator::Priority::Background,
-            [request, decoded, historyReader,
-             preparation = captureScreenshotPinnedRenderPreparation()](
-                const ScreenshotExportCancellation& cancellation) {
+            [request, decoded, historyReader](const ScreenshotExportCancellation& cancellation) {
                 QString error;
                 decoded->reservation = request.reservation ? request.reservation
                                                            : reserveImageStitchingImport(0, &error);
@@ -990,7 +991,7 @@ struct ImageStitchingWindow::Impl {
                         [decoded, &error](qint64 bytes) {
                             return decoded->reservation->resize(bytes, &error);
                         },
-                        preparation);
+                        *request.pinnedPreparation);
                     image = std::move(source.image);
                     if (!source.error.isEmpty())
                         error = std::move(source.error);
@@ -1391,7 +1392,7 @@ void ImageStitchingWindow::present(const QVector<storage::CaptureHistoryRecord>&
             screen = QGuiApplication::primaryScreen();
         m_impl->modal->setWindowScreen(screen);
         const QSize available = screen->availableGeometry().size() - QSize(40, 40);
-        m_impl->modal->setWindowPreferredSize(QSize(1200, 800).boundedTo(available));
+        m_impl->modal->setWindowPreferredSize(QSize(1100, 660).boundedTo(available));
         m_impl->modal->setWindowMinimumSize(QSize(900, 600).boundedTo(available));
     }
     m_impl->modal->present();
@@ -1410,8 +1411,13 @@ void ImageStitchingWindow::present(const QVector<storage::CaptureHistoryRecord>&
 void ImageStitchingWindow::presentPinnedRecords(const QStringList& recordIds) {
     present();
     QVector<ImportItem> requested;
-    for (const QString& id : recordIds)
-        requested.append({{}, id, {}, imageStitchingText("Pinned window %1").arg(id), 0});
+    const auto preparation = std::make_shared<const ScreenshotPinnedRenderPreparation>(
+        captureScreenshotPinnedRenderPreparation());
+    for (const QString& id : recordIds) {
+        ImportItem item{{}, id, {}, imageStitchingText("Pinned window %1").arg(id), 0};
+        item.pinnedPreparation = preparation;
+        requested.append(std::move(item));
+    }
     m_impl->beginImport(std::move(requested));
 }
 

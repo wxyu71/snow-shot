@@ -1,4 +1,5 @@
 #include "configurationsecretprotection_p.h"
+#include "snow_shot/proxyconfiguration.h"
 
 #include <QByteArray>
 #include <QJsonArray>
@@ -125,6 +126,21 @@ SecretTransformResult transformConfigurationSecrets(QJsonObject* document,
         return result;
     }
 
+    const QString networkKey = QStringLiteral("network");
+    const QString proxyKey = QStringLiteral("http_proxy");
+    if (document->value(networkKey).isObject()) {
+        auto network = document->value(networkKey).toObject();
+        const auto proxy = network.value(proxyKey);
+        // Only authenticated URLs need encryption. Legacy plaintext credentials
+        // are migrated using the same DPAPI envelope as other configuration secrets.
+        const auto normalized = normalizedHttpProxyUrl(proxy.toString());
+        const auto stripped = httpProxyUrlWithoutCredentials(proxy.toString());
+        if (proxy.isObject() || (normalized && stripped && *normalized != *stripped)) {
+            transformSecretField(&network, proxyKey, mode, &result);
+            document->insert(networkKey, network);
+        }
+    }
+
     const QJsonValue cloudValue = document->value(QStringLiteral("cloud_upload"));
     if (cloudValue.isObject()) {
         QJsonObject cloud = cloudValue.toObject();
@@ -187,6 +203,14 @@ void redactSecretArray(QJsonArray* array, std::initializer_list<const char*> fie
 void redactSecrets(QJsonObject* document) {
     if (!document)
         return;
+
+    const QString networkKey = QStringLiteral("network");
+    if (document->value(networkKey).isObject()) {
+        auto network = document->value(networkKey).toObject();
+        // Recovery backups are diagnostic only; do not retain possibly malformed credentials.
+        redactSecretField(&network, QStringLiteral("http_proxy"));
+        document->insert(networkKey, network);
+    }
 
     const QJsonValue cloudValue = document->value(QStringLiteral("cloud_upload"));
     if (cloudValue.isObject()) {

@@ -2,93 +2,6 @@
 <!DOCTYPE TS>
 <TS version="2.1" language="en_US" sourcelanguage="en_US">
     <context>
-        <name>BaiduPaddleOcrClient</name>
-        <message>
-            <source>A screenshot and PaddleOCR Access Token are required</source>
-            <translation>A screenshot and PaddleOCR Access Token are required</translation>
-        </message>
-        <message>
-            <source>AI Studio Access Token rejected (HTTP 401)</source>
-            <translation>AI Studio Access Token rejected (HTTP 401)</translation>
-        </message>
-        <message>
-            <source>AI Studio daily OCR quota exhausted (12001 / HTTP 403)</source>
-            <translation>AI Studio daily OCR quota exhausted (12001 / HTTP 403)</translation>
-        </message>
-        <message>
-            <source>AI Studio does not support the selected model (10007)</source>
-            <translation>AI Studio does not support the selected model (10007)</translation>
-        </message>
-        <message>
-            <source>AI Studio job queue is full (10010); retry later</source>
-            <translation>AI Studio job queue is full (10010); retry later</translation>
-        </message>
-        <message>
-            <source>AI Studio rate limit (12002 / HTTP 429), retry later</source>
-            <translation>AI Studio rate limit (12002 / HTTP 429), retry later</translation>
-        </message>
-        <message>
-            <source>All compatible PaddleOCR models reached their daily quota (12001)</source>
-            <translation>All compatible PaddleOCR models reached their daily quota (12001)</translation>
-        </message>
-        <message>
-            <source>Invalid PaddleOCR JSONL document</source>
-            <translation>Invalid PaddleOCR JSONL document</translation>
-        </message>
-        <message>
-            <source>PaddleOCR API URL must be HTTPS (or localhost for testing)</source>
-            <translation>PaddleOCR API URL must be HTTPS (or localhost for testing)</translation>
-        </message>
-        <message>
-            <source>PaddleOCR API failed (HTTP %1, code %2): %3</source>
-            <translation>PaddleOCR API failed (HTTP %1, code %2): %3</translation>
-        </message>
-        <message>
-            <source>PaddleOCR JSONL has no recognized text or document Markdown</source>
-            <translation>PaddleOCR JSONL has no recognized text or document Markdown</translation>
-        </message>
-        <message>
-            <source>PaddleOCR job timed out</source>
-            <translation>PaddleOCR job timed out</translation>
-        </message>
-        <message>
-            <source>PaddleOCR response exceeds 8 MiB</source>
-            <translation>PaddleOCR response exceeds 8 MiB</translation>
-        </message>
-        <message>
-            <source>PaddleOCR response has no jobId</source>
-            <translation>PaddleOCR response has no jobId</translation>
-        </message>
-        <message>
-            <source>PaddleOCR result download failed (HTTP %1): %2</source>
-            <translation>PaddleOCR result download failed (HTTP %1): %2</translation>
-        </message>
-        <message>
-            <source>PaddleOCR returned empty Markdown</source>
-            <translation>PaddleOCR returned empty Markdown</translation>
-        </message>
-        <message>
-            <source>PaddleOCR returned no valid JSONL or Markdown URL</source>
-            <translation>PaddleOCR returned no valid JSONL or Markdown URL</translation>
-        </message>
-        <message>
-            <source>The PaddleOCR service returned an error</source>
-            <translation>The PaddleOCR service returned an error</translation>
-        </message>
-        <message>
-            <source>Unable to prepare PNG image (15 MiB limit)</source>
-            <translation>Unable to prepare PNG image (15 MiB limit)</translation>
-        </message>
-        <message>
-            <source>Unsupported PaddleOCR model</source>
-            <translation>Unsupported PaddleOCR model</translation>
-        </message>
-        <message>
-            <source>Unsupported PaddleOCR output format</source>
-            <translation>Unsupported PaddleOCR output format</translation>
-        </message>
-    </context>
-    <context>
         <name>OcrTextOptions</name>
         <message>
             <source>Full-width</source>
@@ -247,6 +160,10 @@
             <source>Unable to read the selected screenshot</source>
             <translation>Unable to read the selected screenshot</translation>
         </message>
+        <message>
+            <source>Update Snow Shot to use this text recognition model</source>
+            <translation>Update Snow Shot to use this text recognition model</translation>
+        </message>
     </context>
     <context>
         <name>ScreenshotRecognitionSessionController</name>
@@ -269,6 +186,10 @@
         <message>
             <source>Converting to Markdown</source>
             <translation>Converting to Markdown</translation>
+        </message>
+        <message>
+            <source>Could not save the text recognition model</source>
+            <translation>Could not save the text recognition model</translation>
         </message>
         <message>
             <source>Document recognition service is unavailable</source>
@@ -313,6 +234,10 @@
         <message>
             <source>Preparing text recognition components (%1%)</source>
             <translation>Preparing text recognition components (%1%)</translation>
+        </message>
+        <message>
+            <source>Preparing text to copy…</source>
+            <translation>Preparing text to copy…</translation>
         </message>
         <message>
             <source>Recognition service changed. Retry to use the updated settings</source>

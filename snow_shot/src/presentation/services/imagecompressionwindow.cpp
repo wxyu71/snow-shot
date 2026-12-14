@@ -122,7 +122,7 @@ class ImageCompressionWindow final : public ImageExportEditor {
   public:
     explicit ImageCompressionWindow(QObject* lifetime)
         : ImageExportEditor(ScreenshotSaveDialogState::initial({}), false),
-          m_modal(new AdModal(lifetime)) {
+          m_modal(new AdModal(lifetime, AdModal::WindowTitleBar::Platform)) {
         setObjectName(QStringLiteral("imageCompressionEditor"));
         initializeControls();
         auto* layout = static_cast<QHBoxLayout*>(this->layout());
@@ -161,7 +161,7 @@ class ImageCompressionWindow final : public ImageExportEditor {
         if (screen) {
             const auto available = screen->availableGeometry().size() - QSize(40, 40);
             m_modal->setWindowScreen(screen);
-            m_modal->setWindowPreferredSize(QSize(1200, 800).boundedTo(available));
+            m_modal->setWindowPreferredSize(QSize(1100, 660).boundedTo(available));
             m_modal->setWindowMinimumSize(QSize(900, 600).boundedTo(available));
         }
         m_modal->setContentWidget(this);
@@ -333,7 +333,7 @@ class ImageCompressionWindow final : public ImageExportEditor {
         m_resolving = true;
         updatePresentation();
         if (request)
-            request(id, received);
+            request(id, preparation.exportOptions, received);
         else
             received(std::nullopt);
     }
@@ -585,6 +585,18 @@ class ImageCompressionWindow final : public ImageExportEditor {
         showError(error);
         startDecode();
     }
+    void showError(const QString& message) override {
+        if (message.isEmpty()) {
+            if (m_errorNotice)
+                m_errorNotice->close();
+            m_errorNotice.clear();
+            return;
+        }
+        AdMessage::Request request;
+        request.key = QStringLiteral("imageCompressionError");
+        request.content = message;
+        m_errorNotice = AdMessageService::error(std::move(request), window());
+    }
     void exportReady() override {
         if (m_exportJob.isValid())
             return;
@@ -676,6 +688,7 @@ class ImageCompressionWindow final : public ImageExportEditor {
     QPointer<QFileDialog> m_picker;
     QPointer<AdModal> m_overwrite;
     QPointer<AdMessageHandle> m_exportNotice;
+    QPointer<AdMessageHandle> m_errorNotice;
     bool m_resolving = false;
     QString m_savePath;
     bool m_replaceExisting = false;

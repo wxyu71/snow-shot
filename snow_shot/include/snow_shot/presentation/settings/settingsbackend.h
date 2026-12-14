@@ -10,6 +10,7 @@
 #if SNOW_SHOT_ENABLE_API_CONFIGURATION
 #include "snow_shot/customaimodelconfiguration.h"
 #include "snow_shot/texttranslationconfiguration.h"
+#include "snow_shot/translation/translationproviderpriority.h"
 #endif
 
 #include "snow_shot/platform/macos/loginitemservice.h"
@@ -199,6 +200,8 @@ class SettingsBackend : public QObject {
     virtual bool applyTextTranslationConfigurations(const TextTranslationConfigurations&) {
         return false;
     }
+    virtual translation::TranslationProviderPriority translationProviderPriority() const { return {}; }
+    virtual bool applyTranslationProviderPriority(const translation::TranslationProviderPriority&) { return false; }
 #endif
     virtual bool
     importConfigurationSnapshot(const QMap<QString, QJsonValue>&, int,
@@ -416,6 +419,8 @@ class BuiltInSettingsBackend final : public SettingsBackend {
     bool applyCustomAiModels(const CustomAiModels& models) override;
     [[nodiscard]] TextTranslationConfigurations textTranslationConfigurations() const override;
     bool applyTextTranslationConfigurations(const TextTranslationConfigurations& values) override;
+    translation::TranslationProviderPriority translationProviderPriority() const override;
+    bool applyTranslationProviderPriority(const translation::TranslationProviderPriority& priority) override;
 #endif
 
     bool importConfigurationSnapshot(

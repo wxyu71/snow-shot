@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "snow_shot/presentation/screenshotocrproxyconfiguration.h"
+#include "snow_shot/presentation/screenshotocrruntimeconfiguration.h"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -83,6 +84,61 @@ void savedProxyAppliesWithoutScreenshotConsumers() {
     require(settings.setValue(QStringLiteral("network/proxy"), QStringLiteral("manual")) &&
                 service.proxyUrl() == address,
             "destroying another bound service safely disconnects its subscription");
+}
+
+void committedRuntimeConfigurationSurvivesStorageRelocation() {
+    using namespace snow_shot::presentation;
+    QTemporaryDir temporary;
+    require(temporary.isValid(), "isolated OCR runtime settings directory");
+    snow_shot::storage::ConfigurationStore settings(
+        temporary.filePath(QStringLiteral("config.json")), true, true);
+    const auto modelKey = QStringLiteral("text_recognition/model_type");
+    const auto residentKey = QStringLiteral("text_recognition/resident_process");
+    const auto hotStartKey = QStringLiteral("text_recognition/model_hot_start");
+    const auto detectionKey = QStringLiteral("text_recognition/text_detection_processing");
+    const auto accelerationKey = QStringLiteral("text_recognition/hardware_acceleration");
+    require(settings.setValues({{modelKey, screenshotOcrModelTypeValue(ScreenshotOcrModelType::Small)},
+                                {residentKey, false},
+                                {hotStartKey, false},
+                                {detectionKey, QStringLiteral("accuracy_first")},
+                                {accelerationKey, false}}),
+            "save initial runtime configuration");
+    ScreenshotOcrRecognitionService::Options options;
+    options.offlineRoot = temporary.filePath(QStringLiteral("offline"));
+    options.cacheRoot = temporary.filePath(QStringLiteral("cache"));
+    ScreenshotOcrRecognitionService service(options);
+    bindOcrRuntimeConfiguration(service, settings);
+    require(service.runtimeConfiguration() == readOcrRuntimeConfiguration(settings),
+            "initial runtime snapshot is applied without screenshot consumers");
+
+    service.suspendStorage();
+    service.drainStorage();
+    const ScreenshotOcrRuntimeConfiguration expected{
+        ScreenshotOcrModelType::Medium, true, true,
+        ScreenshotOcrTextDetectionProcessing::SpeedFirst, true};
+    int batches = 0;
+    QObject::connect(&settings, &snow_shot::storage::ConfigurationStore::committedKeysChanged,
+                     &service, [&](const QStringList& keys) {
+                         if (!ocrRuntimeConfigurationChanged(keys))
+                             return;
+                         ++batches;
+                         require(service.runtimeConfiguration() == expected,
+                                 "observers receive the entire committed runtime snapshot");
+                     });
+    require(settings.setValues({{modelKey, screenshotOcrModelTypeValue(expected.modelType)},
+                                {residentKey, true},
+                                {hotStartKey, true},
+                                {detectionKey, QStringLiteral("speed_first")},
+                                {accelerationKey, true}}) &&
+                batches == 1 && service.runtimeConfiguration() == expected,
+            "one transaction changes all runtime fields while storage is suspended");
+    require(settings.setValue(QStringLiteral("network/proxy"), QStringLiteral("manual")) &&
+                batches == 1 && service.runtimeConfiguration() == expected,
+            "unrelated settings do not change OCR runtime configuration");
+    service.resumeStorage(temporary.filePath(QStringLiteral("relocated-cache")));
+    QCoreApplication::processEvents();
+    require(service.runtimeConfiguration() == expected && service.processId() == 0,
+            "relocation preserves all runtime fields without starting a worker");
 }
 
 #ifdef Q_OS_WIN
@@ -209,6 +265,10 @@ void downloadsUseTheSavedAndUpdatedProxy() {
 }
 #endif
 } // namespace
+
+void ocrRuntimeConfigurationTests() {
+    committedRuntimeConfigurationSurvivesStorageRelocation();
+}
 
 void ocrProxyConfigurationTests() {
     savedProxyAppliesWithoutScreenshotConsumers();

@@ -15,10 +15,7 @@ translationServiceOptions(const QVector<SnowShotChatModel>& models) {
     options.reserve(models.size());
     for (const auto& model : models) {
         QString label = model.name;
-        if (model.id == translation::freeTranslationId)
-            label = QCoreApplication::translate("snow_shot::translation::TranslationService",
-                                                "Free translation");
-        else if (model.id == translation::fastTranslationId)
+        if (model.id == translation::fastTranslationId)
             label = QCoreApplication::translate("snow_shot::translation::TranslationService",
                                                 "Fast Translation");
         options.append({model.id, label, false, translation::translationModelGroup(model)});

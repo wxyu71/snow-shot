@@ -31,10 +31,6 @@
             <translation>确定</translation>
         </message>
         <message>
-            <source>Original image translation</source>
-            <translation>原图翻译</translation>
-        </message>
-        <message>
             <source>Primary target language</source>
             <translation>主要目标语言</translation>
         </message>
@@ -45,6 +41,10 @@
         <message>
             <source>Secondary target language</source>
             <translation>次要目标语言</translation>
+        </message>
+        <message>
+            <source>Show translation on the original image by default</source>
+            <translation>默认在原图上显示翻译结果</translation>
         </message>
         <message>
             <source>Source language</source>
@@ -204,12 +204,24 @@
             <source>Translation service</source>
             <translation>翻译服务</translation>
         </message>
+        <message>
+            <source>Zoom text (%1+Mouse wheel)</source>
+            <translation>缩放文本（%1+鼠标滚轮）</translation>
+        </message>
     </context>
     <context>
         <name>TranslationService</name>
         <message>
+            <source>API key required</source>
+            <translation>需要 API Key</translation>
+        </message>
+        <message>
             <source>General models</source>
             <translation>通用模型</translation>
+        </message>
+        <message>
+            <source>No API key required</source>
+            <translation>无需 API Key</translation>
         </message>
         <message>
             <source>Translation models</source>
@@ -245,12 +257,20 @@
     <context>
         <name>snow_shot::translation::TranslationJob</name>
         <message>
+            <source>No translation services are available</source>
+            <translation>没有可用的翻译服务</translation>
+        </message>
+        <message>
             <source>The model returned no content</source>
             <translation>模型未返回内容</translation>
         </message>
         <message>
             <source>Translation request could not be prepared</source>
             <translation>无法准备翻译请求</translation>
+        </message>
+        <message>
+            <source>Translation request timed out</source>
+            <translation>翻译请求超时</translation>
         </message>
         <message>
             <source>Translation service is unavailable</source>
@@ -260,12 +280,24 @@
     <context>
         <name>snow_shot::translation::TranslationService</name>
         <message>
+            <source>Automatic selection</source>
+            <translation>自动选择</translation>
+        </message>
+        <message>
+            <source>Bilibili translation</source>
+            <translation>Bilibili 翻译</translation>
+        </message>
+        <message>
             <source>Fast Translation</source>
             <translation>快速翻译</translation>
         </message>
         <message>
             <source>Free translation</source>
             <translation>免费翻译</translation>
+        </message>
+        <message>
+            <source>Google translation</source>
+            <translation>Google 翻译</translation>
         </message>
         <message>
             <source>Model configuration changed. Retry to use the updated settings</source>

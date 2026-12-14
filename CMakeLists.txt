@@ -18,7 +18,7 @@ snow_require_msvc_version()
 include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/SnowWindowsArchitecture.cmake")
 snow_configure_windows_architecture()
 
-set(SNOW_SHOT_VERSION "1.6.3-beta.2")
+set(SNOW_SHOT_VERSION "1.6.3-beta.3")
 if(NOT SNOW_SHOT_VERSION MATCHES "^([0-9]+\\.[0-9]+\\.[0-9]+)(-[0-9A-Za-z.-]+)?$")
     message(FATAL_ERROR "SNOW_SHOT_VERSION must be a semantic version such as 0.8.0-dev")
 endif()
@@ -75,8 +75,8 @@ include(RustStaticLibrary)
 
 option(SNOW_APPS_BUILD_ANT_DESIGN_QT "Build the Ant Design Qt libraries." ON)
 option(SNOW_APPS_BUILD_SNOW_IMAGE "Build the Snow Image library." ON)
-option(SNOW_APPS_BUILD_DRAW_ENGINE "Build the Snow Draw Engine Qt library." ON)
-option(SNOW_APPS_BUILD_DRAW_ENGINE_DEMO "Build the Snow Draw Engine Qt demo." OFF)
+option(SNOW_APPS_BUILD_DRAW_ENGINE "Build the Snow Draw Qt library." ON)
+option(SNOW_APPS_BUILD_DRAW_ENGINE_DEMO "Build the Snow Draw Qt demo." OFF)
 option(SNOW_APPS_BUILD_SNOW_SHOT "Build Snow Shot." ON)
 # Community releases ship one product; retain opt-in upstream Mini sources for simple merges.
 option(SNOW_APPS_BUILD_SNOW_SHOT_MINI "Opt in to the upstream Mini compatibility target." OFF)
@@ -269,8 +269,8 @@ if(SNOW_APPS_BUILD_ANT_DESIGN_QT)
         set(ADQT_ICON_USAGE_ROOTS
             "${CMAKE_CURRENT_SOURCE_DIR}/snow_shot/src"
             "${CMAKE_CURRENT_SOURCE_DIR}/snow_shot/include"
-            "${CMAKE_CURRENT_SOURCE_DIR}/snow_draw_engine_qt/src"
-            "${CMAKE_CURRENT_SOURCE_DIR}/snow_draw_engine_qt/include")
+            "${SNOW_DRAW_QT_SOURCE_DIR}/src"
+            "${SNOW_DRAW_QT_SOURCE_DIR}/include")
     else()
         set(ADQT_ICON_USAGE_ROOTS "")
     endif()
@@ -278,15 +278,15 @@ if(SNOW_APPS_BUILD_ANT_DESIGN_QT)
 endif()
 
 if(SNOW_APPS_BUILD_DRAW_ENGINE)
-    set(SNOW_DRAW_ENGINE_QT_BUILD_DEMO ${SNOW_APPS_BUILD_DRAW_ENGINE_DEMO} CACHE BOOL
-        "Build the Snow Draw Engine Qt demo." FORCE)
-    set(SNOW_DRAW_ENGINE_QT_BUILD_TESTS ${SNOW_APPS_BUILD_TESTS} CACHE BOOL
-        "Build Snow Draw Engine Qt tests." FORCE)
-    set(SNOW_DRAW_ENGINE_QT_BUILD_BENCHMARKS ${SNOW_APPS_BUILD_BENCHMARKS} CACHE BOOL
-        "Build Snow Draw Engine Qt benchmarks." FORCE)
-    set(SNOW_DRAW_ENGINE_QT_STRICT_COMPILE ${SNOW_APPS_STRICT_COMPILE} CACHE BOOL
-        "Strict Snow Draw Engine Qt compilation." FORCE)
-    add_subdirectory(snow_draw_engine_qt "${CMAKE_BINARY_DIR}/snow_draw_engine_qt")
+    set(SNOW_DRAW_QT_BUILD_DEMO ${SNOW_APPS_BUILD_DRAW_ENGINE_DEMO} CACHE BOOL
+        "Build the Snow Draw Qt demo." FORCE)
+    set(SNOW_DRAW_QT_BUILD_TESTS ${SNOW_APPS_BUILD_TESTS} CACHE BOOL
+        "Build Snow Draw Qt tests." FORCE)
+    set(SNOW_DRAW_QT_BUILD_BENCHMARKS ${SNOW_APPS_BUILD_BENCHMARKS} CACHE BOOL
+        "Build Snow Draw Qt benchmarks." FORCE)
+    set(SNOW_DRAW_QT_STRICT_COMPILE ${SNOW_APPS_STRICT_COMPILE} CACHE BOOL
+        "Strict Snow Draw Qt compilation." FORCE)
+    add_subdirectory("${SNOW_DRAW_QT_SOURCE_DIR}" "${CMAKE_BINARY_DIR}/snow_draw_qt")
 endif()
 
 if(SNOW_APPS_BUILD_SNOW_SHOT)
@@ -308,11 +308,11 @@ if(SNOW_APPS_BUILD_SNOW_SHOT)
         "Directory containing libclang.dll for Rust bindgen." FORCE)
     set(SNOW_SHOT_FFMPEG_BIN_DIR "${SNOW_FFMPEG_ROOT}/bin" CACHE PATH
         "Directory containing FFmpeg runtime DLLs." FORCE)
-    set(SNOW_DRAW_ENGINE_QT_BUILD_DEMO ${SNOW_APPS_BUILD_DRAW_ENGINE_DEMO} CACHE BOOL
+    set(SNOW_DRAW_QT_BUILD_DEMO ${SNOW_APPS_BUILD_DRAW_ENGINE_DEMO} CACHE BOOL
         "Build the nested draw engine demo." FORCE)
-    set(SNOW_DRAW_ENGINE_QT_BUILD_TESTS ${SNOW_APPS_BUILD_TESTS} CACHE BOOL
+    set(SNOW_DRAW_QT_BUILD_TESTS ${SNOW_APPS_BUILD_TESTS} CACHE BOOL
         "Build nested draw engine tests." FORCE)
-    set(SNOW_DRAW_ENGINE_QT_BUILD_BENCHMARKS ${SNOW_APPS_BUILD_BENCHMARKS} CACHE BOOL
+    set(SNOW_DRAW_QT_BUILD_BENCHMARKS ${SNOW_APPS_BUILD_BENCHMARKS} CACHE BOOL
         "Build nested draw engine benchmarks." FORCE)
     add_subdirectory(snow_shot "${CMAKE_BINARY_DIR}/snow_shot")
 endif()

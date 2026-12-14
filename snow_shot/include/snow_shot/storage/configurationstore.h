@@ -6,6 +6,7 @@
 #include "snow_shot/mouseoperations.h"
 #include <QJsonObject>
 #include <QJsonValue>
+#include <QList>
 #include <QMap>
 #include <QMutex>
 #include <QRecursiveMutex>
@@ -49,6 +50,9 @@ class ConfigurationStore final : public QObject {
     // nested writes made by runtime settings adapters.
     bool mutateIfRevision(quint64 expectedRevision, const std::function<bool()>& mutation,
                           bool* conflict = nullptr);
+    // Deliver earlier worker commits on the store thread before changing observer context.
+    // Concurrent writers resume after the transition completes.
+    void afterPendingChanges(const std::function<void()>& transition);
     [[nodiscard]] bool isDirty() const;
     [[nodiscard]] bool isWritable() const;
     [[nodiscard]] QString lastError() const;
@@ -90,6 +94,8 @@ class ConfigurationStore final : public QObject {
     bool m_writeAvailable = false;
     mutable QMutex m_mutex;
     QRecursiveMutex m_mutationMutex;
+    QList<std::function<void()>> m_pendingChanges;
+    bool m_deliveringChanges = false;
     QMutex m_ioMutex;
     const QMap<QString, QJsonValue> m_defaults;
     QMap<QString, QJsonValue> m_values;

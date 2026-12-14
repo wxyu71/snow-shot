@@ -300,6 +300,10 @@ so every moment on screen can be expressed clearly and shared easily</source>
             <translation>不透明度：%1%</translation>
         </message>
         <message>
+            <source>Release to resume capture</source>
+            <translation>停止拖动后恢复捕获</translation>
+        </message>
+        <message>
             <source>Rendering preview</source>
             <translation>正在渲染预览</translation>
         </message>
@@ -536,28 +540,20 @@ so every moment on screen can be expressed clearly and shared easily</source>
             <translation>%1 不能用作标注快捷键，请尝试其他按键</translation>
         </message>
         <message>
-            <source>%1 is already assigned to another annotation tool, try another key</source>
-            <translation>%1 已分配给另一个标注工具，请尝试其他按键</translation>
-        </message>
-        <message>
-            <source>%1 is already assigned to another pinned window action, try another key</source>
-            <translation>%1 已分配给其他固定到屏幕窗口操作，请尝试其他快捷键</translation>
-        </message>
-        <message>
-            <source>%1 is already assigned to another recording action, try another key</source>
-            <translation>%1 已分配给其他屏幕录制操作，请尝试其他按键</translation>
-        </message>
-        <message>
-            <source>%1 is already assigned to another shortcut, try another key</source>
-            <translation>%1 已分配给其他快捷键，请尝试其他按键</translation>
+            <source>%1 is already assigned</source>
+            <translation>%1 已被占用</translation>
         </message>
         <message>
             <source>%1 is assigned to %2</source>
             <translation>%1 已被“%2”占用</translation>
         </message>
         <message>
-            <source>Add key configuration</source>
-            <translation>添加按键配置</translation>
+            <source>Add shortcut</source>
+            <translation>添加快捷键</translation>
+        </message>
+        <message>
+            <source>Could not remove this binding</source>
+            <translation>无法解除此绑定</translation>
         </message>
         <message>
             <source>Global shortcuts are not supported on this platform</source>
@@ -588,16 +584,16 @@ so every moment on screen can be expressed clearly and shared easily</source>
             <translation>无效的截图快捷键</translation>
         </message>
         <message>
-            <source>Please press a key</source>
-            <translation>请按下按键</translation>
+            <source>Press a letter or digit</source>
+            <translation>请按下一个字母或数字</translation>
         </message>
         <message>
-            <source>Tap Control to focus Unregister</source>
-            <translation>轻按 Control 键，将焦点移至“取消注册”</translation>
+            <source>Press a shortcut</source>
+            <translation>请按下快捷键</translation>
         </message>
         <message>
-            <source>The conflicting binding could not be cleared</source>
-            <translation>无法清空占用方的绑定</translation>
+            <source>This context menu access key is already assigned</source>
+            <translation>此右键菜单访问键已被占用</translation>
         </message>
         <message>
             <source>This key cannot be registered as a global shortcut, try another key</source>
@@ -620,24 +616,12 @@ so every moment on screen can be expressed clearly and shared easily</source>
             <translation>此按键不能用作标注快捷键，请尝试其他按键</translation>
         </message>
         <message>
-            <source>This key is already assigned to another annotation tool, try another key</source>
-            <translation>此按键已分配给另一个标注工具，请尝试其他按键</translation>
+            <source>This shortcut is already assigned</source>
+            <translation>此快捷键已被占用</translation>
         </message>
         <message>
-            <source>This key is already assigned to another pinned window action, try another key</source>
-            <translation>此快捷键已分配给其他固定到屏幕窗口操作，请尝试其他快捷键</translation>
-        </message>
-        <message>
-            <source>This key is already assigned to another recording action, try another key</source>
-            <translation>此按键已分配给其他屏幕录制操作，请尝试其他按键</translation>
-        </message>
-        <message>
-            <source>This key is already assigned to another shortcut, try another key</source>
-            <translation>此按键已分配给其他快捷键，请尝试其他按键</translation>
-        </message>
-        <message>
-            <source>Unregister</source>
-            <translation>取消注册</translation>
+            <source>Unbind</source>
+            <translation>解除绑定</translation>
         </message>
         <message>
             <source>Unsupported key</source>
@@ -862,6 +846,10 @@ so every moment on screen can be expressed clearly and shared easily</source>
         <message>
             <source>Translation service request failed (HTTP %1, code %2)</source>
             <translation>翻译服务请求失败（HTTP %1，代码 %2）</translation>
+        </message>
+        <message>
+            <source>Translation service requires an API key</source>
+            <translation>翻译服务需要 API Key</translation>
         </message>
         <message>
             <source>Translation service response is too large</source>

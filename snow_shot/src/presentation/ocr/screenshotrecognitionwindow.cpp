@@ -2576,9 +2576,10 @@ void ScreenshotRecognitionWindow::showOcrContextMenu(const QPoint& globalPositio
     if (m_ocrPresentation == nullptr) {
         return;
     }
-    adqt::widgets::AdContextMenu menu(this);
-    populateOcrContextMenu(menu);
-    menu.execAt(globalPosition);
+    auto* menu = new adqt::widgets::AdContextMenu(this);
+    menu->setDeleteOnHide();
+    populateOcrContextMenu(*menu);
+    menu->popupAt(globalPosition);
 }
 
 void ScreenshotRecognitionWindow::populateOcrContextMenu(adqt::widgets::AdContextMenu& menu) {
@@ -2613,10 +2614,11 @@ void ScreenshotRecognitionWindow::showQrContextMenu(const QPoint& globalPosition
     if (m_qrBrowser == nullptr) {
         return;
     }
-    adqt::widgets::AdContextMenu menu(this);
-    menu.setObjectName(QStringLiteral("screenshotQrContextMenu"));
-    QAction* copy = menu.addItem(tr("Copy"), adqt::icons::antd::outlined::Copy());
-    QAction* selectAll = menu.addItem(tr("Select all"), adqt::icons::antd::outlined::Select());
+    auto* menu = new adqt::widgets::AdContextMenu(this);
+    menu->setDeleteOnHide();
+    menu->setObjectName(QStringLiteral("screenshotQrContextMenu"));
+    QAction* copy = menu->addItem(tr("Copy"), adqt::icons::antd::outlined::Copy());
+    QAction* selectAll = menu->addItem(tr("Select all"), adqt::icons::antd::outlined::Select());
     const auto owner = m_sessionOwner;
     const auto token = m_attachmentToken;
     copy->setEnabled(commandAttachmentMatches(owner, token));
@@ -2626,7 +2628,7 @@ void ScreenshotRecognitionWindow::showQrContextMenu(const QPoint& globalPosition
             static_cast<void>(copyVisibleContentToClipboard());
     });
     connect(selectAll, &QAction::triggered, m_qrBrowser, &QTextBrowser::selectAll);
-    menu.execAt(globalPosition);
+    menu->popupAt(globalPosition);
 #else
     Q_UNUSED(globalPosition)
 #endif
@@ -2636,9 +2638,11 @@ void ScreenshotRecognitionWindow::showTextEditorContextMenu(const QPoint& global
     if (m_textEditor == nullptr) {
         return;
     }
-    adqt::widgets::AdContextMenu menu(this);
-    populateTextEditorContextMenu(menu);
-    menu.execAt(globalPosition);
+    QPointer<adqt::widgets::AdContextMenu> menu = new adqt::widgets::AdContextMenu(this);
+    menu->setDeleteOnHide();
+    populateTextEditorContextMenu(*menu);
+    if (menu)
+        menu->popupAt(globalPosition);
 }
 
 void ScreenshotRecognitionWindow::populateTextEditorContextMenu(

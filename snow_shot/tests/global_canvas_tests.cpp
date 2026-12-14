@@ -12,8 +12,8 @@
 #include "snow_shot/presentation/styles/thememanager.h"
 #include "snow_shot/storage/applicationstorage.h"
 #include "snow_shot/storage/settingsadapters.h"
-#include "snow_draw_engine_qt/snow_canvas_widget.h"
-#include "snow_draw_engine_qt/snow_canvas_runtime.h"
+#include "snow_draw_qt/snow_canvas_widget.h"
+#include "snow_draw_qt/snow_canvas_runtime.h"
 #include "widgets/button.h"
 #include "widgets/color_picker.h"
 #include "widgets/popover.h"
@@ -50,7 +50,11 @@
 #include <qt_windows.h>
 #endif
 
-using namespace snow_shot;
+#ifdef Q_OS_MACOS
+namespace platform = snow_shot::platform;
+#endif
+namespace presentation = snow_shot::presentation;
+namespace storage = snow_shot::storage;
 void canvasLaserPointer(QApplication& app);
 #ifdef Q_OS_WIN
 bool nativeCanvasLaserPointer(QApplication& app);

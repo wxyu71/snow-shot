@@ -123,6 +123,7 @@ struct SnowShotTranslationResult {
     QString code;
     int httpStatus = 0;
     bool cancelled = false;
+    qint64 retryAfterMs = 0;
 
     [[nodiscard]] bool succeeded() const {
         return error.isEmpty() && !cancelled;
@@ -222,9 +223,14 @@ class SnowShotApiClient final : public QObject {
     [[nodiscard]] RequestToken translateFastBatch(const QStringList& texts, const QString& source,
                                                   const QString& target, QObject* receiver,
                                                   BatchTranslationCompletion completion);
+    struct FreeTranslationJob;
+    // A job groups related Free Translation streams for model health tracking.
+    [[nodiscard]] static std::shared_ptr<FreeTranslationJob> createFreeTranslationJob();
+    void finishFreeTranslationJob(const FreeTranslationJob& job);
     [[nodiscard]] RequestToken streamTranslation(const SnowShotTranslationRequest& request,
                                                  QObject* receiver, TranslationDelta delta,
-                                                 TranslationCompletion completion);
+                                                 TranslationCompletion completion,
+                                                 std::shared_ptr<FreeTranslationJob> job = {});
     [[nodiscard]] RequestToken
     streamImageConversion(const SnowShotImageConversionRequest& request, QObject* receiver,
                           TranslationDelta delta,
@@ -234,6 +240,7 @@ class SnowShotApiClient final : public QObject {
     [[nodiscard]] bool isQueued(RequestToken token) const;
     void setTextTranslationConfigurations(const snow_shot::TextTranslationConfigurations& values);
     [[nodiscard]] bool isTextTranslation(const QString& id) const;
+    [[nodiscard]] bool textTranslationAvailableForAutomatic(const QString& id) const;
     [[nodiscard]] int translationConcurrency(const QString& id) const;
     void setCustomModels(const snow_shot::CustomAiModels& models);
     [[nodiscard]] bool isCustomModel(const QString& id) const;
@@ -241,6 +248,7 @@ class SnowShotApiClient final : public QObject {
     [[nodiscard]] QString builtInVisionModel() const;
     [[nodiscard]] bool hasBuiltInModels(const QString& locale) const;
     [[nodiscard]] QString modelFingerprint(const QString& id) const;
+    [[nodiscard]] QString freeTranslationBaseUrl() const { return m_freeTranslationBaseUrl; }
 
   signals:
     void proxyConfigurationChanged();
@@ -284,6 +292,23 @@ class SnowShotApiClient final : public QObject {
     void pumpCustomChatStreams();
     void pumpBuiltInChatStreams();
     bool retryBuiltInTranslation(RequestToken token, const QJsonObject& problem);
+    void requeueChatStream(RequestToken token, Request& request);
+    enum class FreeTranslationOutcome {
+        Complete,
+        NoContent,
+        FirstTextTimeout,
+        Unavailable,
+        Deadline,
+        Failed
+    };
+    void recordFreeTranslationOutcome(RequestToken token, Request& request,
+                                      FreeTranslationOutcome outcome);
+    bool tryFreeTranslationFallback(RequestToken token, Request& request,
+                                    FreeTranslationOutcome outcome);
+    void noteFreeTranslationRateLimit(Request& request);
+    bool retryFreeTranslationFailure(RequestToken token, Request& request,
+                                     SnowShotTranslationResult& result, const QJsonObject& problem);
+    bool checkFreeTranslationDeadlines(RequestToken token);
     void startChatStream(RequestToken token, const QByteArray& body);
     void drainChatStream(RequestToken token);
     void completeChatStream(RequestToken token);
@@ -303,6 +328,9 @@ class SnowShotApiClient final : public QObject {
     void pumpTextTranslations();
     void startTextTranslation(RequestToken token);
     snow_shot::TextTranslationConfigurations m_textTranslations;
+    snow_shot::TextTranslationConfiguration m_googleTranslation{
+        QStringLiteral("google-web"), QStringLiteral("Google"), QStringLiteral("google-web"),
+        QStringLiteral("https://translate.googleapis.com/translate_a/single"), {}, {}, 2};
     QList<RequestToken> m_translationQueue;
     QList<RequestToken> m_customChatQueue;
     QList<RequestToken> m_builtinChatQueue;
@@ -315,6 +343,12 @@ class SnowShotApiClient final : public QObject {
     const snow_shot::CustomAiModelConfiguration* customModel(const QString& id) const;
     QString m_baseUrl;
     QString m_freeTranslationBaseUrl;
+    int m_freeTranslationFirstTextMs = 3'000;
+    int m_freeTranslationDeadlineMs;
+    qint64 m_freeTranslationCooldownUntilMs = -1;
+    quint64 m_freeTranslationHealthGeneration = 0;
+    RequestToken m_freeTranslationProbe = 0;
+    int m_freeTranslationTimeoutStreak = 0;
     quint64 m_serverGeneration = 0;
     quint64 m_chatModelsLocaleGeneration = 0;
     QString m_requestedChatModelsLocale;

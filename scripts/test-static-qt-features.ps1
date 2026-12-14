@@ -39,7 +39,7 @@ Import-ScriptFunction (Join-Path $PSScriptRoot "build-static-qt.ps1") "Test-Inst
 Import-ScriptFunction (Join-Path $PSScriptRoot "build-static-qt.ps1") "Assert-CacheEntry"
 Import-ScriptFunction (Join-Path $PSScriptRoot "package-snow-shot.ps1") "Get-ValidatedStaticQtStamp"
 
-function Require-Rejected([scriptblock]$Action, [string]$Message) {
+function Assert-Rejected([scriptblock]$Action, [string]$Message) {
     $rejected = $false
     try { & $Action | Out-Null } catch { $rejected = $true }
     Require $rejected $Message
@@ -51,7 +51,7 @@ foreach ($targetArchitecture in @('x64', 'arm64')) {
     foreach ($buildConfiguration in @('Debug', 'Release')) {
         $release = $buildConfiguration -ceq 'Release'
         $expectedLtcg = $release -and $targetArchitecture -ceq 'x64'
-        $options = Get-SnowStaticQtBuildOptions -Configuration $buildConfiguration -Architecture $targetArchitecture
+        $options = Get-SnowStaticQtBuildPolicy -Configuration $buildConfiguration -Architecture $targetArchitecture
         $expectedConfiguration = if ($release) { '-release' } else { '-debug' }
         $expectedLtcgArgument = if ($expectedLtcg) { '-ltcg' } else { '-no-ltcg' }
         $expectedZlib = if ($release) { '-system-zlib' } else { '-qt-zlib' }
@@ -68,6 +68,25 @@ foreach ($targetArchitecture in @('x64', 'arm64')) {
     }
 }
 
+$savedCI = $env:CI
+$savedLane = $env:SNOW_CI_BUILD_LANE
+$savedPolicy = $env:SNOW_CI_NATIVE_QT_NO_LTCG
+try {
+    $env:CI = 'true'
+    $env:SNOW_CI_BUILD_LANE = 'native'
+    $env:SNOW_CI_NATIVE_QT_NO_LTCG = '1'
+    $options = Get-SnowStaticQtBuildPolicy -Configuration Release -Architecture x64
+    Require (-not $options.LtcgEnabled -and $options.LtcgArgument -ceq '-no-ltcg' -and
+        $options.SystemCodecState -ceq 'ON') 'Native-only Qt retains the Release codec policy without LTCG.'
+    $env:SNOW_CI_BUILD_LANE = 'production'
+    Assert-Rejected { Get-SnowStaticQtBuildPolicy -Configuration Release -Architecture x64 } `
+        'Production must reject native-only Qt policy.'
+} finally {
+    $env:CI = $savedCI
+    $env:SNOW_CI_BUILD_LANE = $savedLane
+    $env:SNOW_CI_NATIVE_QT_NO_LTCG = $savedPolicy
+}
+
 $testRoot = Join-Path $script:SnowRepoRoot ("build/static-qt-feature-tests-" + [guid]::NewGuid().ToString("N"))
 try {
     $sourceFixture = Join-Path $testRoot 'source-isolated'
@@ -77,7 +96,7 @@ try {
         -HostPrefix (Join-Path $testRoot 'host-isolated')
     foreach ($hostPrefix in @($installFixture, (Join-Path $installFixture 'nested-host'), $testRoot,
             (Join-Path $buildFixture 'nested-host'), (Join-Path $sourceFixture 'nested-host'))) {
-        Require-Rejected { Assert-QtDirectoryIsolation -Source $sourceFixture -Build $buildFixture `
+        Assert-Rejected { Assert-QtDirectoryIsolation -Source $sourceFixture -Build $buildFixture `
             -Install $installFixture -HostPrefix $hostPrefix } 'Qt source/build/install paths cannot overlap required host tools.'
     }
     $corruptArchive = Join-Path $testRoot "corrupt-source.tar.xz"
@@ -99,18 +118,18 @@ try {
         }
         Assert-QtDependencyArchitecture -Prefix $dependencyPrefix -Architecture $architecture
         $opposite = if ($architecture -eq 'arm64') { 'x64' } else { 'arm64' }
-        Require-Rejected {
+        Assert-Rejected {
             Assert-QtDependencyArchitecture -Prefix $dependencyPrefix -Architecture $opposite
         } 'Static Qt must reject libraries for the opposite target.'
         Move-Item -LiteralPath (Join-Path $dependencyLib 'zlibstatic.lib') `
             -Destination (Join-Path $dependencyLib 'zlib.lib')
-        Require-Rejected {
+        Assert-Rejected {
             Assert-QtDependencyArchitecture -Prefix $dependencyPrefix -Architecture $architecture
         } 'Static Qt requires the pinned static zlib library, not an import library with a similar name.'
         Remove-Item -LiteralPath (Join-Path $dependencyLib 'zlib.lib')
     }
     [IO.File]::WriteAllText($corruptArchive, "incomplete or altered download")
-    Require-Rejected { Assert-QtSourceArchive -Path $corruptArchive } `
+    Assert-Rejected { Assert-QtSourceArchive -Path $corruptArchive } `
         "A downloaded or cached source archive must match the release SHA256 before extraction."
     $qtDir = Join-Path $testRoot "lib/cmake/Qt6"
     $coreDir = Join-Path $testRoot "lib/cmake/Qt6Core"
@@ -194,14 +213,14 @@ QString QWinTimeZonePrivate::displayName(QTimeZone::TimeType timeType,
     Require ((Get-FileHash -LiteralPath $graphicsTarget -Algorithm SHA256).Hash -ceq $graphicsHash) `
         "Reapplying the Graphics View patch must preserve its exact result."
     [IO.File]::WriteAllText($graphicsTarget, "unrecognized upstream source`n")
-    Require-Rejected { Install-QtSourcePatches -Source $patchSource 2>$null } `
+    Assert-Rejected { Install-QtSourcePatches -Source $patchSource 2>$null } `
         "An unrecognized Graphics View implementation must fail before configuration."
     [IO.File]::WriteAllText($graphicsTarget, ($graphicsFragment -replace "`r`n", "`n") + "`n")
     [IO.File]::WriteAllText($patchTarget, "unrecognized upstream source`n")
-    Require-Rejected { Install-QtSourcePatches -Source $patchSource 2>$null } `
+    Assert-Rejected { Install-QtSourcePatches -Source $patchSource 2>$null } `
         "A patch that does not match upstream source must fail before configuration."
     [IO.File]::WriteAllText($versionPath, 'set(QT_REPO_MODULE_VERSION "6.11.1")' + "`n")
-    Require-Rejected { Install-QtSourcePatches -Source $patchSource 2>$null } `
+    Assert-Rejected { Install-QtSourcePatches -Source $patchSource 2>$null } `
         "An unsupported Qt source version must be rejected before applying patches."
     Set-Content -LiteralPath (Join-Path $qtDir "Qt6Config.cmake") -Value "# fixture"
     Set-Content -LiteralPath (Join-Path $qtDir "Qt6ConfigVersion.cmake") -Value 'set(PACKAGE_VERSION "6.12.0")'
@@ -224,7 +243,7 @@ QT_DISABLED_PRIVATE_FEATURES "timezone_locale"
         "Production kits must retain Qt Concurrent for cloud upload and printing."
     Require (-not (Test-SnowQtDevelopmentModules $qtDir)) `
         "Stale component files must not hide a disabled QtConcurrent feature."
-    Require-Rejected { Resolve-SnowQtDir -Qt6Dir $qtDir -Preset windows-msvc-performance } `
+    Assert-Rejected { Resolve-SnowQtDir -Qt6Dir $qtDir -Preset windows-msvc-performance } `
         "The default performance workspace requires the actual QtConcurrent and Test features."
     Set-Content -LiteralPath $corePath -Value $coreTargets
     Set-Content -LiteralPath (Join-Path $guiDir "Qt6GuiTargets.cmake") -Value 'QT_ENABLED_PRIVATE_FEATURES "system_png"'
@@ -356,7 +375,7 @@ QT_DISABLED_PRIVATE_FEATURES "timezone_locale"
         "The bundle must not invent REUSE metadata absent from Qt Translations."
     $sourceTranslationLicense = Join-Path $licenseSource "qttranslations/licenseRule.json"
     Remove-Item -LiteralPath $sourceTranslationLicense
-    Require-Rejected {
+    Assert-Rejected {
         Install-QtLicenseBundle -Source $licenseSource -Prefix $testRoot -Version $script:SnowQtVersion `
             -SourceArchive "https://example.invalid/qt.tar.xz"
     } "Incomplete source metadata must be rejected before replacing an existing bundle."
@@ -384,7 +403,7 @@ QT_DISABLED_PRIVATE_FEATURES "timezone_locale"
     Set-Content -LiteralPath $versionConfig -Value 'set(PACKAGE_VERSION "6.11.1")'
     Require (-not (Test-SnowValidatedStaticQtKit $qtDir)) `
         "A current stamp must not hide a stale installed Qt version."
-    Require-Rejected {
+    Assert-Rejected {
         Get-ValidatedStaticQtStamp -Prefix $testRoot -ExpectedVersion $script:SnowQtVersion -ExpectedConfiguration Release
     } "Packaging must verify the installed version independently of its stamp."
     Set-Content -LiteralPath $versionConfig -Value ('set(PACKAGE_VERSION "' + $script:SnowQtVersion + '")')
@@ -401,7 +420,7 @@ QT_DISABLED_PRIVATE_FEATURES "timezone_locale"
         $value.($change.Name) = $change.Value
         $value | ConvertTo-Json -Depth 3 | Set-Content -LiteralPath $stampPath
         Require (-not (Test-SnowValidatedStaticQtKit $qtDir)) "Bootstrap accepted an invalid $($change.Name)."
-        Require-Rejected {
+        Assert-Rejected {
             Get-ValidatedStaticQtStamp -Prefix $testRoot -ExpectedVersion "6.12.0" -ExpectedConfiguration Release
         } "Packaging accepted an invalid $($change.Name)."
     }
@@ -413,7 +432,7 @@ QT_DISABLED_PRIVATE_FEATURES "timezone_locale"
     Set-Content -LiteralPath $stampPath -Value $originalStamp
     $installedPatch = Join-Path $patchDirectory $script:SnowStaticQtSourcePatches[0].File
     Set-Content -LiteralPath $installedPatch -Value "altered-patch"
-    Require-Rejected {
+    Assert-Rejected {
         Get-ValidatedStaticQtStamp -Prefix $testRoot -ExpectedVersion "6.12.0" -ExpectedConfiguration Release
     } "Packaging must reject altered installed source-patch provenance."
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot $script:SnowStaticQtSourcePatches[0].File) `
@@ -429,7 +448,7 @@ QT_DISABLED_PRIVATE_FEATURES "timezone_locale"
     )) {
         Set-Content -LiteralPath $corePath -Value $invalidTargets
         Require (-not (Test-SnowValidatedStaticQtKit $qtDir)) "Bootstrap trusted a stamp with conflicting installed features."
-        Require-Rejected {
+        Assert-Rejected {
             Get-ValidatedStaticQtStamp -Prefix $testRoot -ExpectedVersion "6.12.0" -ExpectedConfiguration Release
         } "Packaging trusted a stamp with conflicting installed features."
     }
@@ -453,7 +472,7 @@ QT_DISABLED_PRIVATE_FEATURES "timezone_locale"
     $arm64Stamp | ConvertTo-Json -Depth 3 | Set-Content -LiteralPath $stampPath
     Require (-not (Test-SnowValidatedStaticQtKit -Qt6Dir $qtDir -Architecture arm64)) `
         'Bootstrap must reject a stale ARM64 LTCG stamp even with native feature exports.'
-    Require-Rejected {
+    Assert-Rejected {
         Get-ValidatedStaticQtStamp -Prefix $testRoot -ExpectedVersion $script:SnowQtVersion `
             -ExpectedConfiguration Release -Architecture arm64
     } 'Packaging must reject a stale ARM64 LTCG stamp.'
@@ -470,7 +489,7 @@ QT_DISABLED_PRIVATE_FEATURES "timezone_locale"
         'QT_DISABLED_PRIVATE_FEATURES ""')
     Require ((Resolve-SnowQtDir -Qt6Dir $qtDir -Preset windows-msvc-debug) -eq $qtDir) `
         "Existing Debug kits with CLDR name data must remain usable."
-    Require-Rejected { Resolve-SnowQtDir -Qt6Dir $qtDir -Preset snow-shot-msvc-release } `
+    Assert-Rejected { Resolve-SnowQtDir -Qt6Dir $qtDir -Preset snow-shot-msvc-release } `
         "Production discovery must reject an old untrimmed kit."
 }
 finally {

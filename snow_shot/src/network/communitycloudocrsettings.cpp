@@ -1,4 +1,5 @@
 #include "snow_shot/network/communitycloudocrsettings.h"
+#include "snow_shot/network/communitycloudocrendpoint.h"
 
 #include <QByteArray>
 #include <QSettings>
@@ -86,6 +87,9 @@ CommunityCloudOcrSettings readCommunityCloudOcrSettings() {
 }
 
 bool writeCommunityCloudOcrSettings(const CommunityCloudOcrSettings& values) {
+    const auto apiUrl = normalizedCommunityCloudOcrUrl(values.apiUrl);
+    if (!apiUrl)
+        return false;
     auto settings = store();
 #ifdef Q_OS_WIN
     const QString secured = protect(values.accessToken);
@@ -96,7 +100,7 @@ bool writeCommunityCloudOcrSettings(const CommunityCloudOcrSettings& values) {
 #else
     settings.setValue(QStringLiteral("access_token"), values.accessToken);
 #endif
-    settings.setValue(QStringLiteral("api_url"), values.apiUrl);
+    settings.setValue(QStringLiteral("api_url"), *apiUrl);
     const QString model = normalizedModel(values.model);
     const QString output = normalizedOutput(values.outputFormat, model);
     settings.setValue(QStringLiteral("model"), model);

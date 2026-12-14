@@ -15,7 +15,7 @@
 #include "snow_shot/presentation/pinnedwindowgroupmanager.h"
 #include "snow_shot/presentation/screenshotpinnededitcontroller.h"
 #include "snow_shot/presentation/screenshotrecognitionsessioncontroller.h"
-#include "snow_draw_engine_qt/snow_canvas_widget.h"
+#include "snow_draw_qt/snow_canvas_widget.h"
 #include "snow_shot/presentation/screenshotrecognitionwindow.h"
 #include "widgets/button.h"
 #include <QApplication>
@@ -138,14 +138,14 @@ void ScreenshotPinnedWindow::endWindowShake(bool cancel) {
     }
 }
 
-bool ScreenshotPinnedWindow::exportDragEnabledAt(const QPoint& position,
+bool ScreenshotPinnedWindow::exportDragEnabledAt(const QPointF& position,
                                                  Qt::KeyboardModifiers modifiers) const {
     if (isLiveWindow())
         return false;
     return m_presented && !m_closing && !m_clickThroughActive && !m_geometryAnimating &&
            !m_interactionPlacement && !m_windowDragActive && !m_ocrMode &&
            !(m_hiddenTextSelection && modifiers.testFlag(Qt::AltModifier)) && m_canvas &&
-           contentViewRect().contains(position) && !isControlsPanelPosition(position) &&
+           containsContentPosition(position) && !isControlsPanelPosition(position.toPoint()) &&
            (!interactiveResizingEnabled() || !resizeHandleAt(position));
 }
 
@@ -203,7 +203,7 @@ bool ScreenshotPinnedWindow::handleExportDrag(QObject* watched, QEvent* event) {
                 (!m_dragExport || !m_dragExport->busy()) &&
                 (mouse->globalPosition().toPoint() - *m_exportDragOrigin).manhattanLength() >=
                     QApplication::startDragDistance())
-                beginExportDrag();
+                beginExportDrag(snow_shot::storage::pinnedImageExportOptions());
             return true;
         }
         return false;
@@ -562,7 +562,7 @@ void ScreenshotPinnedWindow::executeMouseClick(snow_shot::mouse::Action action,
         toggleClickThrough();
         break;
     case Lock:
-        setLockedMode(!m_lockedMode);
+        toggleLockMode();
         break;
     case ShowAllWindows:
         executeMenuCommand(MenuCommand::ShowAllWindows);
@@ -635,9 +635,8 @@ bool ScreenshotPinnedWindow::startMouseDrag(const MouseStroke& stroke, bool rele
         if (m_selectionController && !m_selectionController->isSelected(this))
             m_selectionController->clearSelection();
         // Keep the native cross-display move and DPI anchoring on Windows.
-        if (spontaneous && !released && !m_platform->usesControlledInteraction() &&
-            !stroke.resizeHandle && stroke.press.reportedButton == Qt::LeftButton &&
-            startWindowMove(stroke.physicalOrigin))
+        if (spontaneous && !released && stroke.physicalOrigin && !stroke.resizeHandle &&
+            stroke.press.reportedButton == Qt::LeftButton && startWindowMove(stroke.physicalOrigin))
             return true;
         if (!beginControlledInteraction(stroke.press.origin, stroke.resizeHandle))
             return false;
@@ -651,7 +650,7 @@ bool ScreenshotPinnedWindow::startMouseDrag(const MouseStroke& stroke, bool rele
             m_exportDragAborted = false;
             m_exportDragSpontaneous = spontaneous;
             qApp->installEventFilter(this);
-            beginExportDrag();
+            beginExportDrag(snow_shot::storage::pinnedImageExportOptions());
         }
         return false;
     default:
@@ -692,6 +691,17 @@ bool ScreenshotPinnedWindow::handleMouseOperation(QObject* watched, QEvent* even
     if (!event || !m_presented || m_closing || m_destroying)
         return false;
     const auto type = event->type();
+    if (type == QEvent::ContextMenu &&
+        static_cast<QContextMenuEvent*>(event)->reason() == QContextMenuEvent::Mouse) {
+        const auto* widget = qobject_cast<QWidget*>(watched);
+        if (watched == this ||
+            (widget && m_recognitionContent &&
+             (widget == m_recognitionContent || m_recognitionContent->isAncestorOf(widget)))) {
+            // The release matcher owns mouse menus. OCR also filters context events on its host.
+            event->accept();
+            return true;
+        }
+    }
     auto& clickSequence = topHandle ? m_topHandleClickSequence : m_clickSequence;
     if ((watched == this || topHandle) &&
         (type == QEvent::WindowDeactivate || type == QEvent::Hide || type == QEvent::Close)) {
@@ -702,16 +712,6 @@ bool ScreenshotPinnedWindow::handleMouseOperation(QObject* watched, QEvent* even
     }
     if (m_startingMouseDrag)
         return false;
-    if (type == QEvent::ContextMenu && m_recognitionContent &&
-        static_cast<QContextMenuEvent*>(event)->reason() == QContextMenuEvent::Mouse) {
-        const auto* widget = qobject_cast<QWidget*>(watched);
-        if (widget &&
-            (widget == m_recognitionContent || m_recognitionContent->isAncestorOf(widget))) {
-            // The release matcher owns mouse menus. Keep keyboard context menus local to OCR.
-            event->accept();
-            return true;
-        }
-    }
     if (m_controlledEscapeRelease && type == QEvent::KeyRelease &&
         isGestureEscape(*static_cast<QKeyEvent*>(event))) {
         m_controlledEscapeRelease = false;
@@ -899,8 +899,7 @@ bool ScreenshotPinnedWindow::beginMouseOperation(QObject* receiver, QMouseEvent&
     if (topHandle ||
         (geometry && !stroke.resizeHandle &&
          !windowMoveEligibleForPointer(local.toPoint(), semanticKeys)) ||
-        (stroke.press.drag == Action::Export &&
-         !exportDragEnabledAt(local.toPoint(), Qt::NoModifier)) ||
+        (stroke.press.drag == Action::Export && !exportDragEnabledAt(local, Qt::NoModifier)) ||
         (stroke.press.drag == Action::Crop && !cropSelectionAllowed()) ||
         (stroke.press.drag == Action::PanCrop && (!m_cropRect || !cropSelectionAllowed())))
         stroke.press.drag.reset();
@@ -933,7 +932,10 @@ bool ScreenshotPinnedWindow::beginMouseOperation(QObject* receiver, QMouseEvent&
     if (!stroke.press.click && !stroke.press.drag && !stroke.clearSelection)
         return false;
     stroke.nativeOrigin = nativePositionForWindowPosition(local);
-    if (geometry && event.spontaneous() && !m_platform->usesControlledInteraction())
+    // Qt's mouse fallback for Windows Ink retains the stylus device. Keep those drags
+    // on event coordinates because the system mouse cursor can lag behind the pen.
+    if (geometry && event.spontaneous() && !m_platform->usesControlledInteraction() &&
+        event.deviceType() != QInputDevice::DeviceType::Stylus)
         stroke.physicalOrigin = stroke.nativeOrigin.toPoint();
     stroke.receiver = receiver;
     m_mouseStroke = stroke;
@@ -969,6 +971,8 @@ bool ScreenshotPinnedWindow::handlePinnedGesture(QObject* watched, QEvent* event
             return true;
         }
         if (gesture->gestureType() == Qt::EndNativeGesture) {
+            if (m_canvas)
+                m_canvas->finishViewportGesture();
             m_pinchActive = false;
             gesture->accept();
             return true;
@@ -991,6 +995,8 @@ bool ScreenshotPinnedWindow::handlePinnedGesture(QObject* watched, QEvent* event
     if (wheel->phase() == Qt::ScrollBegin)
         resetPinnedGestures();
     if (wheel->phase() == Qt::ScrollEnd) {
+        if (m_canvas)
+            m_canvas->finishViewportGesture();
         resetPinnedGestures();
         wheel->accept();
         return true;

@@ -1,4 +1,4 @@
-#include "snow_draw_engine_qt/snow_canvas_image.h"
+#include "snow_draw_qt/snow_canvas_image.h"
 #include <snow/memory/pixel_array.h>
 #include "snow_shot/presentation/screenshotselectionshadowrenderer.h"
 #include "snow_shot/presentation/screenshotshadowprofile.h"
@@ -1501,6 +1501,7 @@ ScreenshotResultStyle
 ScreenshotResultCompositor::normalizedStyle(const ScreenshotResultStyle& style) {
     ScreenshotResultStyle normalized = style;
     normalized.backgroundOpacityPercent = std::clamp(normalized.backgroundOpacityPercent, 0, 100);
+    normalized.backgroundBlurPercent = std::clamp(normalized.backgroundBlurPercent, 0, 100);
     normalized.cornerRadius = std::max(normalized.cornerRadius, 0);
     if (normalized.region && normalized.region->custom())
         normalized.cornerRadius = 0;
@@ -1568,7 +1569,7 @@ QImage ScreenshotResultCompositor::compose(const QImage& content,
     const auto layout = layoutForContent(normalizedContent.size(), normalized, devicePixelRatio);
     if (!layout.isValid())
         return {};
-    if (normalized.backgroundOpacityPercent > 0 && !background.isNull()) {
+    if (normalized.shouldRenderBackground() && !background.isNull()) {
         auto selectedStyle = normalized;
         selectedStyle.backgroundOpacityPercent = 0;
         QImage result = compose(normalizedContent, selectedStyle, devicePixelRatio);

@@ -4,6 +4,7 @@ Community is a personal Windows x64 full-edition distribution. Other platform so
 
 - [Build, testing and release](community-windows.md): local development, CI acceptance, installer verification and publication.
 - [Upstream synchronization](community-upstream-sync.md): review and merge policy.
+- [Maintainer signing setup](community-signing-setup.md): pinned update key and secure key handling.
 - [Privacy and updates](community-privacy.md): local data, direct OCR and update trust.
 - [Repository conventions](../AGENTS.md): coding, translation, testing and licensing.
 - [Published release history](https://github.com/wxyu71/snow-shot/releases): the only release changelog. Unpublished changes remain in Git and pull requests.

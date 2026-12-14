@@ -1,7 +1,5 @@
 #include "snow_shot/network/communitycloudocrsettings.h"
-#include "snow_shot/presentation/components/cloudocrenginechoices.h"
 
-#include <QComboBox>
 #include <QSettings>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
@@ -10,14 +8,6 @@ class CommunityNativeSmoke final : public QObject {
     Q_OBJECT
 
   private slots:
-    void productionEngineIsPaddleOnly() {
-        QComboBox engines;
-        snow_shot::presentation::components::populateCloudOcrEngineChoices(engines, true);
-        QCOMPARE(engines.count(), 1);
-        QCOMPARE(engines.itemData(0, Qt::UserRole).toString(), QStringLiteral("paddleocr"));
-        QCOMPARE(engines.findData(QStringLiteral("vision")), -1);
-    }
-
     void realCloudSettingsNormalizeAndPersist() {
         QTemporaryDir temp;
         QVERIFY(temp.isValid());

@@ -7,3 +7,7 @@
 [English](README.md) · [文档](docs/README.md) · [构建与发布](docs/community-windows.md) · [隐私](docs/community-privacy.md)
 
 保留上游及各组件版权、许可和第三方声明。
+
+## 致谢
+
+上游项目感谢哔哩哔哩提供免费的翻译 API：[Index Translate](https://index-translate.bilibili.com/)。

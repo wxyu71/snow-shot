@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
+#include "snow_shot/storage/settingsadapters.h"
+#include <QScopeGuard>
+
 #include "saturated_export_queue.h"
 #include "snow_shot/presentation/collagewindow.h"
 #include "snow_shot/presentation/collagewindowcoordinator.h"
@@ -25,6 +28,7 @@
 #include "widgets/segmented.h"
 #include "pinned_animation_fixtures.h"
 #include "bmp_import_fixtures.h"
+#include "image_form_scroll_test_support.h"
 
 #include <QApplication>
 #include <QColorSpace>
@@ -41,7 +45,7 @@
 #include <QLabel>
 #include <QLayout>
 #include <QMouseEvent>
-#include "snow_draw_engine_qt/snow_canvas_overlay_style.h"
+#include "snow_draw_qt/snow_canvas_overlay_style.h"
 #include <QMimeData>
 #include <QPointer>
 #include <QPainter>
@@ -899,9 +903,14 @@ void windowPinStartsEnabledAndPreservesEdits() {
                 surface->windowFlags().testFlag(Qt::WindowStaysOnTopHint),
             "stitching opens pinned with a checked title-bar pin button");
     const auto pinPosition = pin->mapTo(surface, QPoint());
-    require(pinPosition.x() > surface->width() / 2 &&
-                pinPosition.y() < window.editor()->mapTo(surface, QPoint()).y(),
-            "stitching pin is in the top-right window header");
+    require(pinPosition.y() < window.editor()->mapTo(surface, QPoint()).y(),
+            "stitching pin is in the window header");
+#ifdef Q_OS_MACOS
+    require(pinPosition.x() + pin->width() < surface->width() / 2,
+            "stitching pin is on the traffic-light side of the title");
+#else
+    require(pinPosition.x() > surface->width() / 2, "stitching pin is on the right of the title");
+#endif
     const auto geometry = surface->geometry();
     const auto revision = window.document()->contentRevision();
     for (const bool pinned : {false, true}) {
@@ -931,6 +940,8 @@ void windowOpensCenteredOnCurrentScreen() {
     flushEvents();
     const QRect available = screen->availableGeometry();
     const QRect geometry = window.editor()->window()->geometry();
+    require(geometry.size() == QSize(1100, 660).boundedTo(available.size() - QSize(40, 40)),
+            "image stitching opens at the default size within the available screen");
     require(window.modal()->windowScreen() == screen && available.contains(geometry) &&
                 (geometry.center() - available.center()).manhattanLength() <= 2,
             "collage opens centered within the current screen's available area");
@@ -1321,6 +1332,11 @@ void pinnedRecordsImportSavedPixelsAndText(const QString& directory) {
 
 void pinnedRecordsPreferCurrentSnapshots() {
     resetSettings();
+    const storage::PinToScreenSettings settings;
+    const auto previous = settings.ignoredExportImageProcessing();
+    const auto restore = qScopeGuard([&] { settings.setIgnoredExportImageProcessing(previous); });
+    require(settings.setIgnoredExportImageProcessing({QStringLiteral("opacity")}),
+            "start the batch with window opacity ignored");
     auto& repository = storage::ApplicationStorage::instance().pinnedWindows();
     QVector<QString> ids;
     for (int index = 0; index < 3; ++index) {
@@ -1332,6 +1348,7 @@ void pinnedRecordsPreferCurrentSnapshots() {
         record.canvasSourceRect = record.image.rect();
         record.contentCanvasRect = record.canvasSourceRect;
         record.surfaceCanvasRect = record.canvasSourceRect;
+        record.opacityPercent = 50;
         require(repository.upsert(record).success, "persist a stale management-page donor");
         ids.append(record.id);
     }
@@ -1339,7 +1356,11 @@ void pinnedRecordsPreferCurrentSnapshots() {
     QVector<Completion> pending;
     QStringList requested;
     ImageStitchingWindowServices services;
-    services.requestPinnedSnapshot = [&](const QString& id, Completion complete) {
+    services.requestPinnedSnapshot = [&](const QString& id,
+                                         storage::PinnedImageExportOptions options,
+                                         Completion complete) {
+        if (requested.size() < 3)
+            require(options.ignoreOpacity, "every open pin receives the original batch options");
         requested.append(id);
         pending.append(std::move(complete));
     };
@@ -1347,6 +1368,7 @@ void pinnedRecordsPreferCurrentSnapshots() {
     window.presentPinnedRecords({ids[0], ids[1], ids[2]});
     require(window.loading() && requested == QStringList{ids[0]},
             "management imports wait for each current pin snapshot");
+    require(settings.setIgnoredExportImageProcessing({}), "change preferences during lookup");
     const QImage current = image({47, 29}, Qt::yellow);
     ScreenshotPinnedImageSnapshot snapshot;
     snapshot.source = ScreenshotExportSource::fromImage(current);
@@ -2011,6 +2033,8 @@ void localizedLayoutControlsUpdateAndRememberSettings() {
         window.document()->append(image({120, 60}), QStringLiteral("first"));
         window.document()->append(image({60, 120}), QStringLiteral("second"));
         flushEvents();
+        requireImageFormSpacing(*window.editor(), "collageSettingsScroll", "collageDirection",
+                                require);
         auto* direction = window.editor()->findChild<adqt::widgets::AdSegmented*>(
             QStringLiteral("collageDirection"));
         auto* sizing = window.editor()->findChild<adqt::widgets::AdSegmented*>(

@@ -50,6 +50,44 @@ void duplicateShortcutSharesOnlyHistoryContexts(settings::SettingsRuntimeSession
             "reset restores contextual R without rejecting previous selection R");
 }
 
+void regionOperationShortcutsPersistValidateAndReset(settings::SettingsRuntimeSession& session,
+                                                     const QString& configurationPath) {
+    constexpr auto scope = settings::SettingsLocalShortcutScope::Screenshot;
+    const QString add = QStringLiteral("add_screenshot_region");
+    const QString subtract = QStringLiteral("subtract_screenshot_region");
+    const shortcuts::ShortcutBindingList addKeys{QStringLiteral("F6"), QStringLiteral("F7")};
+    const shortcuts::ShortcutBindingList subtractKeys{QStringLiteral("F8")};
+    require(session.localShortcuts(scope, add).isEmpty() &&
+                session.localShortcuts(scope, subtract).isEmpty(),
+            "both region operation shortcuts must start unbound");
+    require(session.applyLocalShortcuts(scope, add, addKeys),
+            "the add region shortcut must accept two bindings");
+    const auto prefix = QStringLiteral("screenshot_shortcuts/");
+    const auto conflict = session.validateLocalShortcut(scope, subtract, addKeys.front());
+    require(!conflict.supported &&
+                conflict.conflictOwner ==
+                    snow_shot::presentation::ShortcutConflictOwner{prefix + add} &&
+                !session.applyLocalShortcuts(scope, subtract, addKeys) &&
+                storage::ScreenshotShortcutSettings().shortcuts(subtract).isEmpty(),
+            "region operation shortcuts must reject conflicting assignments before persistence");
+    require(session.applyLocalShortcuts(scope, subtract, subtractKeys) &&
+                storage::ApplicationStorage::instance().flushNow().success,
+            "both region operation shortcuts must be saved");
+    storage::ConfigurationStore reloaded(configurationPath, true, true, 60000);
+    require(shortcuts::shortcutBindingsFromJson(reloaded.value(prefix + add), false) == addKeys &&
+                shortcuts::shortcutBindingsFromJson(reloaded.value(prefix + subtract), false) ==
+                    subtractKeys,
+            "both region operation shortcuts must survive a configuration reload");
+    require(session.applyLocalShortcuts(scope, add, {}) &&
+                session.localShortcuts(scope, add).isEmpty() &&
+                session.localShortcuts(scope, subtract) == subtractKeys &&
+                session.applyLocalShortcuts(scope, add, addKeys) &&
+                session.reset(settings::SettingsSectionReset::ScreenshotEditorShortcuts) &&
+                session.localShortcuts(scope, add).isEmpty() &&
+                session.localShortcuts(scope, subtract).isEmpty(),
+            "region operation shortcuts can be cleared independently and reset to unbound");
+}
+
 void screenshotQuickActionShortcutsReset(settings::SettingsRuntimeSession& session) {
     using Action = snow_shot::presentation::GlobalShortcutAction;
     const shortcuts::ShortcutBinding removed{QStringLiteral("Ctrl+Alt+F8")};
@@ -112,13 +150,15 @@ void copyShortcutReset(settings::SettingsRuntimeSession& session) {
                 "reset must restore both Ctrl+C and Enter for screenshot copy");
     }
     const QString ocrCopy = QStringLiteral("text_recognition_copy");
-    require(session.localShortcuts(scope, ocrCopy).isEmpty() &&
-                session.applyLocalShortcuts(scope, ocrCopy, {QStringLiteral("F8")}) &&
+    const shortcuts::ShortcutBindingList ocrCopyDefault{QStringLiteral("Shift+D")};
+    const shortcuts::ShortcutBindingList customOcrCopy{QStringLiteral("F8")};
+    require(session.localShortcuts(scope, ocrCopy) == ocrCopyDefault &&
+                session.applyLocalShortcuts(scope, ocrCopy, customOcrCopy) &&
                 session.reset(settings::SettingsSectionReset::PinToScreenShortcuts) &&
-                !session.localShortcuts(scope, ocrCopy).isEmpty() &&
+                session.localShortcuts(scope, ocrCopy) == customOcrCopy &&
                 session.reset(settings::SettingsSectionReset::ScreenshotOtherShortcuts) &&
-                session.localShortcuts(scope, ocrCopy).isEmpty(),
-            "the shared OCR copy binding resets to Not set from Image recognition");
+                session.localShortcuts(scope, ocrCopy) == ocrCopyDefault,
+            "the shared OCR copy binding defaults to Shift+D and resets from Image recognition");
 }
 
 void sharedOcrShortcutsRespectPinCommands(settings::SettingsRuntimeSession& session,
@@ -172,6 +212,7 @@ void ocrCopyRejectsSelectAll(settings::BuiltInSettingsBackend& backend) {
     const auto action = QStringLiteral("text_recognition_copy");
     const auto key = QStringLiteral("screenshot_shortcuts/text_recognition_copy");
     const auto before = storage::ApplicationStorage::instance().configuration().snapshot();
+    const auto original = backend.localShortcuts(scope, action);
     const auto reserved = QKeySequence::keyBindings(QKeySequence::SelectAll);
     require(!reserved.isEmpty(), "the platform has a Select All shortcut");
     for (const auto& sequence : reserved) {
@@ -185,7 +226,7 @@ void ocrCopyRejectsSelectAll(settings::BuiltInSettingsBackend& backend) {
         require(!storage::ScreenshotShortcutSettings().setShortcuts(action, {binding}) &&
                     !storage::cloudSettingShortcutChangesValid(
                         before, {{key, shortcuts::shortcutBindingsToJson({binding})}}) &&
-                    backend.localShortcuts(scope, action).isEmpty(),
+                    backend.localShortcuts(scope, action) == original,
                 "local writes and cloud sync reject reserved OCR copy shortcuts");
     }
 }
@@ -445,6 +486,9 @@ int main(int argc, char** argv) {
         settings::BuiltInSettingsBackend backend(manager);
         settings::SettingsRuntimeSession session(settings::builtInSettingsRegistry(), backend);
         duplicateShortcutSharesOnlyHistoryContexts(session, backend);
+        regionOperationShortcutsPersistValidateAndReset(
+            session, QDir(applicationStorage.configurationDirectory())
+                         .filePath(QStringLiteral("config.json")));
         screenshotQuickActionShortcutsReset(session);
         copyShortcutReset(session);
         sharedOcrShortcutsRespectPinCommands(session, backend);

@@ -48,12 +48,13 @@ class ScreenshotHistoryService final : public QObject {
     ~ScreenshotHistoryService();
 
     [[nodiscard]] std::optional<ScreenshotHistoryEntry> snapshotCurrent(bool persistent) const;
+    [[nodiscard]] bool recordOcrImage(const QImage& image, bool online);
     void commit(ScreenshotHistoryEntry entry);
     [[nodiscard]] bool navigateToRecord(const QString& recordId);
     [[nodiscard]] bool canNavigatePrevious();
     [[nodiscard]] bool navigatePrevious();
     [[nodiscard]] bool navigateNext();
-    [[nodiscard]] bool returnToCurrentScreenshot();
+    [[nodiscard]] bool viewingHistoricalScreenshot() const;
     [[nodiscard]] bool navigationInProgress() const;
     void resetCaptureNavigation();
     void drainPendingWrites();
@@ -71,6 +72,8 @@ class ScreenshotHistoryService final : public QObject {
 
   private:
     friend class ScreenshotHistoryServiceTestAccess;
+    [[nodiscard]] std::optional<ScreenshotHistoryEntry>
+    snapshotCurrent(bool persistent, bool resultOnly) const;
 
     struct PendingWrite {
         QString entryId;
@@ -79,6 +82,9 @@ class ScreenshotHistoryService final : public QObject {
 
     [[nodiscard]] QRect currentCanvasBounds() const;
     [[nodiscard]] bool ensureLiveEndpoint();
+    // Editor navigation skips result-only records; selection history and repository quotas
+    // still use the complete shared metadata list.
+    [[nodiscard]] std::optional<int> adjacentSessionIndex(bool previous) const;
     [[nodiscard]] bool navigateTo(int index);
     [[nodiscard]] bool applyEntry(const ScreenshotHistoryEntry& entry);
     void finishPersistentNavigation(quint64 generation, int index, const QString& entryId,

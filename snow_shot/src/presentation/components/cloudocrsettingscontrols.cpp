@@ -42,10 +42,7 @@ QLineEdit* createCloudOcrInput(bool password, QWidget* parent) {
 QPushButton* createCloudOcrButton(CloudOcrButtonRole role, QWidget* parent) {
     auto* button = new AdButton(parent);
     button->setShape(AdButton::Shape::Rounded);
-    if (role == CloudOcrButtonRole::Save) {
-        button->setButtonStyle(AdButton::ButtonStyle::Solid);
-        button->setAccentRole(AdButton::AccentRole::Primary);
-    } else if (role == CloudOcrButtonRole::TokenLink) {
+    if (role == CloudOcrButtonRole::TokenLink) {
         button->setButtonStyle(AdButton::ButtonStyle::Link);
         button->setAccentRole(AdButton::AccentRole::Primary);
     } else {

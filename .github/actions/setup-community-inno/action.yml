@@ -1,0 +1,7 @@
+name: Setup pinned Community Inno compiler
+description: Bootstrap the hash-verified compiler shared by contracts and packaging
+runs:
+  using: composite
+  steps:
+    - shell: pwsh
+      run: ./scripts/bootstrap-community-inno.ps1

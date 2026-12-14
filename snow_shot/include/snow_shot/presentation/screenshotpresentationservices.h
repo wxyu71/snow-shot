@@ -3,7 +3,7 @@
 
 #include "snow_shot/presentation/screenshotsmartselectiontransition.h"
 #include "snow_shot/presentation/screenshotpresentationframescheduler.h"
-#include "snow_draw_engine_qt/snow_canvas_types.h"
+#include "snow_draw_qt/snow_canvas_types.h"
 #include "snow_shot/presentation/screenshotuipreferences.h"
 #include "snow_shot/shortcuts/shortcutbinding.h"
 
@@ -63,6 +63,7 @@ class ScreenshotPresentationServices final {
     void showToolbar();
     void showSelectionToolbar();
     void moveToolbar();
+    void moveToolbarForScrollingSelection();
     void repositionToolbarForContentChange();
     void raiseToolbarForCanvasInteraction();
     void setSelectionToolbarHovered(bool hovered);

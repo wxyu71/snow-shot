@@ -1,9 +1,9 @@
 #include "snow_shot/presentation/screenshotcanvasrenderer.h"
 #include "snow_shot/presentation/screenshotselectionshadowrenderer.h"
 
-#include "snow_draw_engine_qt/snow_canvas_widget.h"
-#include "snow_draw_engine_qt/snow_canvas_path_geometry.h"
-#include "snow_draw_engine_qt/snow_canvas_runtime.h"
+#include "snow_draw_qt/snow_canvas_widget.h"
+#include "snow_draw_qt/snow_canvas_path_geometry.h"
+#include "snow_draw_qt/snow_canvas_runtime.h"
 #include "snow_canvas_renderer.h"
 #include "snow_canvas_filter_tile_cache.h"
 #include "snow_canvas_render_diagnostics.h"
@@ -650,6 +650,8 @@ int main(int argc, char** argv) {
         QStringLiteral("shadow-width-sweep"),
         QStringLiteral("rounded-shadow-toggle"),
         QStringLiteral("background-opacity-sweep"),
+        QStringLiteral("rounded-background-blur-sweep"),
+        QStringLiteral("compound-background-blur-sweep"),
         QStringLiteral("compound-shadow-width-sweep"),
         QStringLiteral("compound-shadow-color-sweep"),
         QStringLiteral("compound-corner-radius-sweep"),
@@ -1128,6 +1130,17 @@ int main(int argc, char** argv) {
     run(QStringLiteral("background-opacity-sweep"), [&](int index) {
         auto state = compoundEffectState();
         state.backgroundOpacityPercent = index % 101;
+        renderer.applySelectionState(state);
+    });
+    run(QStringLiteral("rounded-background-blur-sweep"), [&](int index) {
+        auto state = compoundEffectState();
+        state.region.reset();
+        state.backgroundBlurPercent = index % 101;
+        renderer.applySelectionState(state);
+    });
+    run(QStringLiteral("compound-background-blur-sweep"), [&](int index) {
+        auto state = compoundEffectState();
+        state.backgroundBlurPercent = index % 101;
         renderer.applySelectionState(state);
     });
     run(QStringLiteral("compound-shadow-width-sweep"), [&](int index) {

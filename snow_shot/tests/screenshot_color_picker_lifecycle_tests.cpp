@@ -24,8 +24,8 @@
 #include "snow_shot/presentation/windowshortcutmanager.h"
 #include "snow_shot/storage/applicationstorage.h"
 #include "snow_shot/storage/settingsadapters.h"
-#include "snow_draw_engine_qt/snow_canvas_widget.h"
-#include "snow_draw_engine_qt/snow_canvas_runtime.h"
+#include "snow_draw_qt/snow_canvas_widget.h"
+#include "snow_draw_qt/snow_canvas_runtime.h"
 #include "widgets/popover.h"
 #include "widgets/select.h"
 #include "widgets/tooltip.h"
@@ -2134,6 +2134,12 @@ void exitConfirmationStacksAbovePicker() {
                 QStringLiteral("screenshotShortcutExitConfirmation"));
             require(modal && modal->isOpen(), "exit confirmation must open");
             QWidget* surface = modal->acceptButton()->window();
+            auto* title = surface->findChild<QLabel*>(QStringLiteral("ad-modal-confirm-title"));
+            auto* header = surface->findChild<QWidget*>(QStringLiteral("ad-modal-header"));
+            require(
+                title && title->isVisible() && title->text() == modal->windowTitle() && header &&
+                    header->isHidden(),
+                "exit confirmation shows its title beside the message icon with no caption row");
             require(surface != &owner && surface->isWindow() && surface->isVisible() &&
                         surface->windowFlags().testFlag(Qt::WindowStaysOnTopHint) &&
                         surface->windowHandle()->transientParent() == owner.windowHandle(),

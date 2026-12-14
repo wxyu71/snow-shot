@@ -166,6 +166,8 @@ class SettingsRuntimeSession final : public QObject {
     bool applyCustomAiModels(const CustomAiModels& models);
     [[nodiscard]] TextTranslationConfigurations textTranslationConfigurations() const;
     bool applyTextTranslationConfigurations(const TextTranslationConfigurations& values);
+    translation::TranslationProviderPriority translationProviderPriority() const { return m_backend.translationProviderPriority(); }
+    bool applyTranslationProviderPriority(const translation::TranslationProviderPriority& priority) { return m_backend.applyTranslationProviderPriority(priority); }
 #endif
     [[nodiscard]] CloudUploadSettings cloudUploadSettings() const;
     bool applyCloudUploadSettings(const CloudUploadSettings& values);
@@ -206,6 +208,7 @@ class SettingsRuntimeSession final : public QObject {
     void directoryChangeProgress(const snow_shot::storage::StorageDirectoryProgress& progress);
     void directoryChangeFinished(const snow_shot::storage::StorageDirectoryChangeResult& result);
     void globalMousePermissionChanged();
+    void translationProviderPriorityChanged();
     void operationMessage(const QString& message, bool warning);
     void fieldChanged(const QString& fieldId,
                       const snow_shot::presentation::settings::SettingsFieldState& state);
