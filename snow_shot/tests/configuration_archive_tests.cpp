@@ -491,8 +491,8 @@ void readRejectsInvalidArchives(const QTemporaryDir& temporary) {
         require(!readLegacy(invalid).isValid(),
                 "an inferred menu default cannot make invalid legacy settings importable");
     const auto validShortcut = readLegacy({{legacyShortcut, QJsonArray{QStringLiteral("E")}}});
-    require(validShortcut.isValid() && !validShortcut.explicitlyImported.contains(menuOptions) &&
-                validShortcut.explicitlyImported.contains(
+    require(validShortcut.isValid() && !validShortcut.values.contains(menuOptions) &&
+                validShortcut.values.contains(
                     QStringLiteral("context_menu_shortcuts/pin_to_screen_and_annotate")),
             "a valid legacy shortcut remains importable on its own");
     const auto mixed =
@@ -500,7 +500,7 @@ void readRejectsInvalidArchives(const QTemporaryDir& temporary) {
                     {legacyAnnotation, QStringLiteral("false")},
                     {QStringLiteral("interface/theme_mode"), QStringLiteral("dark")}});
     require(
-        mixed.isValid() && !mixed.explicitlyImported.contains(menuOptions),
+        mixed.isValid() && !mixed.values.contains(menuOptions),
         "invalid legacy menu fields cannot publish inferred options during a compatible import");
 
     const QString oversized = temporary.filePath(QStringLiteral("oversized.zip"));
