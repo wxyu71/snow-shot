@@ -779,7 +779,11 @@ foreach ($binary in $stagedBinaries) {
         # Permit only this system DLL for the updater; never allow a staged copy.
         $isUpdaterRestartManager = ($binaryName -eq 'snow-shot-updater.exe' -and
             $dependencyKey -eq 'rstrtmgr.dll')
-        if ($dependencyKey -notin $allowedSystemImports -and -not $isUpdaterRestartManager) {
+        # Windows Event Log is a system dependency of the application only.
+        # Keep the System directory resolution check and reject staged copies.
+        $isApplicationEventLog = ($binaryName -eq 'snow_shot.exe' -and
+            $dependencyKey -eq 'wevtapi.dll')
+        if ($dependencyKey -notin $allowedSystemImports -and -not $isUpdaterRestartManager -and -not $isApplicationEventLog) {
             $unexpectedImports.Add("$($binary.Name) -> $dependencyName")
             continue
         }
