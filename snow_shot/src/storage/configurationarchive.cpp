@@ -360,7 +360,8 @@ ConfigurationArchiveReadResult ConfigurationArchive::read(const QString& archive
         !configuration.contains(menuOptionsKey) && !legacyMenuScope && !legacyAnnotation;
     for (auto it = values.cbegin(); it != values.cend(); ++it) {
         if (it.key() == QLatin1String("storage/schema_version") ||
-            !ConfigurationSchema::contains(it.key())) {
+            !ConfigurationSchema::contains(it.key()) ||
+            (inferredMenuOptions && it.key() == menuOptionsKey)) {
             continue;
         }
         const ConfigurationNormalization normalized =
@@ -369,9 +370,7 @@ ConfigurationArchiveReadResult ConfigurationArchive::read(const QString& archive
             result.values.insert(it.key(), normalized.value);
         }
     }
-    // An inferred default cannot make an otherwise incompatible legacy archive importable.
-    if (result.values.isEmpty() || (inferredMenuOptions && result.values.size() == 1 &&
-                                    result.values.contains(menuOptionsKey))) {
+    if (result.values.isEmpty()) {
         return fail(configArchiveTranslate(
             QT_TRANSLATE_NOOP("snow_shot::storage::ConfigurationArchive",
                               "The configuration archive contains no compatible settings")));
