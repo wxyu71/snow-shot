@@ -347,10 +347,65 @@ jobs:
           # frozen third-party license text from prior upstream history.
           head="${PR_HEAD_SHA:-HEAD}"
           if [[ "$REUSE_ACCEPTED" == true ]]; then
-            git diff --check 495353ad20f5b0cdeb044fc79a8451483b327215 "$head"
+            base=495353ad20f5b0cdeb044fc79a8451483b327215
           else
-            git diff --check "$head^" "$head"
+            base="$head^"
           fi
+          # Preserve literal blank unified-diff context markers in the two
+          # reviewed upstream patches. All other diagnostics remain blocking.
+          python3 - "$base" "$head" <<'PY'
+          import subprocess
+          import sys
+
+          patches = {
+              "cmake/vcpkg-overlay-ports/crashpad/windows-initial-client-exit.patch":
+                  "9bc9078562ab68239d1e7af66a17f57918ac8fae",
+              "cmake/vcpkg-overlay-ports/ffmpeg/0059-recording-encoder-effort.patch":
+                  "8d90b89cadaff7e23065fe12ed1cf8c047110007",
+          }
+
+          def remaining(lines, allowed):
+              result = []
+              i = 0
+              while i < len(lines):
+                  path, sep, diagnostic = lines[i].partition(b": trailing whitespace.")
+                  filename, colon, number = path.rpartition(b":")
+                  if (sep and not diagnostic and colon and number.isdigit()
+                          and filename in allowed and i + 1 < len(lines)
+                          and lines[i + 1] == b"+ "):
+                      i += 2
+                      continue
+                  result.append(lines[i])
+                  i += 1
+              return result
+
+          sample = b"patch:6: trailing whitespace."
+          assert remaining([sample, b"+ "], {b"patch"}) == []
+          assert remaining([sample, b"+ bad "], {b"patch"}) == [sample, b"+ bad "]
+          assert remaining([sample, b"+ "], set()) == [sample, b"+ "]
+          assert remaining([sample], {b"patch"}) == [sample]
+          assert remaining([b"patch:6: leftover conflict marker"], {b"patch"})
+
+          base, head = sys.argv[1:]
+          allowed = set()
+          for path, blob in patches.items():
+              actual = subprocess.run(
+                  ["git", "rev-parse", f"{head}:{path}"],
+                  capture_output=True, check=False,
+              )
+              if actual.returncode == 0 and actual.stdout.strip() == blob.encode():
+                  allowed.add(path.encode())
+          check = subprocess.run(
+              ["git", "-c", "color.ui=false", "diff", "--check", base, head],
+              capture_output=True, check=False,
+          )
+          if check.returncode:
+              failures = remaining(check.stdout.splitlines(), allowed)
+              if check.returncode != 2 or check.stderr or failures or not check.stdout:
+                  sys.stderr.buffer.write(check.stdout + check.stderr)
+                  sys.exit(check.returncode)
+              print("Only reviewed upstream blank patch context markers were reported.")
+          PY
           python3 scripts/test-ci-pr-merge-base.py
           python3 scripts/test-ci-accepted-run.py
           python3 scripts/test-upstream-sync.py
