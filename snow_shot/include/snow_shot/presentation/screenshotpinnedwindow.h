@@ -10,6 +10,7 @@
 #endif
 
 #include "snow_draw_qt/snow_canvas_runtime.h"
+#include "snow_shot/presentation/pinnedsurface.h"
 #include "snow_shot/presentation/screenshotclipboardcontent.h"
 #include "snow_shot/presentation/screenshotclipboardservice.h"
 #include "snow_shot/presentation/screenshotexportcoordinator.h"
@@ -20,6 +21,7 @@
 #include "snow_shot/presentation/screenshotrecognitionresults.h"
 #include "snow_shot/presentation/screenshotrecognitionfileexport.h"
 #include "snow_shot/presentation/screenshotresultcompositor.h"
+#include "snow_shot/shortcuts/shortcutbinding.h"
 #include "snow_shot/storage/pinnedwindowtypes.h"
 #include "snow_shot/storage/pinnedimageexportoptions.h"
 #include "snow_shot/storage/pinnedwindowplacement.h"
@@ -185,13 +187,9 @@ class ScreenshotPinnedWindow final : public QWidget {
         // Content rectangle in platform units, without the permanent decoration margin.
         // Native platform/controller rectangles include that margin.
         QRect nativeGeometry;
+        // The source bitmap includes selection effects. The outline is
+        // retained separately for the window decoration and toolbar.
         QRectF canvasSourceRect;
-        // Content defaults to the source canvas. The surface adds effects rendered by
-        // resultStyle. A composited source already includes its effects and leaves that
-        // style empty, with the original outline described by borderAppearance.
-        QRectF contentCanvasRect;
-        QRectF surfaceCanvasRect;
-        ScreenshotResultStyle resultStyle;
         std::optional<snow_shot::storage::PinnedBorderAppearance> borderAppearance;
         // Known from a selection's shape or rendered text. Imported images
         // with unknown opacity use their alpha capability conservatively.
@@ -276,7 +274,6 @@ class ScreenshotPinnedWindow final : public QWidget {
         QString groupId = QStringLiteral("default");
         // Editable document imports seed the model without restoring window preferences.
         QByteArray initialCanvasSession;
-        QByteArray initialCanvasHistory;
         QString initialCanvasTool;
     };
 
@@ -424,6 +421,7 @@ class ScreenshotPinnedWindow final : public QWidget {
     void contextMenuEvent(QContextMenuEvent* event) override;
     void paintEvent(QPaintEvent* event) override;
     void setWindowSelected(bool selected);
+    void setSelectionResizeBlocked(bool blocked);
     void updateSelectionIndicator();
     void resizeEvent(QResizeEvent* event) override;
     void moveEvent(QMoveEvent* event) override;
@@ -440,7 +438,7 @@ class ScreenshotPinnedWindow final : public QWidget {
 
     [[nodiscard]] QRectF visibleCanvasRect() const;
     [[nodiscard]] QSizeF scaleReferenceSize() const;
-    [[nodiscard]] bool cropSelectionAllowed() const;
+    [[nodiscard]] bool cropSelectionAllowed(std::optional<QPointF> press = {}) const;
     [[nodiscard]] bool cropActionsAllowed() const;
     bool beginCropSelection(const QPointF& nativePosition);
     void updateCropSelection(const QPointF& nativePosition);
@@ -450,6 +448,8 @@ class ScreenshotPinnedWindow final : public QWidget {
         QPointer<QObject> receiver;
         QPointF nativeOrigin;
         std::optional<QPoint> physicalOrigin;
+        std::optional<QPoint> lastPhysicalPosition;
+        std::optional<QPoint> physicalRelease;
         std::optional<int> resizeHandle;
         std::optional<QRectF> panOrigin;
         std::optional<quint64> recognitionPressTimestamp;
@@ -465,10 +465,15 @@ class ScreenshotPinnedWindow final : public QWidget {
     bool continueMouseOperation(QMouseEvent& event, const QPointF& local);
     bool beginMouseOperation(QObject* receiver, QMouseEvent& event, const QPointF& local,
                              bool toolFallback, bool topHandle);
-    void updateMouseDrag(const QPointF& global, const QPointF& local, bool immediate);
+    void updateMouseDrag(const QMouseEvent& event, const QPointF& local, bool immediate);
+    void updatePhysicalDrag(const QPoint& position, bool immediate);
+    void updateGeometryDrag(const QPointF& desktop, std::optional<QPoint> physicalDelta,
+                            bool immediate);
+    bool startPendingMouseDrag(const QMouseEvent* event);
+    void confirmPendingMouseDrag();
     void cancelCropInteraction();
     bool cancelMouseOperation();
-    void finishMouseDrag(bool cancel);
+    void finishMouseDrag(const QMouseEvent* release);
     bool startMouseDrag(const MouseStroke& stroke, bool released, bool spontaneous);
     void updateCropPan(const QRectF& original, const QPointF& nativeDelta);
     void executeMouseClick(snow_shot::mouse::Action action, const QPoint& global);
@@ -478,8 +483,7 @@ class ScreenshotPinnedWindow final : public QWidget {
     void cancelCropPreparation();
     bool commitPreparedCrop(const QRect& pixels, QImage original, QImage transformed,
                             const QTransform& transform,
-                            std::shared_ptr<const ScreenshotAnimationSource> animation,
-                            bool bakedStyle);
+                            std::shared_ptr<const ScreenshotAnimationSource> animation);
     ScreenshotExportJobHandle m_cropJob;
     quint64 m_cropPreparationGeneration = 0;
     [[nodiscard]] QRectF cropSelectionViewRect(const QWidget* target) const;
@@ -500,6 +504,7 @@ class ScreenshotPinnedWindow final : public QWidget {
     void createUi();
     void registerWindowShortcuts();
     void reloadPinnedWindowShortcuts();
+    void refreshPinnedShortcutDisplays();
     void refreshMenuShortcutDisplays();
     void refreshSelectionMenuShortcutDisplays(adqt::widgets::AdContextMenu* menu) const;
     void createContextMenu();
@@ -539,6 +544,8 @@ class ScreenshotPinnedWindow final : public QWidget {
         SplitImage,
         ImageEditing,
         ImageCompression,
+        ApplyCrop,
+        CancelCrop,
         ShowAllWindows,
         HideOtherWindows,
         CloseOtherWindows,
@@ -635,6 +642,8 @@ class ScreenshotPinnedWindow final : public QWidget {
     void configureRecognitionSession();
     ScreenshotRecognitionWindow* ensureRecognitionContent();
     void synchronizeHiddenTextSelection();
+    void synchronizeRectangularTextSelection();
+    [[nodiscard]] bool backgroundMouseOperationsAllowed(std::optional<QPointF> press) const;
     void synchronizeTextAnnotations(bool bindEmptySource = false);
     void synchronizeQuickTextAnnotationToolbar();
     void destroyQuickTextAnnotationToolbar();
@@ -655,7 +664,11 @@ class ScreenshotPinnedWindow final : public QWidget {
     void initializeTextType(const Config& config);
     void updateTextType(snow_shot::storage::PinnedTextType type);
     void setTextType(snow_shot::storage::PinnedTextType type);
-    void activateSelectedTextResults(bool restoreTranslationOverlay = false);
+    enum class TextDisplaySource { User, Capture, Restore, Crop };
+    void activateSelectedTextResults(TextDisplaySource source = TextDisplaySource::User);
+    void scheduleRectangularSelectionPrompt();
+    void showRectangularSelectionPrompt();
+    void refreshRectangularSelectionPrompt();
     void completePendingTextTranslation();
     void ensureRecognitionProviders();
     void deactivateRecognition();
@@ -845,6 +858,8 @@ class ScreenshotPinnedWindow final : public QWidget {
     void commitNativeGeometry(bool adoptScale = false);
     void handleNativeGeometryObservation();
     bool finishNativeGeometryInteraction();
+    [[nodiscard]] bool controlsInteractiveGeometry() const;
+    bool shouldReconcileNativeGeometry() const;
     bool reconcilePassiveNativeGeometry();
     bool restoreCommittedNativeGeometry(bool closeOnFailure = true);
     [[nodiscard]] QList<QPointer<ScreenshotPinnedWindow>> displayedPinnedWindows() const;
@@ -876,7 +891,8 @@ class ScreenshotPinnedWindow final : public QWidget {
     bool cursorMovementEnabled() const;
     bool moveCursorOnePixel(const QPoint& direction);
     bool startWindowMove(std::optional<QPoint> nativePress = {});
-    void finishWindowMove(bool cancel = false);
+    void finishWindowMove(bool cancel = false,
+                          Qt::KeyboardModifiers modifiers = QGuiApplication::keyboardModifiers());
     void beginWindowShake(const QPointF& pointer, bool physical);
     void sampleWindowShake(const QPointF& pointer);
     void updateWindowShake(const QPointF& pointer, qint64 timeMs);
@@ -897,8 +913,10 @@ class ScreenshotPinnedWindow final : public QWidget {
     updateWindowDragCursor(const QPointF& position,
                            Qt::KeyboardModifiers modifiers = QGuiApplication::keyboardModifiers());
     void setWindowDragCursor(Qt::CursorShape shape);
-    void clearWindowDragCursor();
+    void clearWindowDragCursor(std::optional<QPointF> hover = {});
+    [[nodiscard]] QPointF localCursorPosition() const;
     bool nativeTrackSizeConstraintsEnabled() const;
+    [[nodiscard]] bool recognitionBlocksResizing() const;
     bool interactiveResizingEnabled() const;
     QPointF windowPositionForEvent(QObject* watched, const QPointF& position) const;
     QPointF nativePositionForWindowPosition(const QPointF& position) const;
@@ -910,8 +928,7 @@ class ScreenshotPinnedWindow final : public QWidget {
 
     void reconcilePlatformEnvironment(bool layoutChanged = false);
     bool handleExportDrag(QObject* watched, QEvent* event);
-    bool exportDragEnabledAt(const QPointF& position,
-                             Qt::KeyboardModifiers modifiers = Qt::NoModifier) const;
+    bool exportDragEnabledAt(const QPointF& position, Qt::MouseButton button) const;
     void beginExportDrag(ExportOptions options);
     void cancelExportDrag();
     std::unique_ptr<ScreenshotPinnedDragExport> m_dragExport;
@@ -925,13 +942,14 @@ class ScreenshotPinnedWindow final : public QWidget {
     bool handlePinnedGesture(QObject* watched, QEvent* event);
     bool beginControlledInteraction(const QPointF& desktopPosition,
                                     std::optional<int> resizeHandle);
-    void updateControlledInteraction(const QPointF& desktopPosition);
+    void updateControlledInteraction(const QPointF& desktopPosition,
+                                     std::optional<QPoint> physicalDelta = {});
+    bool translatePhysicalDrag(const QPoint& delta);
     void endControlledInteraction(bool cancel);
-    std::unique_ptr<snow_shot::presentation::PinnedWindowPlatform> m_platform;
+    snow_shot::presentation::PinnedSurface m_surface;
     std::unique_ptr<ScreenshotPinnedClipboard> m_clipboard;
     bool m_platformReconciliationPending = false;
     bool m_platformRecoveryPending = false;
-    bool m_platformApplying = false;
     bool m_nativeRestoreInFlight = false;
     std::optional<snow_shot::storage::PinnedWindowPlacement> m_platformPlacement;
     std::optional<snow_shot::storage::PinnedWindowPlacement> m_interactionPlacement;
@@ -939,7 +957,6 @@ class ScreenshotPinnedWindow final : public QWidget {
     QPointF m_interactionAnchor;
     std::optional<int> m_interactionResizeHandle;
     int m_interactionEffectiveResizeHandle = 0;
-    std::optional<QPoint> m_interactionNativePointer;
     QPointer<QWidget> m_interactionGrabber;
     snow_shot::presentation::WheelStepAccumulator m_scrollWheelSteps;
     double m_scrollOpacity = 0;
@@ -950,7 +967,7 @@ class ScreenshotPinnedWindow final : public QWidget {
     std::unique_ptr<snow_shot::presentation::WindowShortcutManager> m_shortcutManager;
     std::unique_ptr<snow_shot::platform::PhysicalCursor> m_physicalCursor;
     QMap<QString, quint64> m_pinnedShortcutBindings;
-    QHash<QString, QString> m_pinnedShortcutDisplays;
+    snow_shot::shortcuts::ShortcutBindingMap m_menuShortcuts;
     std::shared_ptr<ScreenshotExportArtifact> m_exportArtifact;
     ScreenshotClipboardService::PublicationId m_closeAfterPublication = 0;
     ScreenshotClipboardService::PublicationId m_copyPublicationId = 0;
@@ -1052,8 +1069,6 @@ class ScreenshotPinnedWindow final : public QWidget {
     snow_shot::storage::PinnedSourceIdentity m_sourceIdentity;
     QRectF m_canvasSourceRect;
     QRectF m_backgroundCanvasRect;
-    QRectF m_resultSurfaceCanvasRect;
-    ScreenshotResultStyle m_resultStyle;
     std::optional<snow_shot::storage::PinnedBorderAppearance> m_borderAppearance;
     ScreenshotImageSource m_imageSource;
     QImage m_originalImage;
@@ -1067,7 +1082,6 @@ class ScreenshotPinnedWindow final : public QWidget {
     quint64 m_pendingAnimationToken = 0;
     struct AnimationTransformSnapshot {
         QRectF backgroundRect;
-        QRectF surfaceRect;
         QTransform transform;
         QRect contentGeometry;
         int quarterTurns = 0;
@@ -1128,7 +1142,6 @@ class ScreenshotPinnedWindow final : public QWidget {
     QSize m_originalPixelSize;
     QRect m_preThumbnailNativeGeometry;
     snow_shot::storage::PinnedWindowPlacement m_preThumbnailPlacement;
-    std::unique_ptr<ScreenshotPinnedNativeGeometryController> m_nativeGeometryController;
     std::function<void(const snow_shot::storage::PinnedWindowRecord&)> m_persistenceWriter;
     ReplacementPersistenceWriter m_replacementPersistenceWriter;
     quint64 m_persistenceSourceRevision = 0;
@@ -1156,6 +1169,7 @@ class ScreenshotPinnedWindow final : public QWidget {
     QPointer<snow_shot::presentation::PinnedWindowSelectionController> m_selectionController;
     adqt::widgets::AdButton* m_selectionIndicator = nullptr;
     bool m_windowSelected = false;
+    bool m_selectionResizeBlocked = false;
     bool m_selectionGeometryActive = false;
     bool m_selectionPersistenceDirty = false;
     std::unique_ptr<ScreenshotRecognitionSessionController> m_recognitionSession;
@@ -1177,8 +1191,9 @@ class ScreenshotPinnedWindow final : public QWidget {
     bool m_formattedTextAvailable = false;
     bool m_ocrMode = false;
     bool m_hiddenTextSelection = false;
-    bool m_initialRecognitionVisible = false;
-    bool m_initialTranslationVisible = false;
+    std::optional<TextDisplaySource> m_initialTextDisplay;
+    bool m_selectionPromptPending = false;
+    QPointer<adqt::widgets::AdModal> m_selectionPrompt;
     snow_shot::storage::PinnedTextType m_textType =
         snow_shot::storage::PinnedTextType::RecognitionResults;
     bool m_translateAfterRecognition = false;
@@ -1213,6 +1228,7 @@ class ScreenshotPinnedWindow final : public QWidget {
     bool m_windowDragActive = false;
     bool m_auxiliaryWindowInteractionActive = false;
     bool m_windowDragCursorSet = false;
+    bool m_deferCursorUpdate = false;
     QPointer<QScreen> m_clickThroughScreen;
     QMetaObject::Connection m_clickThroughScreenGeometryConnection;
     QMetaObject::Connection m_clickThroughScreenDpiConnection;

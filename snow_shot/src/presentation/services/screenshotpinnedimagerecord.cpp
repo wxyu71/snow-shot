@@ -44,9 +44,6 @@ preparePinnedImageRecord(storage::PinnedWindowRecord record,
         return prepared;
     std::shared_ptr<QTextDocument> formattedDocument;
     qreal formattedDpi = 1;
-    const auto style = decodeScreenshotResultStyle(record.resultStyle);
-    if (!style)
-        return prepared;
     if (record.sourceKind == storage::PinnedWindowSourceKind::ClipboardText) {
         ScreenshotClipboardOriginalContent original;
         original.html = record.originalHtml;
@@ -98,7 +95,7 @@ preparePinnedImageRecord(storage::PinnedWindowRecord record,
         const auto crop = geometry.crop ? record.cropRect : std::nullopt;
         const QSizeF baseline = screenshotPinnedScaleReferenceSize(
             record.initialWindowSize, record.exactInitialWindowSize, record.quarterTurns, crop,
-            record.image.size(), record.canvasSourceRect, *style);
+            record.image.size());
         const QSize encodedSize =
             record.thumbnailMode && record.preThumbnailPlacement.isValid()
                 ? record.preThumbnailPlacement.windowSize
@@ -114,13 +111,12 @@ preparePinnedImageRecord(storage::PinnedWindowRecord record,
     using namespace screenshot_pinned_opacity;
     const int opacity = qBound(record.hideToTopMode ? kMinimumOpacityPercent : 1,
                                record.opacityPercent, kMaximumOpacityPercent);
-    const auto appearance = screenshot_pinned_export::appearance(oriented, geometry.canvas, zoom,
-                                                                 opacity, *style, options);
+    const auto appearance =
+        screenshot_pinned_export::appearance(oriented, geometry.canvas, zoom, opacity, options);
     if (!appearance)
         return prepared;
     result.contentPixelSize = appearance->pixels;
     result.outputOpacity = appearance->opacity;
-    result.resultStyle = appearance->style;
     if (!options.ignoreScale)
         result.upscalingMode = preparation.upscalingMode;
     bool needsDrawingDonor = false;
@@ -231,26 +227,29 @@ preparePinnedImageRecord(storage::PinnedWindowRecord record,
         prepareScreenshotOcrTextColors(*presentation, record.image, record.canvasSourceRect);
         prepareScreenshotOcrFillColors(*presentation, record.image, record.canvasSourceRect,
                                        preparation.backgroundFill);
+        // Saved pins store the source quads. Reconstruct placement after the displayed
+        // background has established the ink, keeping orientation out of the space analysis.
+        std::optional<TranslationLayoutInput> placement;
+        if (translated)
+            placement.emplace(record.image, record.canvasSourceRect, presentation->lines);
         recognition = transformScreenshotPinnedRecognition(
             std::move(recognition), record.canvasSourceRect, record.image.size(), orientation,
             result.backgroundImage.size(), result.backgroundCanvasRect);
         presentation = translated ? recognition.translatedText : recognition.text->presentation;
         ScreenshotRecognitionImageSnapshot overlay;
         overlay.canvasRect = result.backgroundCanvasRect;
-        overlay.lines = presentation->lines;
         overlay.font = preparation.font;
         overlay.textColor = preparation.textColor;
-        QRect filteredPixels;
-        overlay.filteredImage = renderScreenshotOcrFilteredImage(
-            result.backgroundImage, result.backgroundCanvasRect, *presentation,
-            preparation.backgroundColor,
-            std::max(qreal(1),
-                     result.backgroundImage.width() / result.backgroundCanvasRect.width()),
-            &filteredPixels);
-        if (overlay.filteredImage.isNull())
+        auto rendered =
+            renderScreenshotOcrBackground(result.backgroundImage, result.backgroundCanvasRect,
+                                          *presentation, preparation.backgroundColor);
+        if (!rendered.applyContrast(*presentation))
             return prepared;
-        overlay.filteredCanvasRect = screenshotOcrFilteredImageCanvasRect(
-            result.backgroundCanvasRect, result.backgroundImage.size(), filteredPixels);
+        overlay.filteredImage = std::move(rendered.image);
+        overlay.filteredCanvasRect = rendered.canvasRect;
+        overlay.lines = std::move(presentation->lines);
+        if (placement && !overlay.fitTranslation(*placement, cancelled))
+            return prepared;
         result.recognitionOverlay = std::move(overlay);
     }
     if (!stopped())

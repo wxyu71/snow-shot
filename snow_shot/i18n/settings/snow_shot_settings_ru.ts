@@ -670,6 +670,33 @@
         </message>
     </context>
     <context>
+        <name>ImageEditingToolbarEditorSettingsWidget</name>
+        <message>
+            <source>Drag tools here to hide them from the image editing toolbar</source>
+            <translation>Перетащите инструменты сюда, чтобы скрыть их на панели редактирования изображения</translation>
+        </message>
+        <message>
+            <source>Drop beside a tool to create a position. Drop above a tool to stack it. The bottom tool stays on the main toolbar row</source>
+            <translation>Перетащите инструмент рядом с другим, чтобы создать позицию, или выше него, чтобы объединить в стек. Нижний инструмент остаётся в основном ряду панели</translation>
+        </message>
+        <message>
+            <source>Hidden image editing toolbar tools</source>
+            <translation>Скрытые инструменты панели редактирования изображения</translation>
+        </message>
+        <message>
+            <source>Hidden tools</source>
+            <translation>Скрытые инструменты</translation>
+        </message>
+        <message>
+            <source>Image editing toolbar preview</source>
+            <translation>Предпросмотр панели редактирования изображения</translation>
+        </message>
+        <message>
+            <source>No hidden tools</source>
+            <translation>Скрытых инструментов нет</translation>
+        </message>
+    </context>
+    <context>
         <name>LoginItemService</name>
         <message>
             <source>A launch-at-login change is already in progress</source>
@@ -763,6 +790,14 @@
         <message>
             <source>Annotation mode</source>
             <translation>Режим разметок</translation>
+        </message>
+        <message>
+            <source>Apply crop</source>
+            <translation>Применить обрезку</translation>
+        </message>
+        <message>
+            <source>Cancel crop</source>
+            <translation>Отменить обрезку</translation>
         </message>
         <message>
             <source>Cancel screenshot</source>
@@ -1088,6 +1123,18 @@
         <message>
             <source>Hidden wheel menu tools</source>
             <translation>Скрытые инструменты кругового меню</translation>
+        </message>
+        <message>
+            <source>Large</source>
+            <translation>Большой</translation>
+        </message>
+        <message>
+            <source>Medium</source>
+            <translation>Средний</translation>
+        </message>
+        <message>
+            <source>Small</source>
+            <translation>Маленький</translation>
         </message>
         <message>
             <source>Wheel menu preview</source>
@@ -1641,6 +1688,10 @@
             <translation>Действует, если выбран «Обычный скриншот»</translation>
         </message>
         <message>
+            <source>Apply crop</source>
+            <translation>Применить обрезку</translation>
+        </message>
+        <message>
             <source>Apply to recognized text when editing or copying</source>
             <translation>Применять к распознанному тексту при редактировании и копировании</translation>
         </message>
@@ -1741,6 +1792,10 @@
             <translation>Автоматически отключать при наличии активного полноэкранного окна</translation>
         </message>
         <message>
+            <source>Automatically downscale exported screenshots based on the display scale factor. Enabling this option will blur the image, so use it with caution</source>
+            <translation>Автоматически уменьшать экспортируемые скриншоты с учётом масштаба экрана. При включении изображение станет размытым, поэтому используйте эту настройку с осторожностью</translation>
+        </message>
+        <message>
             <source>Automatically select newly created elements</source>
             <translation>Автоматически выбирать только что созданные элементы</translation>
         </message>
@@ -1781,8 +1836,8 @@
             <translation>Настройки резервного копирования</translation>
         </message>
         <message>
-            <source>Balance encoding speed against compression efficiency</source>
-            <translation>Баланс между скоростью кодирования и эффективностью сжатия</translation>
+            <source>Balance encoding speed against compression efficiency. Some hardware encoders use the same settings for multiple presets</source>
+            <translation>Баланс между скоростью кодирования и эффективностью сжатия. Некоторые аппаратные кодировщики используют одинаковые параметры для нескольких предустановок</translation>
         </message>
         <message>
             <source>Barcode recognition</source>
@@ -1853,8 +1908,16 @@
             <translation>Мозаика кистью</translation>
         </message>
         <message>
+            <source>Button size</source>
+            <translation>Размер кнопок</translation>
+        </message>
+        <message>
             <source>Cancel</source>
             <translation>Отмена</translation>
+        </message>
+        <message>
+            <source>Cancel crop</source>
+            <translation>Отменить обрезку</translation>
         </message>
         <message>
             <source>Cancel screenshot</source>
@@ -1935,10 +1998,6 @@
         <message>
             <source>Child elements</source>
             <translation>Дочерние элементы</translation>
-        </message>
-        <message>
-            <source>Choose actions that use their usual screenshot workflow</source>
-            <translation>Выберите действия, для которых сохраняется обычный порядок работы со снимком</translation>
         </message>
         <message>
             <source>Choose an image for Snow Shot's custom tray menu. Native system menus keep their system appearance. Clear the path to remove this skin</source>
@@ -2077,6 +2136,10 @@
             <translation>Выберите размер панелей скриншота, закреплённых окон и записи</translation>
         </message>
         <message>
+            <source>Choose the size of the wheel menu buttons and icons</source>
+            <translation>Выберите размер кнопок и значков кругового меню</translation>
+        </message>
+        <message>
             <source>Choose the source language or detect it automatically</source>
             <translation>Выберите исходный язык или определите его автоматически</translation>
         </message>
@@ -2113,12 +2176,12 @@
             <translation>Выберите, когда распознанный текст можно выделять на закреплённых скриншотах</translation>
         </message>
         <message>
-            <source>Choose when to close the screenshot interface and run the action in the background</source>
-            <translation>Выберите, когда закрывать интерфейс снимка и выполнять действие в фоновом режиме</translation>
-        </message>
-        <message>
             <source>Choose when to play the shutter sound</source>
             <translation>Выберите, когда воспроизводить звук затвора</translation>
+        </message>
+        <message>
+            <source>Choose when to show the captured mouse cursor by default</source>
+            <translation>Выберите, когда по умолчанию показывать захваченный курсор мыши</translation>
         </message>
         <message>
             <source>Choose where images are written for automatic save and copy-file actions</source>
@@ -2207,6 +2270,10 @@
         <message>
             <source>Close the recording controls when export starts</source>
             <translation>Закрывать панель управления записью при начале экспорта</translation>
+        </message>
+        <message>
+            <source>Close the screenshot window after selection and finish the action in the background</source>
+            <translation>После выбора области окно снимка закроется, а действие завершится в фоновом режиме</translation>
         </message>
         <message>
             <source>Close window</source>
@@ -2449,6 +2516,10 @@
             <translation>Настройка инструментов плавающей панели</translation>
         </message>
         <message>
+            <source>Customize the image editing action toolbar</source>
+            <translation>Настройка панели действий при редактировании изображения</translation>
+        </message>
+        <message>
             <source>Customize the main interface, toolbar rows and custom tray menu</source>
             <translation>Настройка главного интерфейса, панелей и пользовательского меню в трее</translation>
         </message>
@@ -2649,12 +2720,12 @@
             <translation>Загружать автоматически</translation>
         </message>
         <message>
-            <source>Downscale copied and saved screenshots. Auto preserves selections spanning displays with different scaling factors</source>
-            <translation>Уменьшать копируемые и сохраняемые скриншоты. Режим «Авто» сохраняет области, охватывающие дисплеи с разным масштабом.</translation>
-        </message>
-        <message>
             <source>Drag annotation tools to reorder them or stack them in the same toolbar position</source>
             <translation>Перетаскивайте инструменты разметки, чтобы изменить порядок или сложить их в одну позицию панели</translation>
+        </message>
+        <message>
+            <source>Drag from a blank area to select text in a rectangle</source>
+            <translation>Начните перетаскивание из пустой области, чтобы выделить текст рамкой</translation>
         </message>
         <message>
             <source>Drag pinned tools to reorder them or stack them in the same toolbar position</source>
@@ -2671,6 +2742,10 @@
         <message>
             <source>Drag tools to reorder, group, or hide them on the floating toolbar</source>
             <translation>Перетаскивайте инструменты, чтобы изменить порядок, объединить в группы или скрыть их на плавающей панели</translation>
+        </message>
+        <message>
+            <source>Drag tools to reorder, stack, or hide them on the image editing toolbar</source>
+            <translation>Перетаскивайте инструменты, чтобы изменить порядок, объединить их в стек или скрыть на панели редактирования изображения</translation>
         </message>
         <message>
             <source>Draw a dashed crosshair at the pointer while guides are enabled</source>
@@ -2885,6 +2960,10 @@
             <translation>Активное окно и текущий дисплей</translation>
         </message>
         <message>
+            <source>Follow guide visibility</source>
+            <translation>Показывать вместе с направляющими</translation>
+        </message>
+        <message>
             <source>Follow mouse movement</source>
             <translation>Следовать за движением мыши</translation>
         </message>
@@ -3025,8 +3104,8 @@
             <translation>Скрыть другие окна</translation>
         </message>
         <message>
-            <source>Hide the selection mask, area type hint, and shortcut hints when a silent action is known at the start</source>
-            <translation>Скрывать маску выделения, подсказку типа области и подсказки горячих клавиш, если в начале съёмки уже известно, что действие будет выполнено в фоновом режиме</translation>
+            <source>Hide the mask and hints while selecting an area</source>
+            <translation>Скрывать маску и подсказки при выделении области</translation>
         </message>
         <message>
             <source>Hide the toolbar near the left or right screen edge. Hover over the edge control to show it again</source>
@@ -3079,6 +3158,14 @@
         <message>
             <source>Image editing</source>
             <translation>Редактирование изображения</translation>
+        </message>
+        <message>
+            <source>Image editing action toolbar</source>
+            <translation>Панель действий при редактировании изображения</translation>
+        </message>
+        <message>
+            <source>Image editing toolbar settings</source>
+            <translation>Настройки панели редактирования изображения</translation>
         </message>
         <message>
             <source>Image export</source>
@@ -3491,10 +3578,6 @@
         <message>
             <source>Mouse combinations for screenshot actions</source>
             <translation>Сочетания кнопок мыши для действий со скриншотами</translation>
-        </message>
-        <message>
-            <source>Mouse effects frame rate</source>
-            <translation>Частота кадров эффектов мыши</translation>
         </message>
         <message>
             <source>Mouse gestures for screenshots and pinned windows</source>
@@ -3969,8 +4052,8 @@
             <translation>Быстро двигать закреплённое окно туда-сюда, чтобы показать скрытые закреплённые окна текущей группы или скрыть остальные, если скрытых нет</translation>
         </message>
         <message>
-            <source>Re-encode MP4 video to save space. For full SDR recordings, Maximum compression can try several bitrates to find a smaller file that preserves detail</source>
-            <translation>Перекодировать видео MP4 для экономии места. При экспорте полной записи в SDR режим «Максимальное сжатие» может попробовать несколько значений битрейта, чтобы уменьшить размер файла и сохранить детали изображения</translation>
+            <source>Re-encode MP4 video to save space</source>
+            <translation>Перекодировать видео MP4 для экономии места</translation>
         </message>
         <message>
             <source>Real-time</source>
@@ -4067,6 +4150,10 @@
         <message>
             <source>Rectangle mosaic</source>
             <translation>Прямоугольная мозаика</translation>
+        </message>
+        <message>
+            <source>Rectangular text selection when text is displayed</source>
+            <translation>Прямоугольное выделение при отображении текста</translation>
         </message>
         <message>
             <source>Redo</source>
@@ -4585,10 +4672,6 @@
             <translation>Настроить шаг изменения непрозрачности закреплённого окна при Ctrl+колесе мыши</translation>
         </message>
         <message>
-            <source>Set how often mouse positions are sampled for effects such as trails. Sampling runs at least as fast as video</source>
-            <translation>Задайте частоту замера положения указателя для эффектов, например следа. Она будет не ниже частоты кадров видео</translation>
-        </message>
-        <message>
             <source>Set quality for image files saved outside the Snow Shot dialog</source>
             <translation>Задать качество для файлов изображений, сохраняемых вне диалога Snow Shot</translation>
         </message>
@@ -4827,10 +4910,6 @@
         <message>
             <source>Show the border on new pinned windows</source>
             <translation>Показывать границу у новых закреплённых окон</translation>
-        </message>
-        <message>
-            <source>Show the captured mouse cursor by default in new normal screenshots</source>
-            <translation>Показывать захваченный курсор мыши по умолчанию в новых обычных скриншотах</translation>
         </message>
         <message>
             <source>Show the floating toolbar on the desktop</source>
@@ -5413,6 +5492,10 @@
             <translation>Использовать системный прокси</translation>
         </message>
         <message>
+            <source>Use the standard screenshot interface for these actions</source>
+            <translation>Для этих действий используется обычный интерфейс снимка</translation>
+        </message>
+        <message>
             <source>Use the theme background until customized. Reset text style to restore it</source>
             <translation>Использовать фон темы, пока он не изменён. Сброс стиля текста восстановит его</translation>
         </message>
@@ -5551,10 +5634,6 @@
         <message>
             <source>Zip archives (*.zip);;All files (*.*)</source>
             <translation>Архивы Zip (*.zip);;Все файлы (*.*)</translation>
-        </message>
-        <message>
-            <source>fps</source>
-            <translation>кадр/с</translation>
         </message>
         <message>
             <source>px</source>

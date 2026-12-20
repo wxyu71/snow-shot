@@ -30,6 +30,7 @@
     "CustomAiModelsSettingsWidget",
     "DrawingToolbarEditorSettingsWidget",
     "FloatingToolbarEditorSettingsWidget",
+    "ImageEditingToolbarEditorSettingsWidget",
     "GlobalMouseRow",
     "LoginItemService",
     "MainWindowSkin",

@@ -364,8 +364,8 @@ ConfigurationArchiveReadResult ConfigurationArchive::read(const QString& archive
             (inferredMenuOptions && it.key() == menuOptionsKey)) {
             continue;
         }
-        const ConfigurationNormalization normalized =
-            ConfigurationSchema::normalize(it.key(), it.value());
+        const auto normalized = ConfigurationSchema::normalize(
+            it.key(), it.value(), ConfigurationSchema::UnmappedShortcuts::PreserveForMigration);
         if (normalized.valid) {
             result.values.insert(it.key(), normalized.value);
         }

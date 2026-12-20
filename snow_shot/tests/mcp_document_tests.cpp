@@ -1,4 +1,5 @@
 #include "snow_shot/app/mcp/mcpdocumentservice.h"
+#include "snow_shot/presentation/screenshotselectionpin.h"
 #include "snow_shot/presentation/screenshotexportcoordinator.h"
 #include "image_orientation_fixture.h"
 #include "legacy_thumbnail_test_support.h"
@@ -158,6 +159,7 @@ class FixtureOcr final : public ScreenshotOcrRecognitionPort {
                 line.confidence = 1;
                 line.quad =
                     QPolygonF{QPointF(0, 0), QPointF(70, 0), QPointF(70, 20), QPointF(0, 20)};
+                line.quad.translate(request.canvasRect.topLeft());
                 presentation->lines.append(line);
                 presentation->prepareForRendering();
                 completion({presentation});
@@ -266,9 +268,10 @@ int serve(QApplication& application, const QString& directory) {
         completion(true);
         return true;
     };
-    ports.pinDocument = [&](McpDocumentService::Source source, QImage background, auto completion) {
-        require(!source.images.isEmpty() && !background.isNull(),
-                "fixture pin receives source snapshot and independent raster");
+    ports.pinDocument = [&](ScreenshotPinnedSelectionRequest pin, QImage background,
+                            auto completion) {
+        require(!background.isNull() && background.size() == pin.initialWindowSize,
+                "fixture pin receives a finished selection at its planned size");
         ++fixturePins;
         completion(true);
         return true;
@@ -565,15 +568,63 @@ void documentReservations(const QString& directory) {
     }
 }
 void documentSelectionStylesPreserveCanvasUnits() {
+    FixtureOcr ocr;
     McpJobRegistry jobs;
     McpDocumentService::Ports ports;
     ports.jobs = &jobs;
-    ports.resolveSource = [](const ScreenshotMcpRequest&, auto done, auto budget) {
+    ports.recognition = &ocr;
+    bool maskedFile = false;
+    ports.resolveSource = [&](const ScreenshotMcpRequest&, auto done, auto budget) {
         require(budget(200 * 120 * 4), "reserve border document pixels");
         McpDocumentService::Source source;
         source.image = QImage(200, 120, QImage::Format_ARGB32_Premultiplied);
         source.image.fill(Qt::blue);
+        if (maskedFile) {
+            source.originalContent.localFilePath = QStringLiteral("input.png");
+            ScreenshotSelectionParams selection;
+            selection.selection = source.image.rect();
+            selection.region = QRegion(selection.selection).subtracted(QRect(70, 30, 60, 60));
+            selection.backgroundOpacityPercent = 35;
+            source.selection = selection;
+        } else {
+            source.originalContent.text = QStringLiteral("Original text");
+            source.originalContent.html = QStringLiteral("<b>Original text</b>");
+        }
+        source.tool = QStringLiteral("rectangle");
+        SnowCanvasRuntime runtime;
+        require(
+            !runtime
+                 .applyAnnotationTransaction(
+                     R"({"version":1,"operations":[{"type":"rectangle","bounds":[80,40,40,40],"style":{"fill":[0,255,0,255]}}]})")
+                 .isEmpty(),
+            "add an editable annotation to the styled document");
+        source.documentSession = runtime.serializeDocumentSession();
         done(std::move(source), {});
+    };
+    QImage pinned;
+    QRect expectedOcrBounds;
+    ports.pinDocument = [&](ScreenshotPinnedSelectionRequest pin, QImage image, auto done) {
+        if (!expectedOcrBounds.isEmpty()) {
+            const auto& text = pin.recognitionResults.text;
+            require(pin.surfaceCanvasRect == expectedOcrBounds && text && text->presentation &&
+                        text->presentation->selection == expectedOcrBounds &&
+                        !text->presentation->lines.isEmpty() &&
+                        text->presentation->lines.front().quad.boundingRect().topLeft() ==
+                            expectedOcrBounds.topLeft(),
+                    "retained recognition uses the padded pin's document coordinates");
+            done(true);
+            return true;
+        }
+        SnowCanvasRuntime editable;
+        require(editable.restoreDocumentSession(pin.canvasSession) &&
+                    editable.hasDocumentContent() && editable.canUndo() &&
+                    pin.canvasTool == QStringLiteral("rectangle") &&
+                    pin.surfaceCanvasRect.size() == QSizeF(image.size()) &&
+                    pin.contentCanvasRect == QRectF(0, 0, 200, 120),
+                "document pin retains editable annotations and history");
+        pinned = std::move(image);
+        done(true);
+        return true;
     };
     McpDocumentService service(std::move(ports));
     QString id;
@@ -621,6 +672,11 @@ void documentSelectionStylesPreserveCanvasUnits() {
                 pixels.pixelColor(0, 200) == QColor(Qt::red) &&
                 pixels.pixelColor(96, 200) == QColor(Qt::blue),
             "document export scales a 48-unit border to 96 pixels without capping it");
+    require(call(QStringLiteral("pin")).ok && pinned.size() == QSize(296, 216) &&
+                pinned.pixelColor(0, 108) == QColor(Qt::red) &&
+                pinned.pixelColor(148, 108) == QColor(Qt::blue) &&
+                pixels.pixelColor(296, 216) == QColor(Qt::green),
+            "pin bakes the border into the background but leaves annotations editable");
     require(!call(QStringLiteral("set_selection_style"),
                   {{QStringLiteral("border_type"), QStringLiteral("outline")},
                    {QStringLiteral("border_width"), 2}})
@@ -636,6 +692,68 @@ void documentSelectionStylesPreserveCanvasUnits() {
     const auto shadow = call(QStringLiteral("render"), {{QStringLiteral("scale"), 2}});
     require(shadow.ok && QImage::fromData(shadow.attachment).size() == QSize(436, 276),
             "effect switching invalidates rendered pixels and restores the independent shadow");
+    require(call(QStringLiteral("pin")).ok && pinned.size() == QSize(218, 138) &&
+                pinned.pixelColor(8, 69).alpha() > 0 && pinned.pixelColor(8, 69).alpha() < 255 &&
+                pinned.pixelColor(109, 69) == QColor(Qt::blue),
+            "pin bakes the current shadow without flattening annotations");
+    const auto original = call(QStringLiteral("original_content"));
+    require(original.ok &&
+                original.result.value(QStringLiteral("text")).toString() == u"Original text",
+            "pinning leaves the clipboard original on the source document");
+
+    const auto beforeAdd = revision;
+    const auto contained = call(QStringLiteral("set_selection"),
+                                {{QStringLiteral("operation"), QStringLiteral("add")},
+                                 {QStringLiteral("bounds"), QJsonArray{10, 10, 40, 20}}});
+    require(contained.ok && revision == beforeAdd + 1 &&
+                contained.result.value(QStringLiteral("selection")) ==
+                    changed.result.value(QStringLiteral("selection")),
+            "a contained edit target advances the document revision with the same outline");
+    require(!call(QStringLiteral("set_selection"),
+                  {{QStringLiteral("operation"), QStringLiteral("subtract")},
+                   {QStringLiteral("bounds"), QJsonArray{0, 0, 200, 120}}})
+                    .ok &&
+                revision == beforeAdd + 1,
+            "an empty subtraction leaves the document revision intact");
+
+    maskedFile = true;
+    id.clear();
+    const auto file =
+        call(QStringLiteral("open"), {{QStringLiteral("source"), QStringLiteral("clipboard")}});
+    require(file.ok, "open a masked file-backed document");
+    id = file.result.value(QStringLiteral("document_id")).toString();
+    const auto annotated = QImage::fromData(call(QStringLiteral("render")).attachment);
+    require(call(QStringLiteral("pin")).ok && pinned.size() == QSize(200, 120) &&
+                pinned.pixelColor(5, 5) == QColor(Qt::blue) &&
+                std::abs(pinned.pixelColor(100, 60).alpha() - 89) <= 1 &&
+                annotated.pixelColor(100, 60) == QColor(Qt::green),
+            "a translucent selection background stays separate from editable drawings");
+    require(call(QStringLiteral("original_content"))
+                    .result.value(QStringLiteral("local_file_path"))
+                    .toString() == u"input.png",
+            "pinning keeps the original file reference on the source document");
+    require(
+        call(QStringLiteral("set_selection"),
+             {{QStringLiteral("bounds"), QJsonArray{100, 50, 90, 60}}})
+                .ok &&
+            call(QStringLiteral("set_selection_style"), {{QStringLiteral("shadow_width"), 4}}).ok,
+        "recognize an offset selection with a translucent background and shadow");
+    const auto started =
+        call(QStringLiteral("recognize"),
+             {{QStringLiteral("kind"), QStringLiteral("text")}, {QStringLiteral("scale"), 2}});
+    const auto job = started.result.value(QStringLiteral("job_id")).toString();
+    require(started.ok && jobs.get(1, job), "start scaled document recognition");
+    QElapsedTimer timer;
+    timer.start();
+    while (jobs.get(1, job)->value(QStringLiteral("status")) == QStringLiteral("running") &&
+           timer.elapsed() < 5000) {
+        QCoreApplication::processEvents();
+        QThread::msleep(1);
+    }
+    expectedOcrBounds = QRect(96, 46, 98, 68);
+    require(jobs.get(1, job)->value(QStringLiteral("status")) == QStringLiteral("completed") &&
+                ocr.lastImageSize == expectedOcrBounds.size() * 2 && call(QStringLiteral("pin")).ok,
+            "scaled OCR stays aligned when pinning at the original canvas scale");
     service.shutdown();
 }
 
@@ -677,9 +795,11 @@ void compactedDocumentsKeepEditingCoordinates(const QString& directory, int opac
         done(std::move(source), {});
     };
     QImage pinned;
-    ports.pinDocument = [&](auto source, QImage image, auto done) {
-        require(source.selection && *source.selection == selection,
-                "document pin retains original selection metadata");
+    ports.pinDocument = [&](ScreenshotPinnedSelectionRequest pin, QImage image, auto done) {
+        require(pin.selection == selection.selection && pin.layoutPlan && pin.layoutPlan->changed &&
+                    pin.canvasSession.isEmpty() && pin.recognitionResults.isEmpty() &&
+                    pin.surfaceCanvasRect.size() == QSizeF(image.size()),
+                "a compacted pin carries one finished raster without stale drawing or OCR data");
         pinned = std::move(image);
         done(true);
         return true;
@@ -1704,9 +1824,9 @@ void recognitionModelDocuments(const QString& directory) {
         completion(true);
         return true;
     };
-    ports.pinDocument = [&](McpDocumentService::Source source, QImage image, auto completion) {
+    ports.pinDocument = [&](ScreenshotPinnedSelectionRequest pin, QImage image, auto completion) {
         require(!image.isNull(), "MCP recognition pin retains the document background");
-        handoffs.append(std::move(source.recognitionResults));
+        handoffs.append(std::move(pin.recognitionResults));
         completion(true);
         return true;
     };
@@ -2042,6 +2162,8 @@ void documentWorkflows() {
     QImage image(80, 60, QImage::Format_ARGB32_Premultiplied);
     image.fill(Qt::green);
     McpDocumentService::Ports::SourceCompletion pendingSource;
+    bool showCursor = true;
+    bool coverWhitePixel = false;
     int sourceCancellations = 0;
     ports.cancelSource = [&](quint64 owner, const QString& requestId) {
         require(owner == 8 && !requestId.isEmpty(),
@@ -2061,10 +2183,27 @@ void documentWorkflows() {
         source.presentInImageEditing =
             request.params.value(QStringLiteral("source")).toString() == u"history";
         source.image = image;
+        if (request.params.value(QStringLiteral("source")).toString() == u"capture") {
+            QImage cursor(2, 2, QImage::Format_ARGB32_Premultiplied);
+            cursor.fill(Qt::blue);
+            cursor.setPixelColor(1, 1, QColor(0, 0, 255, 128));
+            source.canvasBounds = image.rect();
+            if (coverWhitePixel) {
+                source.canvasBounds = QRect(QPoint(), image.size() / 2);
+                QImage base = image;
+                base.setPixelColor(2, 2, Qt::white);
+                cursor.fill(Qt::green);
+                source.images.append({base, source.canvasBounds, {cursor, QRect(2, 2, 2, 2)}});
+            } else {
+                source.images.append({image, source.canvasBounds, {cursor, QRect(2, 2, 2, 2)}});
+            }
+            source.cursorVisible = showCursor;
+        }
         source.originalContent.text = QStringLiteral("Original text");
         source.originalContent.html = QStringLiteral("<b>Original text</b>");
         completion(std::move(source), {});
     };
+    int cursorPresentations = 0;
     int presentations = 0;
     int pins = 0;
     std::function<void(QList<SnowCanvasAutoFilterRegion>, QString)> detection;
@@ -2072,8 +2211,10 @@ void documentWorkflows() {
         require(pixels.size() == QSize(80, 60), "detector receives independent document raster");
         detection = std::move(completion);
     };
-    ports.pinDocument = [&](McpDocumentService::Source source, QImage background, auto completion) {
-        require(!source.documentSession.isEmpty() && !source.documentHistory.isEmpty() &&
+    ports.pinDocument = [&](ScreenshotPinnedSelectionRequest pin, QImage background,
+                            auto completion) {
+        SnowCanvasRuntime restored;
+        require(restored.restoreDocumentSession(pin.canvasSession) && restored.canUndo() &&
                     background.size() == QSize(80, 60) &&
                     background.pixelColor(12, 12) == QColor(Qt::green),
                 "pin carries editable history and unannotated background");
@@ -2082,6 +2223,17 @@ void documentWorkflows() {
         return true;
     };
     ports.present = [&](McpDocumentService::Source source, auto completion) {
+        if (!source.images.isEmpty() && !source.images.front().cursor.image.isNull()) {
+            const auto& patch = source.images.front().cursor;
+            require(source.images.size() == 1 && source.images.front().image == image &&
+                        source.cursorVisible == showCursor &&
+                        patch.pixelRect == QRect(2, 2, 2, 2) &&
+                        patch.image.pixelColor(0, 0) == QColor(Qt::blue),
+                    "presentation keeps clean pixels, a separate cursor and its visibility");
+            ++cursorPresentations;
+            completion(true);
+            return true;
+        }
         if (source.presentInImageEditing) {
             SnowCanvasRuntime restored;
             require(source.images.size() == 1 && source.images.front().image == image &&
@@ -2130,6 +2282,58 @@ void documentWorkflows() {
             revision = *result->revision;
         return *result;
     };
+    const QJsonObject capture{{QStringLiteral("source"), QStringLiteral("capture")}};
+    const auto sampled = [&] {
+        return call(QStringLiteral("document_sample_color"),
+                    {{QStringLiteral("point"), QJsonArray{2, 2}}})
+            .result.value(QStringLiteral("rgba"))
+            .toArray();
+    };
+    const auto captured = call(QStringLiteral("document_open"), capture);
+    const auto originalId = captured.result.value(QStringLiteral("document_id")).toString();
+    id = originalId;
+    require(captured.ok && !id.isEmpty() && sampled() == QJsonArray{0, 0, 255, 255},
+            "a capture-backed document renders its visible cursor");
+    require(
+        call(QStringLiteral("document_sample_color"), {{QStringLiteral("point"), QJsonArray{3, 3}}})
+                .result.value(QStringLiteral("rgba"))
+                .toArray() == QJsonArray{0, 0, 255, 128},
+        "a filtered window pixel must replace the background exactly once");
+    const auto cloned = call(QStringLiteral("document_clone"));
+    id = cloned.result.value(QStringLiteral("document_id")).toString();
+    require(cloned.ok && !id.isEmpty() && id != originalId &&
+                sampled() == QJsonArray{0, 0, 255, 255} &&
+                call(QStringLiteral("document_present")).ok && cursorPresentations == 1,
+            "cloning keeps the cursor editable for presentation");
+    showCursor = false;
+    require(call(QStringLiteral("document_recapture"), capture).ok &&
+                sampled() == QJsonArray{0, 255, 0, 255} &&
+                call(QStringLiteral("document_present")).ok && cursorPresentations == 2,
+            "recapture can hide a cursor while preserving the patch for editing");
+    require(call(QStringLiteral("document_close")).ok, "close the recaptured document");
+    id = originalId;
+    revision = *captured.revision;
+    require(sampled() == QJsonArray{0, 0, 255, 255} && call(QStringLiteral("document_close")).ok,
+            "recapturing a clone leaves the original cursor unchanged");
+    id.clear();
+    revision = 1;
+    coverWhitePixel = true;
+    showCursor = true;
+    const auto editable = call(QStringLiteral("document_open"), capture);
+    id = editable.result.value(QStringLiteral("document_id")).toString();
+    require(editable.ok && !id.isEmpty(), "open a document with a native cursor patch");
+    for (const double scale : {0.5, 2.0}) {
+        const auto rendered =
+            call(QStringLiteral("document_render"), {{QStringLiteral("scale"), scale}});
+        const auto pixels = QImage::fromData(rendered.attachment);
+        require(rendered.ok && pixels.size() == image.size() / 2 * scale &&
+                    pixels.pixelColor(qRound(scale), qRound(scale)) == QColor(Qt::green),
+                "each document render must filter the visible cursor at its requested scale");
+    }
+    require(call(QStringLiteral("document_close")).ok, "close the scaled cursor document");
+    coverWhitePixel = false;
+    id.clear();
+    revision = 1;
     const auto opened = call(QStringLiteral("document_open"),
                              {{QStringLiteral("source"), QStringLiteral("clipboard")}});
     require(opened.ok, "source resolver creates independent editable document");

@@ -26,9 +26,13 @@
 #include "snow_shot/presentation/screenshotcanvastools.h"
 #include "snow_shot/presentation/screenshotstylebinding.h"
 #include "snow_shot/presentation/screenshotfloatingtoolpalettewindow.h"
+#ifdef Q_OS_MACOS
+#include "../../platform/macos/windowcursorcoordinator.h"
+#endif
 #include "snow_shot/presentation/pinnedgeometry.h"
 #include "snow_shot/presentation/screenshottoolpalettehost.h"
 #include "snow_shot/presentation/screenshotrecognitionsessioncontroller.h"
+#include "../ocr/screenshotrecognitiontoolbaractions.h"
 #include "snow_shot/presentation/screenshotrecognitionwindow.h"
 #include "snow_shot/presentation/screenshotmessageservice.h"
 #include "snow_shot/presentation/screenshotautofiltercontroller.h"
@@ -70,6 +74,7 @@ using adqt::widgets::AdMessage;
 using adqt::widgets::AdMessageHandle;
 using adqt::widgets::AdMessageService;
 using adqt::widgets::AdModal;
+using components::CanvasActionToolbar;
 using Session = ScreenshotRecognitionSessionController;
 using Tool = ScreenshotToolPalette::Tool;
 using ExportOperation = ImageEditingExportController::Operation;
@@ -153,9 +158,9 @@ class PreviewSurface final : public QWidget {
     QColor m_foreground;
 };
 ScreenshotToolPalette::Options editorOptions() {
-    auto options = screenshotDrawingToolbarOptions();
+    auto options = screenshotDrawingToolbarOptions(
+        storage::ScreenshotToolbarLayoutKind::ImageEditingActionTools);
     options.moveToolPresentation = ScreenshotToolPalette::MoveToolPresentation::Pan;
-    options.showImageEditingStripTools = true;
     options.showAirDropButton = true;
     options.actions = ScreenshotToolPalette::CopyAction | ScreenshotToolPalette::PinAction;
     options.copyButtonWithNeutralIcon = false;
@@ -211,7 +216,7 @@ struct ImageEditingWindow::Impl {
     AdModal* modal;
     PreviewSurface* surface;
     ImageEditingCanvas* canvas;
-    components::CanvasActionToolbar* zoomToolbar;
+    CanvasActionToolbar* zoomToolbar;
     QStackedLayout* stack;
     components::ImageDropSurface* emptyState;
     components::ImageDropSurface* dropHint;
@@ -261,7 +266,7 @@ struct ImageEditingWindow::Impl {
         : q(owner), services(std::move(service)), document(&q),
           modal(new AdModal(&q, AdModal::WindowTitleBar::Platform)),
           surface(new PreviewSurface(document)), canvas(new ImageEditingCanvas(document, surface)),
-          zoomToolbar(new components::CanvasActionToolbar(canvas)),
+          zoomToolbar(new CanvasActionToolbar(CanvasActionToolbar::Role::Preview, canvas)),
           stack(new QStackedLayout(surface)),
           floating(new ScreenshotFloatingToolPaletteWindow(editorOptions())),
           host(floating->paletteHost()), palette(host->palette()),
@@ -435,7 +440,8 @@ struct ImageEditingWindow::Impl {
             });
         WindowShortcutManager::Binding cancelStrip;
         cancelStrip.id = QStringLiteral("image-editing.cancel-strip");
-        cancelStrip.keyCombinations = {QKeyCombination(Qt::Key_Escape)};
+        cancelStrip.shortcuts = {
+            snow_shot::shortcuts::resolveShortcut(QKeyCombination(Qt::Key_Escape))};
         cancelStrip.priority = WindowShortcutManager::StandardPriority::WindowCommand;
         cancelStrip.canActivate = [this](const auto&) { return canvas->stripDragActive(); };
         cancelStrip.activate = [this](const auto&) { return canvas->cancelStripDrag(); };
@@ -447,9 +453,9 @@ struct ImageEditingWindow::Impl {
             QObject::connect(
                 &storage.configuration(), &storage::ConfigurationStore::valueChanged, &q,
                 [this](const QString& key, const QJsonValue&) {
-                    if (key == QStringLiteral("pin_to_screen/action_tools_layout")) {
+                    if (key == QStringLiteral("image_editing/action_tools_layout")) {
                         palette->setActionToolsLayout(storage::ScreenshotToolbarSettings().layout(
-                            storage::ScreenshotToolbarLayoutKind::PinnedActionTools));
+                            storage::ScreenshotToolbarLayoutKind::ImageEditingActionTools));
                         placeToolbar();
                     } else if (key == QStringLiteral("screenshot_toolbar/layout")) {
                         palette->setToolbarLayout(storage::ScreenshotToolbarSettings().layout(
@@ -487,10 +493,7 @@ struct ImageEditingWindow::Impl {
 #endif
         WindowShortcutManager::Binding paste;
         paste.id = QStringLiteral("imageEditingPaste");
-        for (const auto& sequence : QKeySequence::keyBindings(QKeySequence::Paste)) {
-            if (sequence.count() == 1)
-                paste.keyCombinations.append(sequence[0]);
-        }
+        paste.shortcuts = snow_shot::shortcuts::standardShortcuts(QKeySequence::Paste);
         paste.priority = WindowShortcutManager::StandardPriority::WindowCommand;
         paste.canActivate = [this](const auto& context) {
             const auto* receiver = qobject_cast<QWidget*>(context.receiver);
@@ -579,7 +582,7 @@ struct ImageEditingWindow::Impl {
                 binding.id = (drawing ? QStringLiteral("image-editing.drawing.")
                                       : QStringLiteral("image-editing.action.")) +
                              it.key();
-                binding.shortcutBindings = it.value();
+                binding.shortcuts = snow_shot::shortcuts::resolveShortcuts(it.value());
                 binding.priority =
                     drawing ? WindowShortcutManager::StandardPriority::DrawingShortcut
                             : WindowShortcutManager::StandardPriority::ScreenshotShortcut;
@@ -808,8 +811,8 @@ struct ImageEditingWindow::Impl {
             return;
         auto* screen = editorWindow->screen();
         const auto frame = editorWindow->frameGeometry();
-        const auto bounds = screen ? screen->geometry() : frame;
-        floating->setPlacementContext(screen, bounds,
+        const auto logicalBounds = screen ? screen->geometry() : frame;
+        floating->setPlacementContext(screen, logicalBounds,
                                       screen ? pinnedScreenGeometry(*screen) : frame);
         floating->prepareForDisplay();
         const auto geometry = floating->placementSnapshot();
@@ -821,9 +824,11 @@ struct ImageEditingWindow::Impl {
                 frame.topLeft() + toolbarOffset - host->mainToolbarContentRect().topLeft();
             floating->moveContentTo(floating->constrainedContentPosition(position));
         } else {
+            const auto placementBounds = screen ? screen->availableGeometry() : frame;
             const auto placement = ScreenshotGeometryMapper::anchoredToolbarPlacement(
                 QPoint(frame.right() + 1, frame.bottom() + 1),
-                QPoint(frame.right() + 1, frame.top()), geometry.bottom, geometry.top, bounds, 4);
+                QPoint(frame.right() + 1, frame.top()), geometry.bottom, geometry.top,
+                placementBounds, 4);
             floating->setStyleToolbarAboveMain(placement.usesTopRightPlacement);
             floating->resetPhysicalSizeInvariant();
             floating->moveContentTo(placement.contentPosition);
@@ -852,6 +857,10 @@ struct ImageEditingWindow::Impl {
             if (editorWindow)
                 editorWindow->removeEventFilter(&q);
             editorWindow = surface->window();
+#ifdef Q_OS_MACOS
+            // The non-key toolbar inherits cursor updates from its current transient owner.
+            platform::macos::configureWindowCursorUpdates(editorWindow);
+#endif
             // Keep the toolbar native surface independent of the modal's content tree.
             // Reparenting that tree can destroy child HWNDs without hiding their QWidgets.
             floating->setTransientOwnerWindow(editorWindow);
@@ -875,9 +884,8 @@ struct ImageEditingWindow::Impl {
         palette->setTableEnabled((sized && providers.tableRecognition) ||
                                  !cached.tableEntries.isEmpty() || cached.table.has_value());
         palette->setQrEnabled((sized && providers.qrRecognition) || cached.qr.has_value());
-        palette->setLatexState((sized && providers.tableRecognition) ||
-                                   !cached.latexEntries.isEmpty() || cached.latex.has_value(),
-                               session && session->busy(Session::Mode::Latex));
+        palette->setLatexEnabled((sized && providers.tableRecognition) ||
+                                 !cached.latexEntries.isEmpty() || cached.latex.has_value());
         palette->setImageConversionEnabled((sized && providers.tableRecognition) ||
                                            !cached.conversions.isEmpty());
     }
@@ -1191,7 +1199,7 @@ Session* ImageEditingWindow::Impl::ensureSession() {
                               providers.tableRecognition);
         return session;
     }
-    ScreenshotRecognitionSessionActions actions;
+    auto actions = makeScreenshotRecognitionToolbarActions([this] { return palette; });
     const auto owner = std::make_shared<QPointer<Session>>();
     actions.isCurrentSession = [this, owner] { return *owner && session == *owner; };
     actions.ensureContent = [this] { return ensureRecognitionView(); };
@@ -1223,24 +1231,12 @@ Session* ImageEditingWindow::Impl::ensureSession() {
         syncRecognitionDisplay();
         placeToolbar();
     };
-    actions.setTextEditingState = [this](bool available, bool editing, bool undo, bool redo) {
-        palette->setTextEditingState(available, editing, undo, redo);
-        palette->setOriginalImageToggleEnabled(available);
+    actions.setRecognitionTextState = [this](const ScreenshotRecognitionTextState& text) {
+        palette->setRecognitionTextState(text);
+        palette->setOriginalImageToggleEnabled(text.available);
     };
-    actions.setTextTranslationState = [this](bool a, bool b, bool c, bool d, bool e, bool f,
-                                             bool g) {
-        palette->setTextTranslationState(a, b, c, d, e, f, g);
-    };
-    actions.setTableEditingState = [this](bool a, bool b, bool c, bool d, bool e, bool f) {
-        palette->setTableEditingState(a, b, c, d, e, f);
-    };
-    actions.setLatexEditingState = [this](bool a, bool b, bool c) {
-        palette->setLatexEditingState(a, b, c);
-    };
-    actions.setBusyState = [this](bool a, bool b, bool c) {
-        palette->setOcrBusy(a);
-        palette->setTableBusy(b);
-        palette->setQrBusy(c);
+    actions.setRecognitionProgress = [this](const auto& progress) {
+        palette->setRecognitionProgress(progress);
     };
     actions.hideLoading = [this] {
         ScreenshotMessageService::destroyFor(surface->window(),
@@ -1268,43 +1264,17 @@ Session* ImageEditingWindow::Impl::ensureSession() {
                                              QStringLiteral("imageEditingModelDownload"));
     };
     actions.translationSettingsOwner = [this] { return surface->window(); };
-    actions.setTextTransformState = [this](const QString& a, const QString& b) {
-        palette->setTextTransformSelections(a, b);
-    };
-    actions.setTextRecognitionModelAvailable = [this](bool available) {
-        palette->setTextRecognitionModelAvailable(available);
-    };
-    actions.setTextTargetLanguage = [this](const QString& text) {
-        palette->setTextTargetLanguage(text);
-    };
-    actions.setTextTranslationServices = [this](const QVector<SnowShotChatModel>& models,
-                                                const QString& selection, bool modelsLoading) {
-        palette->setTextTranslationServices(models, selection, modelsLoading);
-    };
     actions.setShowOriginalImage = [this](bool show) {
         palette->setShowOriginalImage(show);
         syncRecognitionDisplay();
     };
-    actions.renderTranslationImage = [this] {
+    actions.translationCopySnapshot =
+        [this]() -> std::optional<ScreenshotRecognitionImageSnapshot> {
         if (!recognitionView)
-            return QImage{};
-        auto snapshot = recognitionView->imageSnapshot(
-            document.image(), document.bounds(), canvas->recognitionBackground(),
-            canvas->recognitionBackgroundRect(), ScreenshotResultStyle{}, true);
-        return snapshot ? renderScreenshotRecognitionImage(*snapshot) : QImage{};
-    };
-    actions.setConversionState = [this](bool active, bool busy, auto format) {
-        palette->setImageConversionBusy(
-            active && busy && format == SnowShotImageConversionFormat::Markdown,
-            active && busy && format == SnowShotImageConversionFormat::Html);
-    };
-    actions.setRecognitionModelState = [this](int mode, const auto& state) {
-        const auto tool = mode == int(Session::Mode::Document) ? Tool::Document
-                          : mode == int(Session::Mode::Table)  ? Tool::Table
-                          : mode == int(Session::Mode::Latex)  ? Tool::Latex
-                          : mode == int(Session::Mode::Html)   ? Tool::Html
-                                                               : Tool::Markdown;
-        palette->setRecognitionModelState(tool, state);
+            return {};
+        return recognitionView->imageSnapshot(document.image(), document.bounds(),
+                                              canvas->recognitionBackground(),
+                                              canvas->recognitionBackgroundRect(), true);
     };
     session = new Session(providers.recognition, providers.qrRecognition,
                           providers.tableRecognition, std::move(actions), &q);

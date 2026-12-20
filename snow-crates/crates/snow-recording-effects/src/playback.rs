@@ -6,6 +6,9 @@ use snow_recording_model::{FinalizedTimeline, PlaybackOverlay, RenderFrame};
 use crate::keyboard_overlay::{Keycap, KeycapRasterizer, blend_keycap_to};
 use crate::surface::Surface;
 
+/// The unfilled track is translucent black on every output surface.
+pub const PROGRESS_TRACK_RGBA: [u8; 4] = [0, 0, 0, 64];
+
 const TIMER_FONT_SIZE: f32 = 24.0;
 const TIMER_MARGIN: u32 = 20;
 
@@ -62,7 +65,7 @@ fn draw_progress_bar_with_height(
     // Only the uncovered track is blended: translucent fill retains its chosen opacity.
     for y in top..height {
         fill_span(surface, 0, y, filled, rgba);
-        fill_span(surface, filled, y, width - filled, [0, 0, 0, 64]);
+        fill_span(surface, filled, y, width - filled, PROGRESS_TRACK_RGBA);
     }
 }
 
@@ -130,6 +133,29 @@ pub struct PlaybackRenderer {
 }
 
 impl PlaybackRenderer {
+    /// Use the same UI font and glyph metrics for preview, keyboard layout and export.
+    pub fn from_font(
+        overlay: PlaybackOverlay,
+        output: (u32, u32),
+        font: Option<snow_recording_model::KeyboardOverlayFont>,
+    ) -> Result<Self, String> {
+        let rasterizer = if matches!(overlay, PlaybackOverlay::PlaybackTime { .. }) {
+            Some(crate::keyboard_rasterizer::create(
+                &snow_recording_model::KeyboardOverlayConfig {
+                    font,
+                    keycap_size: 64,
+                    background_rgba: [0; 4],
+                    text_rgba: [255; 4],
+                    border_rgba: [0; 4],
+                    labels: Default::default(),
+                },
+            )?)
+        } else {
+            None
+        };
+        Self::new(overlay, output, rasterizer)
+    }
+
     pub fn new(
         overlay: PlaybackOverlay,
         output: (u32, u32),
@@ -270,6 +296,20 @@ impl PlaybackRenderer {
         elapsed_ms: u64,
         total_ms: u64,
     ) -> Result<(), String> {
+        let (badge, x, y) = self.time_badge(elapsed_ms, total_ms)?;
+        blend_keycap_to(surface, badge, x as f32, y as f32, 1.0, 1.0);
+        Ok(())
+    }
+
+    /// Borrow the premultiplied timer and its signed origin for planar video.
+    pub fn time_badge(
+        &mut self,
+        elapsed_ms: u64,
+        total_ms: u64,
+    ) -> Result<(&Keycap, i32, i32), String> {
+        if !matches!(self.overlay, PlaybackOverlay::PlaybackTime { .. }) {
+            return Err("playback time overlay required".into());
+        }
         let key = (elapsed_ms / 1000, total_ms / 1000);
         if self.caption_key != Some(key) {
             self.caption = format_playback_time(elapsed_ms, total_ms);
@@ -278,9 +318,8 @@ impl PlaybackRenderer {
         }
         let badge = self.badge.as_ref().expect("prepared playback badge");
         // Keep pixel geometry even on narrow recordings; the surface clips the badge.
-        let x = self.output.0 as f32 - self.margin as f32 - badge.width as f32;
-        blend_keycap_to(surface, badge, x, self.margin as f32, 1.0, 1.0);
-        Ok(())
+        let x = self.output.0 as i32 - self.margin as i32 - badge.width as i32;
+        Ok((badge, x, self.margin as i32))
     }
 
     fn update_badge(&mut self) -> Result<(), String> {

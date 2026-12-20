@@ -24,6 +24,8 @@ namespace brand {
 namespace cursor {
 [[nodiscard]] adqt::icons::IconRef
 SelectionShadowCursor(const adqt::icons::IconColors& colors = {});
+[[nodiscard]] adqt::icons::IconRef
+WheelAdjustmentCursor(const adqt::icons::IconColors& colors = {});
 } // namespace cursor
 
 namespace outlined {
@@ -102,7 +104,6 @@ BrushPressureSensitive(const adqt::icons::IconColors& colors = {});
 [[nodiscard]] adqt::icons::IconRef BrushRegular(const adqt::icons::IconColors& colors = {});
 [[nodiscard]] adqt::icons::IconRef CancelCrop(const adqt::icons::IconColors& colors = {});
 [[nodiscard]] adqt::icons::IconRef ColorPicker(const adqt::icons::IconColors& colors = {});
-[[nodiscard]] adqt::icons::IconRef ToolbarSnowflake(const adqt::icons::IconColors& colors = {});
 [[nodiscard]] adqt::icons::IconRef CropHorizontal(const adqt::icons::IconColors& colors = {});
 [[nodiscard]] adqt::icons::IconRef CropVertical(const adqt::icons::IconColors& colors = {});
 [[nodiscard]] adqt::icons::IconRef Delete(const adqt::icons::IconColors& colors = {});
@@ -289,6 +290,7 @@ SequenceNumberSolidSquare(const adqt::icons::IconColors& colors = {});
 [[nodiscard]] adqt::icons::IconRef ToolUnderline(const adqt::icons::IconColors& colors = {});
 [[nodiscard]] adqt::icons::IconRef ToolWatermark(const adqt::icons::IconColors& colors = {});
 [[nodiscard]] adqt::icons::IconRef ToolWavyUnderline(const adqt::icons::IconColors& colors = {});
+[[nodiscard]] adqt::icons::IconRef ToolbarSnowflake(const adqt::icons::IconColors& colors = {});
 [[nodiscard]] adqt::icons::IconRef TransparentLayer(const adqt::icons::IconColors& colors = {});
 [[nodiscard]] adqt::icons::IconRef Trash(const adqt::icons::IconColors& colors = {});
 [[nodiscard]] adqt::icons::IconRef WatermarkGap(const adqt::icons::IconColors& colors = {});

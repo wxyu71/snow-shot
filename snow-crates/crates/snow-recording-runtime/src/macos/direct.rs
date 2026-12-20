@@ -85,24 +85,29 @@ fn output_dimensions(
     );
     PixelSize::new(width, height).map_err(|e| ScreenRecorderError::InvalidConfig(e.to_string()))
 }
-pub(super) fn native_config(
+pub(super) fn capture_geometry(
+    config: &DirectRecordingConfig,
+    cancellation: snow_macos::CancellationToken,
+) -> Result<(DesktopConfig, PixelSize)> {
+    let mut capture = capture_config(config)?;
+    capture.cancellation = cancellation;
+    let native = capture
+        .capabilities()
+        .map_err(native_error)?
+        .transform
+        .output;
+    let (width, height) = config.output_dimensions_for(native.width, native.height);
+    let output = PixelSize::new(width, height)
+        .map_err(|e| ScreenRecorderError::InvalidConfig(e.to_string()))?;
+    Ok((capture, output))
+}
+
+fn native_config(
     config: DirectRecordingConfig,
     cancellation: snow_macos::CancellationToken,
 ) -> Result<NativeRecordingConfig> {
-    let mut capture = capture_config(&config)?;
-    capture.cancellation = cancellation;
-    let output = resolve_dimensions(
-        &capture,
-        config.maximum_width,
-        config.maximum_height,
-        config.format,
-    )?;
-    let effects = config
-        .render_config(
-            (output.width, output.height),
-            snow_recording_model::PlaybackOverlay::None,
-        )
-        .effects;
+    let (capture, output) = capture_geometry(&config, cancellation)?;
+    let effects = config.effects_config();
     let audio = (config.format == ExportFormat::Mp4
         && (config.enable_microphone || config.enable_system_audio))
         .then(|| {
@@ -114,25 +119,20 @@ pub(super) fn native_config(
             audio
         });
     Ok(NativeRecordingConfig {
-        webcam: config.webcam.clone(),
         audio_mode: config.audio_mode,
         audio_bitrate_kbps: config.audio_bitrate_kbps,
         capture,
         output,
-        output_path: config.output_path,
         fps: config.output_fps,
         format: config.format,
         loop_animated_images: config.loop_animated_images,
-        video: snow_recording_model::VideoEncodeConfig {
-            quality: config.quality,
-            speed: config.preset,
-        },
+        video: config.video_encoding(),
         codec: config.codec,
-        execution: if config.prefer_hardware_encoder && config.format == ExportFormat::Mp4 {
-            ExportExecutionMode::HardwarePreferred
-        } else {
-            ExportExecutionMode::SoftwareOnly
-        },
+        playback_source: config.playback_source,
+        animation_source: config.animation_source,
+        execution: config.format.encoder_mode(config.prefer_hardware_encoder),
+        output_path: config.output_path,
+        webcam: config.webcam,
         audio,
         effects: NativeEffectsConfig {
             mouse_effects_fps: config.mouse_effects_fps,
@@ -143,6 +143,7 @@ pub(super) fn native_config(
             trail_rgba: effects.mouse_trail_rgba,
             trail_duration_ms: effects.mouse_trail_duration_ms,
             keyboard: effects.keyboard,
+            reserve_playback_time: config.reserve_playback_time,
             show_keyboard: effects.show_keyboard,
             record_mouse_clicks: effects.record_mouse_clicks,
             record_mouse_scrolling: effects.record_mouse_scrolling,
@@ -219,13 +220,8 @@ impl DirectSession {
             }
             .start(config, |encoder| NativeRecordingReport {
                 encoder,
-                media: snow_recording_model::media::RecordedMedia::new(
-                    snow_media::ColorDescription::SRGB,
-                    snow_media::CursorMode::Hidden,
-                    vec![],
-                ),
-                geometry_changes: vec![],
-                interruptions: vec![],
+                geometry_changes: 0,
+                interruptions: 0,
                 cpu_readbacks: 0,
             })?;
             self.commands = Some(commands);
@@ -291,13 +287,13 @@ impl DirectSession {
                             None => {}
                         }
                         match recording.step(Duration::from_millis(20)) {
-                            Ok(NativeRecordingEvent::Frame { .. }) => {
+                            Ok(true) => {
                                 capture_viewport.publish(
                                     recording.accepted_transform,
                                     recording.accepted_follow_sample,
                                 );
                             }
-                            Ok(_) => {}
+                            Ok(false) => {}
                             Err(error) => return Err(recording.preserve_failure(error)),
                         }
                     }
@@ -462,6 +458,9 @@ mod tests {
     fn config() -> DirectRecordingConfig {
         DirectRecordingConfig {
             keyboard_filter: Default::default(),
+            playback_source: false,
+            reserve_playback_time: false,
+            animation_source: false,
             webcam: None,
             audio_mode: Default::default(),
             audio_bitrate_kbps: 160,
@@ -498,6 +497,13 @@ mod tests {
             show_keyboard: false,
             excluded_windows: vec![123].into(),
             excluded_processes: vec![456].into(),
+        }
+    }
+    #[test]
+    fn application_capture_uses_sdr_for_both_mp4_codecs() {
+        for codec in [VideoCodec::H264, VideoCodec::H265] {
+            let capture = capture_config(&DirectRecordingConfig { codec, ..config() }).unwrap();
+            assert_eq!(capture.dynamic_range, DynamicRange::Sdr);
         }
     }
     #[test]

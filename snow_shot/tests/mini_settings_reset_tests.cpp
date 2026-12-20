@@ -300,7 +300,8 @@ void recognitionOptInResets(settings::BuiltInSettingsBackend& backend) {
             "Mini recognition reset must restore resident OCR off");
     namespace layout = presentation::toolbar_layout;
     for (const auto kind : {storage::ScreenshotToolbarLayoutKind::ActionTools,
-                            storage::ScreenshotToolbarLayoutKind::PinnedActionTools}) {
+                            storage::ScreenshotToolbarLayoutKind::PinnedActionTools,
+                            storage::ScreenshotToolbarLayoutKind::ImageEditingActionTools}) {
         const auto original = backend.toolbarLayout(kind);
         require(original.hidden.contains(QStringLiteral("text-recognition")),
                 "Mini toolbars initially hide manual OCR");
@@ -318,6 +319,8 @@ void recognitionOptInResets(settings::BuiltInSettingsBackend& backend) {
         }
         const auto reset = kind == storage::ScreenshotToolbarLayoutKind::ActionTools
                                ? settings::SettingsSectionReset::ScreenshotActionToolbar
+                           : kind == storage::ScreenshotToolbarLayoutKind::ImageEditingActionTools
+                               ? settings::SettingsSectionReset::ImageEditingActionToolbar
                                : settings::SettingsSectionReset::PinToScreenToolbar;
         require(backend.resetSection(reset) &&
                     backend.toolbarLayout(kind).hidden.contains(QStringLiteral("text-recognition")),

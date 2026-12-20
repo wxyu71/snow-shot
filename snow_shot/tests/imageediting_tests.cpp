@@ -358,11 +358,11 @@ void verifyScrollingSourceImport() {
         SnowStitchFrameOutcome outcome{};
         for (const QPoint origin : {QPoint(), horizontal ? QPoint(50, 0) : QPoint(0, 50)}) {
             auto* frame = new QImage(original.copy(QRect(origin, QSize(400, 400))));
-            require(snow_stitch_session_push_external_rgba(
+            require(snow_stitch_session_push_external_rgba_with_viewport(
                         session.get(), 400, 400, frame->constBits(),
                         static_cast<size_t>(frame->sizeInBytes()),
                         [](void* context) { delete static_cast<QImage*>(context); }, frame,
-                        &outcome) != 0,
+                        &outcome, nullptr) != 0,
                     "stitch overlapping editor fixture frames");
         }
         require(QSize(int(outcome.output_width), int(outcome.output_height)) == original.size(),
@@ -627,7 +627,7 @@ void verifyRecognitionOverlayViewport() {
     const auto bounds = window.document()->bounds();
     require(provider.pending.size() == 1 && provider.pending[0].request.canvasRect == bounds &&
                 provider.pending[0].request.image == window.document()->image() &&
-                provider.pending[0].request.renderFilteredImage,
+                provider.pending[0].request.rendersBackground(),
             "fresh OCR and its filtered background use the cropped image");
     const auto pending = save(QStringLiteral("pending"));
     require(ScreenshotPrintService::opaqueImage(pending) ==
@@ -888,15 +888,16 @@ void verifyCanvasToolbar(snow_shot::presentation::ImageEditingSource original) {
                 toolbar->isVisible() && fit && actual && fit->parentWidget() == toolbar &&
                 actual->parentWidget() == toolbar,
             "zoom actions float together over the image canvas");
-    require(fit->text().isEmpty() && fit->iconRef().isValid() && fit->size() == QSize(26, 26) &&
+    require(fit->text().isEmpty() && fit->iconRef().isValid() && fit->size() == QSize(32, 32) &&
                 fit->toolTip() == QStringLiteral("Fit image to window") &&
                 actual->text().isEmpty() && actual->iconRef().isValid() &&
                 actual->size() == fit->size() &&
                 actual->toolTip() == QStringLiteral("View at actual size (100%)"),
-            "zoom actions use the compact segmentation toolbar presentation");
+            "zoom actions use the same button size as other preview toolbars");
     for (auto* action : {fit, actual})
         require(action->buttonStyle() == AdButton::ButtonStyle::Text &&
-                    action->sizeClass() == AdButton::SizeClass::Small &&
+                    action->sizeClass() == AdButton::SizeClass::Medium &&
+                    action->iconSize() == QSize(18, 18) &&
                     action->focusPolicy() == Qt::StrongFocus &&
                     action->accessibleName() == action->toolTip(),
                 "canvas zoom actions retain keyboard focus and accessible labels");
@@ -1073,7 +1074,11 @@ void verifyEditingToolbar(snow_shot::presentation::ImageEditingWindow& window) {
     });
     const qreal dpr = screen->devicePixelRatio();
     const QRect nativeBounds(0, 0, qRound(1800 * dpr), qRound(1200 * dpr));
-    QWindowSystemInterface::handleScreenGeometryChange(screen, nativeBounds, nativeBounds);
+    // Reserve space on every edge so the Dock or taskbar can disqualify a placement
+    // that would otherwise fit on the display.
+    const int inset = qRound(96 * dpr);
+    QWindowSystemInterface::handleScreenGeometryChange(
+        screen, nativeBounds, nativeBounds.adjusted(inset, inset, -inset, -inset));
     QWindowSystemInterface::flushWindowSystemEvents();
     QApplication::processEvents();
     auto* editor = window.canvas()->window();
@@ -1087,7 +1092,8 @@ void verifyEditingToolbar(snow_shot::presentation::ImageEditingWindow& window) {
             "native toolbar window follows the editor stacking order");
     const auto geometry = editor->geometry();
     const auto minimum = editor->minimumSize();
-    const auto available = editor->screen()->geometry();
+    const auto available = editor->screen()->availableGeometry();
+    require(available != screen->geometry(), "the editing toolbar fixture reserves screen edges");
     editor->setMinimumSize(0, 0);
     editor->resize(available.width() - 24, available.height() / 3);
     editor->move(available.topLeft() + QPoint(12, 12));
@@ -1106,7 +1112,7 @@ void verifyEditingToolbar(snow_shot::presentation::ImageEditingWindow& window) {
                 "visible editing toolbar aligns with the window right edge like a pin toolbar");
         require(above ? main.bottom() == frame.top() - 5 : main.top() == frame.bottom() + 6,
                 "editing toolbar uses the pin toolbar gap without shadow or scroll padding");
-        require(available.contains(occupiedRect()), "all editing toolbar panels fit on screen");
+        require(available.contains(occupiedRect()), "all editing toolbar panels fit the work area");
         if (window.palette()->styleToolbarVisible()) {
             auto* style = window.palette()->stylePanel();
             const QRect settings(style->mapToGlobal(QPoint()), style->size());
@@ -1215,11 +1221,17 @@ void verifyEditingToolbar(snow_shot::presentation::ImageEditingWindow& window) {
     requireAnchored();
     require(mainRect() == below, "closing settings restores the preferred bottom placement");
 
-    // Clamp visible panels at monitor edges, including settings wider than a compact main row.
+    editor->setGeometry(available);
+    window.palette()->setActiveTool(Tool::Shape);
+    QApplication::processEvents();
+    require(available.contains(occupiedRect()) && occupiedRect().bottom() == available.bottom(),
+            "a maximized editor keeps the toolbar and its settings above the Dock or taskbar");
+
+    // Clamp visible panels at work area edges, including settings wider than a compact main row.
     const auto drawing = snow_shot::storage::ScreenshotToolbarSettings().layout(
         snow_shot::storage::ScreenshotToolbarLayoutKind::DrawingTools);
     const auto actions = snow_shot::storage::ScreenshotToolbarSettings().layout(
-        snow_shot::storage::ScreenshotToolbarLayoutKind::PinnedActionTools);
+        snow_shot::storage::ScreenshotToolbarLayoutKind::ImageEditingActionTools);
     auto hiddenDrawing = snow_shot::presentation::toolbar_layout::defaultOrder(
         snow_shot::storage::ScreenshotToolbarLayoutKind::DrawingTools);
     hiddenDrawing.removeAll(QStringLiteral("text"));
@@ -1227,18 +1239,18 @@ void verifyEditingToolbar(snow_shot::presentation::ImageEditingWindow& window) {
     window.palette()->setActionToolsLayout(
         {{},
          snow_shot::presentation::toolbar_layout::defaultOrder(
-             snow_shot::storage::ScreenshotToolbarLayoutKind::PinnedActionTools)});
+             snow_shot::storage::ScreenshotToolbarLayoutKind::ImageEditingActionTools)});
     editor->resize(180, 300);
     editor->move(available.topLeft() + QPoint(12, 100));
     window.palette()->setActiveTool(Tool::Text);
     QApplication::processEvents();
     require(occupiedRect().width() > mainRect().width() &&
                 occupiedRect().left() == available.left() && available.contains(occupiedRect()),
-            "wider settings remain visible at the left edge of the monitor");
+            "wider settings remain visible at the left edge of the work area");
     editor->move(editor->pos() + QPoint(available.right() - editor->frameGeometry().right(), 0));
     QApplication::processEvents();
     require(occupiedRect().right() == available.right() && available.contains(occupiedRect()),
-            "editing toolbar remains visible at the right edge of the monitor");
+            "editing toolbar remains visible at the right edge of the work area");
     window.palette()->setToolbarLayout(drawing);
     window.palette()->setActionToolsLayout(actions);
     window.palette()->setActiveTool(Tool::Move);
@@ -1553,7 +1565,7 @@ void runImageEditingOcrCopyShortcutTests() {
         settings.setDefaultFormatting(formatting);
         settings.setDefaultPunctuation(punctuation);
     });
-    const auto copyBinding = snow_shot::shortcuts::bindingFromKeyEvent(
+    const auto copyBinding = snow_shot::shortcuts::recordApplicationShortcut(
         PhysicalKeyEvent(QEvent::KeyPress, Qt::Key_D, Qt::ShiftModifier, QStringLiteral("D")));
     require(shortcuts.setShortcuts(id, {copyBinding}) &&
                 settings.setDefaultFormatting(QStringLiteral("remove")) &&
@@ -1800,8 +1812,30 @@ void verifyExpansionToolbarAndHistory() {
                         original.image.pixel(pointAt(anchor)),
                 "expansion starts at the mouse-down boundary and preserves the sampled alpha");
         const auto edited = document->image();
-        QKeyEvent undo(QEvent::KeyPress, Qt::Key_Z, Qt::ControlModifier);
-        QApplication::sendEvent(canvas, &undo);
+        const snow_shot::storage::ScreenshotShortcutSettings settings;
+        const auto previous = settings.shortcuts(QStringLiteral("undo"));
+        const auto restore =
+            qScopeGuard([&] { settings.setShortcuts(QStringLiteral("undo"), previous); });
+        require(settings.setShortcuts(QStringLiteral("undo"), {}), "disable image Undo");
+        const auto history = canvas->historyRequested;
+        int unexpected = 0;
+        canvas->historyRequested = [&](bool) {
+            ++unexpected;
+            return true;
+        };
+        for (auto type : {QEvent::KeyPress, QEvent::KeyRelease}) {
+            QKeyEvent oldUndo(type, Qt::Key_Y, Qt::ControlModifier, 0x2c, 6, 0);
+            QApplication::sendEvent(canvas, &oldUndo);
+        }
+        canvas->historyRequested = history;
+        require(!unexpected && document->image() == edited,
+                "clearing Undo must disable its physical shortcut on the canvas");
+        require(settings.setShortcuts(QStringLiteral("undo"), {QStringLiteral("Ctrl+F10")}),
+                "remap image Undo");
+        for (auto type : {QEvent::KeyPress, QEvent::KeyRelease}) {
+            PhysicalKeyEvent undo(type, Qt::Key_F10, Qt::ControlModifier);
+            QApplication::sendEvent(canvas, &undo);
+        }
         awaitCondition([&] { return document->image() == original.image; },
                        "one keyboard undo restores the original raster");
         SnowCanvasWidget& sharedCanvas = *canvas;
@@ -2332,7 +2366,7 @@ void runImageEditingTests() {
     auto* columnButton =
         floating->findChild<adqt::widgets::AdButton*>(QStringLiteral("imageEditingCropColumns"));
     auto* mainPanel = window.palette()->mainPanel();
-    const auto verifyCropButtons = [&] {
+    const auto verifyCropButtons = [&](bool reversed = false) {
         adqt::widgets::AdButton* tableButton = nullptr;
         for (auto* button : mainPanel->findChildren<adqt::widgets::AdButton*>()) {
             if (button->isVisible() && button->property("screenshotToolbarPositionItems")
@@ -2357,19 +2391,22 @@ void runImageEditingTests() {
         const QRect rowGeometry(rowButton->mapTo(mainPanel, QPoint{}), rowButton->size());
         const QRect columnGeometry(columnButton->mapTo(mainPanel, QPoint{}), columnButton->size());
         const QRect tableGeometry(tableButton->mapTo(mainPanel, QPoint{}), tableButton->size());
-        require(rowGeometry.right() < columnGeometry.left() &&
-                    columnGeometry.right() < tableGeometry.left() &&
-                    rowGeometry.y() == tableGeometry.y() && columnGeometry.y() == tableGeometry.y(),
-                "vertical then horizontal crop precede table recognition on the same row");
+        const bool ordered = reversed ? tableGeometry.right() < columnGeometry.left() &&
+                                            columnGeometry.right() < rowGeometry.left()
+                                      : rowGeometry.right() < columnGeometry.left() &&
+                                            columnGeometry.right() < tableGeometry.left();
+        require(ordered && rowGeometry.y() == tableGeometry.y() &&
+                    columnGeometry.y() == tableGeometry.y(),
+                "crop and table recognition positions follow the configured order");
     };
     verifyCropButtons();
     const auto savedActionLayout = snow_shot::storage::ScreenshotToolbarSettings().layout(
-        snow_shot::storage::ScreenshotToolbarLayoutKind::PinnedActionTools);
+        snow_shot::storage::ScreenshotToolbarLayoutKind::ImageEditingActionTools);
     auto reorderedActions = savedActionLayout;
     std::reverse(reorderedActions.positions.begin(), reorderedActions.positions.end());
     window.palette()->setActionToolsLayout(reorderedActions);
     QApplication::processEvents();
-    verifyCropButtons();
+    verifyCropButtons(true);
     window.palette()->setActionToolsLayout(savedActionLayout);
     QApplication::processEvents();
     verifyCropButtons();
@@ -2470,7 +2507,7 @@ void runImageEditingTests() {
     require(window.canvas()->center() == center && window.canvas()->zoom() == zoom,
             "resize preserves camera");
     require(window.document()->crop(Axis::Rows, 2, 5), "window crop");
-    QKeyEvent undo(QEvent::KeyPress, Qt::Key_Z, Qt::ControlModifier);
+    QKeyEvent undo(QEvent::KeyPress, Qt::Key_Y, Qt::ControlModifier, 0x2c, 6, 0);
     QApplication::sendEvent(window.canvas(), &undo);
     awaitCondition([&] { return window.document()->image() == original.image; },
                    "keyboard undo uses document crop history");
@@ -2605,8 +2642,25 @@ void runImageEditingTests() {
     QTemporaryDir exportDirectory;
     const snow_shot::storage::ScreenshotSettings exportSettings;
     const QString oldDirectory = exportSettings.imageSaveDirectory();
-    require(exportSettings.setImageSaveDirectory(exportDirectory.path()),
-            "configure isolated Quick Save directory");
+    const auto oldFormat = exportSettings.imageFormat();
+    const auto oldDialog = exportSettings.saveAsFileDialog();
+    require(exportSettings.setImageSaveDirectory(exportDirectory.path()) &&
+                exportSettings.setImageFormat(QStringLiteral("png")) &&
+                exportSettings.setSaveAsFileDialog(QStringLiteral("system")),
+            "configure isolated image exports");
+    // Expose both save actions directly while a text draft is active.
+    using Kind = snow_shot::storage::ScreenshotToolbarLayoutKind;
+    constexpr auto kind = Kind::ImageEditingActionTools;
+    auto layout = toolbar_layout::moveItemToPosition(toolbar_layout::normalizedLayout({}, kind),
+                                                     kind, QStringLiteral("quick-save"), 0);
+    layout = toolbar_layout::moveItemToPosition(layout, kind, QStringLiteral("save-as-file"), 1);
+    ocr.palette()->setActionToolsLayout(layout);
+    auto* quickSave = ocr.palette()->findChild<adqt::widgets::AdButton*>(
+        QStringLiteral("screenshotQuickSaveButton"));
+    auto* saveAs = ocr.palette()->findChild<adqt::widgets::AdButton*>(
+        QStringLiteral("screenshotSaveAsFileButton"));
+    require(quickSave && quickSave->isVisible() && saveAs && saveAs->isVisible(),
+            "unstacking Quick Save keeps both save actions available");
     int fileExports = 0;
     bool fileSucceeded = false;
     QObject::connect(&ocr, &ImageEditingWindow::exportFinished, &ocr, [&](bool success) {
@@ -2614,40 +2668,39 @@ void runImageEditingTests() {
         fileSucceeded = success;
     });
     ocr.recognition()->setTextDraft(QStringLiteral("Quick Save text"));
-    ocr.palette()->quickSaveRequested();
-    awaitCondition([&] { return fileExports == 1; }, "text Quick Save completes");
-    const auto textFiles =
-        QDir(exportDirectory.path()).entryList({QStringLiteral("*.txt")}, QDir::Files);
-    require(fileSucceeded && textFiles.size() == 1 && !ocr.dirty() && ocr.modal()->isOpen(),
-            "Quick Save uses configured directory, saves the text checkpoint, and stays open");
-    QFile savedText(QDir(exportDirectory.path()).filePath(textFiles.first()));
-    require(savedText.open(QIODevice::ReadOnly) &&
-                savedText.readAll() == QByteArrayLiteral("Quick Save text"),
-            "text Quick Save preserves exact recognition content");
-    savedText.close();
-    require(exportSettings.setImageSaveDirectory(savedText.fileName()),
-            "configure failure fixture");
+    quickSave->click();
+    awaitCondition([&] { return fileExports == 1; }, "image Quick Save completes");
+    const auto imageFiles =
+        QDir(exportDirectory.path()).entryList({QStringLiteral("*.png")}, QDir::Files);
+    require(fileSucceeded && imageFiles.size() == 1 && ocr.dirty() && ocr.modal()->isOpen() &&
+                ocr.recognition()->textDraft() == QStringLiteral("Quick Save text"),
+            "Quick Save exports the image and leaves the open text draft unsaved");
+    const auto savedImage = exportDirectory.filePath(imageFiles.first());
+    require(QImage(savedImage).size() == ocr.document()->image().size(),
+            "Quick Save preserves the image dimensions");
+    require(exportSettings.setImageSaveDirectory(savedImage), "configure failure fixture");
     ocr.recognition()->setTextDraft(QStringLiteral("Still unsaved"));
-    ocr.palette()->quickSaveRequested();
+    quickSave->click();
     awaitCondition([&] { return fileExports == 2; }, "failed Quick Save completes");
     require(!fileSucceeded && ocr.dirty() &&
                 ocr.recognition()->textDraft() == QStringLiteral("Still unsaved"),
             "failed export preserves the editor and its unsaved content");
     static_cast<void>(exportSettings.setImageSaveDirectory(oldDirectory));
+    static_cast<void>(exportSettings.setImageFormat(oldFormat));
     const bool previousNativeDialogs = QApplication::testAttribute(Qt::AA_DontUseNativeDialogs);
     QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
-    QTimer::singleShot(0, &ocr, [&] {
-        QPointer<QFileDialog> dialog = ocr.canvas()->window()->findChild<QFileDialog*>();
-        require(dialog, "recognition Save As opens a result dialog");
-        ocr.shutdown();
-        if (dialog)
-            dialog->reject();
-    });
-    ocr.palette()->saveRequested();
-    awaitCondition([&] { return !ocr.modal()->isOpen(); },
-                   "recognition Save As remains nonblocking and can be closed");
-    require(fileExports == 2, "closing during recognition Save As prevents a late export callback");
+    saveAs->click();
+    awaitCondition(
+        [&] {
+            return ocr.canvas()->window()->findChild<QFileDialog*>(
+                QStringLiteral("screenshotManualSaveDialog"));
+        },
+        "Save As opens the image dialog while editing text");
+    ocr.shutdown();
+    require(!ocr.modal()->isOpen() && fileExports == 2,
+            "closing during Save As prevents a late export callback");
     QApplication::setAttribute(Qt::AA_DontUseNativeDialogs, previousNativeDialogs);
+    static_cast<void>(exportSettings.setSaveAsFileDialog(oldDialog));
     DeferredOcr provider;
     ImageEditingWindow fresh(
         {[&] { return ScreenshotPinnedRecognitionProviders{&provider, nullptr, nullptr}; }});

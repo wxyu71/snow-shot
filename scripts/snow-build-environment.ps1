@@ -604,7 +604,7 @@ function Add-SnowMsvcToolsToPath {
     }
 
     $env:VSINSTALLDIR = [System.IO.Path]::GetFullPath($visualStudioRoot)
-    $env:VCINSTALLDIR = Join-Path $env:VSINSTALLDIR "VC"
+    $env:VCINSTALLDIR = Join-Path $env:VSINSTALLDIR "VC\"
     $availableMsvcTools = @(Get-ChildItem -LiteralPath (Join-Path $env:VCINSTALLDIR "Tools\MSVC") -Directory |
         Where-Object { $_.Name -match '^\d+\.\d+\.\d+$' -and
             [version]$_.Name -ge $script:SnowMsvcMinimum } |

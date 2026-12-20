@@ -6,9 +6,12 @@ Release version: **@VERSION@**
 
 Windows x64 full edition. Select the online or offline installer; the accompanying SHA-256 files and manifests describe the verified release assets. The two transaction update ZIPs and RSA-PSS signed latest-version.json are for the application updater, not portable editions.
 
-## Beta 3 candidate
+## Changes in Beta 4
 
-- Integrates the Community feature and upstream native candidate branches for Windows x64 acceptance.
+- Integrates 94 additional official upstream commits through `a8f9a6e`, retaining both upstream and Community history.
+- Reconciles upstream scrolling-capture history with Community OCR history and retention, and keeps independent online OCR and translation setup.
+- Retains the Windows x64 Community defaults, updater trust, and the exclusion of official accounts and paid-service integrations.
+- Includes the earlier Beta 3 candidate changes that were merged but not published.
 - Provides direct online and offline installer download links with SHA-256 sidecars.
 
 ## Changes in Beta 2
@@ -20,7 +23,7 @@ Windows x64 full edition. Select the online or offline installer; the accompanyi
 
 ## Upstream integration
 
-- Incorporates the upstream 1.6.9 source history, including the 1.6.8 drawing/capture changes.
+- Preserves the upstream 1.6.9 source history and later official changes through `a8f9a6e`.
 - Adds bound text and arrow styles, Ctrl endpoint snapping, the configurable wheel menu, inline shortcut and mouse conflict handling, and display-aware HDR capture selection.
 - Keeps Community WebDAV, independent PaddleOCR, four locales, Inno installers and the signed transaction update path.
 

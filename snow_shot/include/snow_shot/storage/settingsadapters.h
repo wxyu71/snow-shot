@@ -97,6 +97,7 @@ enum class ScreenshotToolbarLayoutKind {
     ActionTools,
     FloatingTools,
     RecordingActionTools,
+    ImageEditingActionTools,
 };
 
 [[nodiscard]] QColor colorFromRgbaString(const QString& value);
@@ -296,8 +297,9 @@ class ScreenshotSettings final {
 #endif
     [[nodiscard]] bool confirmBeforeExitingViaShortcut() const;
     bool setConfirmBeforeExitingViaShortcut(bool enabled) const;
-    [[nodiscard]] bool showCursor() const;
-    bool setShowCursor(bool enabled) const;
+    [[nodiscard]] QStringList cursorScenarios() const;
+    bool setCursorScenarios(const QStringList& scenarios) const;
+    [[nodiscard]] bool showCursor(ScreenshotType type) const;
     [[nodiscard]] int scrollingAutoScrollIntervalMs() const;
     bool setScrollingAutoScrollIntervalMs(int milliseconds) const;
     [[nodiscard]] bool captureUiInScrollingScreenshot() const;
@@ -634,6 +636,8 @@ class RecordingSettings final {
     bool setWebcamEnabled(bool enabled) const;
     [[nodiscard]] int webcamSize() const;
     bool setWebcamSize(int size) const;
+    [[nodiscard]] int webcamFrameRate() const;
+    bool setWebcamFrameRate(int fps) const;
     [[nodiscard]] int webcamOffsetLeft() const;
     [[nodiscard]] int webcamOffsetBottom() const;
     bool setWebcamLayout(int size, const QPoint& offset) const;
@@ -812,6 +816,10 @@ class PinToScreenSettings final {
     bool setDuplicateContentAction(const QString& value) const;
     [[nodiscard]] QString textSelectionOnRecognitionResults() const;
     [[nodiscard]] bool setTextSelectionOnRecognitionResults(const QString& mode) const;
+    [[nodiscard]] bool rectangularTextSelectionWhenDisplayed() const;
+    bool setRectangularTextSelectionWhenDisplayed(bool enabled) const;
+    [[nodiscard]] bool rectangularTextSelectionPromptShown() const;
+    bool markRectangularTextSelectionPromptShown() const;
     [[nodiscard]] bool quickAnnotationForSelectedText() const;
     bool setQuickAnnotationForSelectedText(bool enabled) const;
     [[nodiscard]] bool automaticTextRecognition() const;

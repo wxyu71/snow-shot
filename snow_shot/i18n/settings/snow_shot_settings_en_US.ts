@@ -670,6 +670,33 @@
         </message>
     </context>
     <context>
+        <name>ImageEditingToolbarEditorSettingsWidget</name>
+        <message>
+            <source>Drag tools here to hide them from the image editing toolbar</source>
+            <translation>Drag tools here to hide them from the image editing toolbar</translation>
+        </message>
+        <message>
+            <source>Drop beside a tool to create a position. Drop above a tool to stack it. The bottom tool stays on the main toolbar row</source>
+            <translation>Drop beside a tool to create a position. Drop above a tool to stack it. The bottom tool stays on the main toolbar row</translation>
+        </message>
+        <message>
+            <source>Hidden image editing toolbar tools</source>
+            <translation>Hidden image editing toolbar tools</translation>
+        </message>
+        <message>
+            <source>Hidden tools</source>
+            <translation>Hidden tools</translation>
+        </message>
+        <message>
+            <source>Image editing toolbar preview</source>
+            <translation>Image editing toolbar preview</translation>
+        </message>
+        <message>
+            <source>No hidden tools</source>
+            <translation>No hidden tools</translation>
+        </message>
+    </context>
+    <context>
         <name>LoginItemService</name>
         <message>
             <source>A launch-at-login change is already in progress</source>
@@ -763,6 +790,14 @@
         <message>
             <source>Annotation mode</source>
             <translation>Annotation mode</translation>
+        </message>
+        <message>
+            <source>Apply crop</source>
+            <translation>Apply crop</translation>
+        </message>
+        <message>
+            <source>Cancel crop</source>
+            <translation>Cancel crop</translation>
         </message>
         <message>
             <source>Cancel screenshot</source>
@@ -1088,6 +1123,18 @@
         <message>
             <source>Hidden wheel menu tools</source>
             <translation>Hidden wheel menu tools</translation>
+        </message>
+        <message>
+            <source>Large</source>
+            <translation>Large</translation>
+        </message>
+        <message>
+            <source>Medium</source>
+            <translation>Medium</translation>
+        </message>
+        <message>
+            <source>Small</source>
+            <translation>Small</translation>
         </message>
         <message>
             <source>Wheel menu preview</source>
@@ -1641,6 +1688,10 @@
             <translation>Applies when Normal screenshot is selected</translation>
         </message>
         <message>
+            <source>Apply crop</source>
+            <translation>Apply crop</translation>
+        </message>
+        <message>
             <source>Apply to recognized text when editing or copying</source>
             <translation>Apply to recognized text when editing or copying</translation>
         </message>
@@ -1741,6 +1792,10 @@
             <translation>Automatically disable when a focused fullscreen window exists</translation>
         </message>
         <message>
+            <source>Automatically downscale exported screenshots based on the display scale factor. Enabling this option will blur the image, so use it with caution</source>
+            <translation>Automatically downscale exported screenshots based on the display scale factor. Enabling this option will blur the image, so use it with caution</translation>
+        </message>
+        <message>
             <source>Automatically select newly created elements</source>
             <translation>Automatically select newly created elements</translation>
         </message>
@@ -1781,8 +1836,8 @@
             <translation>Backup settings</translation>
         </message>
         <message>
-            <source>Balance encoding speed against compression efficiency</source>
-            <translation>Balance encoding speed against compression efficiency</translation>
+            <source>Balance encoding speed against compression efficiency. Some hardware encoders use the same settings for multiple presets</source>
+            <translation>Balance encoding speed against compression efficiency. Some hardware encoders use the same settings for multiple presets</translation>
         </message>
         <message>
             <source>Barcode recognition</source>
@@ -1853,8 +1908,16 @@
             <translation>Brush mosaic</translation>
         </message>
         <message>
+            <source>Button size</source>
+            <translation>Button size</translation>
+        </message>
+        <message>
             <source>Cancel</source>
             <translation>Cancel</translation>
+        </message>
+        <message>
+            <source>Cancel crop</source>
+            <translation>Cancel crop</translation>
         </message>
         <message>
             <source>Cancel screenshot</source>
@@ -1935,10 +1998,6 @@
         <message>
             <source>Child elements</source>
             <translation>Child elements</translation>
-        </message>
-        <message>
-            <source>Choose actions that use their usual screenshot workflow</source>
-            <translation>Choose actions that use their usual screenshot workflow</translation>
         </message>
         <message>
             <source>Choose an image for Snow Shot's custom tray menu. Native system menus keep their system appearance. Clear the path to remove this skin</source>
@@ -2077,6 +2136,10 @@
             <translation>Choose the size of the screenshot, pinned, and recording toolbars</translation>
         </message>
         <message>
+            <source>Choose the size of the wheel menu buttons and icons</source>
+            <translation>Choose the size of the wheel menu buttons and icons</translation>
+        </message>
+        <message>
             <source>Choose the source language or detect it automatically</source>
             <translation>Choose the source language or detect it automatically</translation>
         </message>
@@ -2113,12 +2176,12 @@
             <translation>Choose when recognized text can be selected on pinned screenshots</translation>
         </message>
         <message>
-            <source>Choose when to close the screenshot interface and run the action in the background</source>
-            <translation>Choose when to close the screenshot interface and run the action in the background</translation>
-        </message>
-        <message>
             <source>Choose when to play the shutter sound</source>
             <translation>Choose when to play the shutter sound</translation>
+        </message>
+        <message>
+            <source>Choose when to show the captured mouse cursor by default</source>
+            <translation>Choose when to show the captured mouse cursor by default</translation>
         </message>
         <message>
             <source>Choose where images are written for automatic save and copy-file actions</source>
@@ -2207,6 +2270,10 @@
         <message>
             <source>Close the recording controls when export starts</source>
             <translation>Close the recording controls when export starts</translation>
+        </message>
+        <message>
+            <source>Close the screenshot window after selection and finish the action in the background</source>
+            <translation>Close the screenshot window after selection and finish the action in the background</translation>
         </message>
         <message>
             <source>Close window</source>
@@ -2449,6 +2516,10 @@
             <translation>Customize floating toolbar tools</translation>
         </message>
         <message>
+            <source>Customize the image editing action toolbar</source>
+            <translation>Customize the image editing action toolbar</translation>
+        </message>
+        <message>
             <source>Customize the main interface, toolbar rows and custom tray menu</source>
             <translation>Customize the main interface, toolbar rows and custom tray menu</translation>
         </message>
@@ -2649,12 +2720,12 @@
             <translation>Download automatically</translation>
         </message>
         <message>
-            <source>Downscale copied and saved screenshots. Auto preserves selections spanning displays with different scaling factors</source>
-            <translation>Downscale copied and saved screenshots. Auto preserves selections spanning displays with different scaling factors</translation>
-        </message>
-        <message>
             <source>Drag annotation tools to reorder them or stack them in the same toolbar position</source>
             <translation>Drag annotation tools to reorder them or stack them in the same toolbar position</translation>
+        </message>
+        <message>
+            <source>Drag from a blank area to select text in a rectangle</source>
+            <translation>Drag from a blank area to select text in a rectangle</translation>
         </message>
         <message>
             <source>Drag pinned tools to reorder them or stack them in the same toolbar position</source>
@@ -2671,6 +2742,10 @@
         <message>
             <source>Drag tools to reorder, group, or hide them on the floating toolbar</source>
             <translation>Drag tools to reorder, group, or hide them on the floating toolbar</translation>
+        </message>
+        <message>
+            <source>Drag tools to reorder, stack, or hide them on the image editing toolbar</source>
+            <translation>Drag tools to reorder, stack, or hide them on the image editing toolbar</translation>
         </message>
         <message>
             <source>Draw a dashed crosshair at the pointer while guides are enabled</source>
@@ -2885,6 +2960,10 @@
             <translation>Focused window and current display</translation>
         </message>
         <message>
+            <source>Follow guide visibility</source>
+            <translation>Follow guide visibility</translation>
+        </message>
+        <message>
             <source>Follow mouse movement</source>
             <translation>Follow mouse movement</translation>
         </message>
@@ -3025,8 +3104,8 @@
             <translation>Hide other windows</translation>
         </message>
         <message>
-            <source>Hide the selection mask, area type hint, and shortcut hints when a silent action is known at the start</source>
-            <translation>Hide the selection mask, area type hint, and shortcut hints when a silent action is known at the start</translation>
+            <source>Hide the mask and hints while selecting an area</source>
+            <translation>Hide the mask and hints while selecting an area</translation>
         </message>
         <message>
             <source>Hide the toolbar near the left or right screen edge. Hover over the edge control to show it again</source>
@@ -3079,6 +3158,14 @@
         <message>
             <source>Image editing</source>
             <translation>Image editing</translation>
+        </message>
+        <message>
+            <source>Image editing action toolbar</source>
+            <translation>Image editing action toolbar</translation>
+        </message>
+        <message>
+            <source>Image editing toolbar settings</source>
+            <translation>Image editing toolbar settings</translation>
         </message>
         <message>
             <source>Image export</source>
@@ -3491,10 +3578,6 @@
         <message>
             <source>Mouse combinations for screenshot actions</source>
             <translation>Mouse combinations for screenshot actions</translation>
-        </message>
-        <message>
-            <source>Mouse effects frame rate</source>
-            <translation>Mouse effects frame rate</translation>
         </message>
         <message>
             <source>Mouse gestures for screenshots and pinned windows</source>
@@ -3969,8 +4052,8 @@
             <translation>Rapidly drag a pinned window back and forth to show hidden pinned windows in the current group, or hide the other pinned windows when none are hidden</translation>
         </message>
         <message>
-            <source>Re-encode MP4 video to save space. For full SDR recordings, Maximum compression can try several bitrates to find a smaller file that preserves detail</source>
-            <translation>Re-encode MP4 video to save space. For full SDR recordings, Maximum compression can try several bitrates to find a smaller file that preserves detail</translation>
+            <source>Re-encode MP4 video to save space</source>
+            <translation>Re-encode MP4 video to save space</translation>
         </message>
         <message>
             <source>Real-time</source>
@@ -4067,6 +4150,10 @@
         <message>
             <source>Rectangle mosaic</source>
             <translation>Rectangle mosaic</translation>
+        </message>
+        <message>
+            <source>Rectangular text selection when text is displayed</source>
+            <translation>Rectangular text selection when text is displayed</translation>
         </message>
         <message>
             <source>Redo</source>
@@ -4585,10 +4672,6 @@
             <translation>Set how much Ctrl+mouse wheel changes pinned window opacity</translation>
         </message>
         <message>
-            <source>Set how often mouse positions are sampled for effects such as trails. Sampling runs at least as fast as video</source>
-            <translation>Set how often mouse positions are sampled for effects such as trails. Sampling runs at least as fast as video</translation>
-        </message>
-        <message>
             <source>Set quality for image files saved outside the Snow Shot dialog</source>
             <translation>Set quality for image files saved outside the Snow Shot dialog</translation>
         </message>
@@ -4827,10 +4910,6 @@
         <message>
             <source>Show the border on new pinned windows</source>
             <translation>Show the border on new pinned windows</translation>
-        </message>
-        <message>
-            <source>Show the captured mouse cursor by default in new normal screenshots</source>
-            <translation>Show the captured mouse cursor by default in new normal screenshots</translation>
         </message>
         <message>
             <source>Show the floating toolbar on the desktop</source>
@@ -5413,6 +5492,10 @@
             <translation>Use system proxy</translation>
         </message>
         <message>
+            <source>Use the standard screenshot interface for these actions</source>
+            <translation>Use the standard screenshot interface for these actions</translation>
+        </message>
+        <message>
             <source>Use the theme background until customized. Reset text style to restore it</source>
             <translation>Use the theme background until customized. Reset text style to restore it</translation>
         </message>
@@ -5551,10 +5634,6 @@
         <message>
             <source>Zip archives (*.zip);;All files (*.*)</source>
             <translation>Zip archives (*.zip);;All files (*.*)</translation>
-        </message>
-        <message>
-            <source>fps</source>
-            <translation>fps</translation>
         </message>
         <message>
             <source>px</source>

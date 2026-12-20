@@ -1,6 +1,7 @@
 #include "snow_shot/runtime/runtimeactivitytracker.h"
 #include "snow_shot/platform/applicationqos.h"
 #include "snow_shot/storage/capturehistoryrepository.h"
+#include "snow_shot/image/screenshotselectioneffect.h"
 
 #include "snow_shot/storage/persistedselectioncodec.h"
 #include "snow_shot/storage/storagelogging.h"
@@ -481,6 +482,10 @@ bool encodeDraft(const CaptureHistoryDraft& draft, qint64 quota, EncodedDraft* r
         draft.selection.cornerRadius < 0 || draft.selection.cornerRadius > 256 ||
         draft.selection.shadowWidth < 0 || draft.selection.shadowWidth > 64 ||
         draft.selection.borderWidth < 0 || draft.selection.borderWidth > 64 ||
+        draft.selection.shadowOffset !=
+            clampedScreenshotSelectionOffset(draft.selection.shadowOffset) ||
+        draft.selection.borderOffset !=
+            clampedScreenshotSelectionOffset(draft.selection.borderOffset) ||
         !draft.selection.borderColor.isValid() ||
         (draft.selection.borderType != ScreenshotSelectionBorderType::Shadow &&
          draft.selection.borderType != ScreenshotSelectionBorderType::Border) ||
@@ -858,8 +863,8 @@ class CaptureHistoryRepositoryImpl final : public CaptureHistoryRepository {
         if (!output.open(QIODevice::WriteOnly | QIODevice::NewOnly))
             return StorageResult::failure(output.errorString());
         auto removeIncomplete = qScopeGuard([&] { output.remove(); });
-        QByteArray buffer(kMiB, Qt::Uninitialized);
         auto remaining = record.result->encodedBytes;
+        QByteArray buffer(std::min(remaining, kMiB), Qt::Uninitialized);
         while (remaining > 0 && !stopped()) {
             const auto count = input.read(buffer.data(), std::min(remaining, kMiB));
             if (count <= 0)

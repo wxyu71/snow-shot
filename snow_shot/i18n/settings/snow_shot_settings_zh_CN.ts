@@ -670,6 +670,33 @@
         </message>
     </context>
     <context>
+        <name>ImageEditingToolbarEditorSettingsWidget</name>
+        <message>
+            <source>Drag tools here to hide them from the image editing toolbar</source>
+            <translation>将工具拖到此处，即可在图像编辑工具栏中隐藏它们</translation>
+        </message>
+        <message>
+            <source>Drop beside a tool to create a position. Drop above a tool to stack it. The bottom tool stays on the main toolbar row</source>
+            <translation>拖放到工具旁边可新建位置；拖放到工具上方可将其堆叠。最下方的工具会保留在主工具栏上</translation>
+        </message>
+        <message>
+            <source>Hidden image editing toolbar tools</source>
+            <translation>隐藏的图像编辑工具栏工具</translation>
+        </message>
+        <message>
+            <source>Hidden tools</source>
+            <translation>隐藏的工具</translation>
+        </message>
+        <message>
+            <source>Image editing toolbar preview</source>
+            <translation>图像编辑工具栏预览</translation>
+        </message>
+        <message>
+            <source>No hidden tools</source>
+            <translation>没有隐藏的工具</translation>
+        </message>
+    </context>
+    <context>
         <name>LoginItemService</name>
         <message>
             <source>A launch-at-login change is already in progress</source>
@@ -763,6 +790,14 @@
         <message>
             <source>Annotation mode</source>
             <translation>标注模式</translation>
+        </message>
+        <message>
+            <source>Apply crop</source>
+            <translation>应用裁剪</translation>
+        </message>
+        <message>
+            <source>Cancel crop</source>
+            <translation>取消裁剪</translation>
         </message>
         <message>
             <source>Cancel screenshot</source>
@@ -1088,6 +1123,18 @@
         <message>
             <source>Hidden wheel menu tools</source>
             <translation>轮盘菜单的隐藏工具</translation>
+        </message>
+        <message>
+            <source>Large</source>
+            <translation>大</translation>
+        </message>
+        <message>
+            <source>Medium</source>
+            <translation>中</translation>
+        </message>
+        <message>
+            <source>Small</source>
+            <translation>小</translation>
         </message>
         <message>
             <source>Wheel menu preview</source>
@@ -1641,6 +1688,10 @@
             <translation>选择“普通截图”时生效</translation>
         </message>
         <message>
+            <source>Apply crop</source>
+            <translation>应用裁剪</translation>
+        </message>
+        <message>
             <source>Apply to recognized text when editing or copying</source>
             <translation>编辑或复制识别文字时应用</translation>
         </message>
@@ -1741,6 +1792,10 @@
             <translation>焦点窗口全屏时自动禁用</translation>
         </message>
         <message>
+            <source>Automatically downscale exported screenshots based on the display scale factor. Enabling this option will blur the image, so use it with caution</source>
+            <translation>根据显示器缩放自动缩小导出的截图。启用后将导致图像模糊，请谨慎启用</translation>
+        </message>
+        <message>
             <source>Automatically select newly created elements</source>
             <translation>自动选中新创建的元素</translation>
         </message>
@@ -1781,8 +1836,8 @@
             <translation>备份设置</translation>
         </message>
         <message>
-            <source>Balance encoding speed against compression efficiency</source>
-            <translation>平衡编码速度与压缩效率</translation>
+            <source>Balance encoding speed against compression efficiency. Some hardware encoders use the same settings for multiple presets</source>
+            <translation>平衡编码速度与压缩效率。部分硬件编码器的多个预设会使用相同的参数</translation>
         </message>
         <message>
             <source>Barcode recognition</source>
@@ -1853,8 +1908,16 @@
             <translation>画笔马赛克</translation>
         </message>
         <message>
+            <source>Button size</source>
+            <translation>按钮大小</translation>
+        </message>
+        <message>
             <source>Cancel</source>
             <translation>取消</translation>
+        </message>
+        <message>
+            <source>Cancel crop</source>
+            <translation>取消裁剪</translation>
         </message>
         <message>
             <source>Cancel screenshot</source>
@@ -1935,10 +1998,6 @@
         <message>
             <source>Child elements</source>
             <translation>子元素</translation>
-        </message>
-        <message>
-            <source>Choose actions that use their usual screenshot workflow</source>
-            <translation>选择仍按常规截图流程执行的操作</translation>
         </message>
         <message>
             <source>Choose an image for Snow Shot's custom tray menu. Native system menus keep their system appearance. Clear the path to remove this skin</source>
@@ -2077,6 +2136,10 @@
             <translation>选择截图、固定到屏幕和屏幕录制工具栏的大小</translation>
         </message>
         <message>
+            <source>Choose the size of the wheel menu buttons and icons</source>
+            <translation>选择轮盘菜单中按钮和图标的大小</translation>
+        </message>
+        <message>
             <source>Choose the source language or detect it automatically</source>
             <translation>选择源语言或自动检测</translation>
         </message>
@@ -2113,12 +2176,12 @@
             <translation>选择何时可以在固定到屏幕的截图上选择识别出的文本</translation>
         </message>
         <message>
-            <source>Choose when to close the screenshot interface and run the action in the background</source>
-            <translation>选择在哪些场景下关闭截图界面并在后台执行操作</translation>
-        </message>
-        <message>
             <source>Choose when to play the shutter sound</source>
             <translation>选择在哪些截图场景播放快门声</translation>
+        </message>
+        <message>
+            <source>Choose when to show the captured mouse cursor by default</source>
+            <translation>选择默认显示所捕获鼠标指针的场景</translation>
         </message>
         <message>
             <source>Choose where images are written for automatic save and copy-file actions</source>
@@ -2207,6 +2270,10 @@
         <message>
             <source>Close the recording controls when export starts</source>
             <translation>导出开始时关闭录制控件</translation>
+        </message>
+        <message>
+            <source>Close the screenshot window after selection and finish the action in the background</source>
+            <translation>选定区域后，自动关闭截图界面并在后台完成操作</translation>
         </message>
         <message>
             <source>Close window</source>
@@ -2449,6 +2516,10 @@
             <translation>自定义悬浮工具栏中的工具</translation>
         </message>
         <message>
+            <source>Customize the image editing action toolbar</source>
+            <translation>自定义图像编辑操作工具栏</translation>
+        </message>
+        <message>
             <source>Customize the main interface, toolbar rows and custom tray menu</source>
             <translation>自定义主界面、工具栏和自定义托盘菜单</translation>
         </message>
@@ -2649,12 +2720,12 @@
             <translation>自动下载</translation>
         </message>
         <message>
-            <source>Downscale copied and saved screenshots. Auto preserves selections spanning displays with different scaling factors</source>
-            <translation>缩小复制和保存的截图。自动模式保留跨越不同缩放比例显示器的选区</translation>
-        </message>
-        <message>
             <source>Drag annotation tools to reorder them or stack them in the same toolbar position</source>
             <translation>拖动标注工具可重新排序，或将它们堆叠到同一工具栏位置</translation>
+        </message>
+        <message>
+            <source>Drag from a blank area to select text in a rectangle</source>
+            <translation>从空白区域拖动可框选文本</translation>
         </message>
         <message>
             <source>Drag pinned tools to reorder them or stack them in the same toolbar position</source>
@@ -2671,6 +2742,10 @@
         <message>
             <source>Drag tools to reorder, group, or hide them on the floating toolbar</source>
             <translation>拖动工具可调整悬浮工具栏中的顺序、分组或隐藏工具</translation>
+        </message>
+        <message>
+            <source>Drag tools to reorder, stack, or hide them on the image editing toolbar</source>
+            <translation>拖动工具可在图像编辑工具栏中调整顺序、堆叠或隐藏工具</translation>
         </message>
         <message>
             <source>Draw a dashed crosshair at the pointer while guides are enabled</source>
@@ -2885,6 +2960,10 @@
             <translation>焦点窗口和当前显示器</translation>
         </message>
         <message>
+            <source>Follow guide visibility</source>
+            <translation>跟随辅助线显示状态</translation>
+        </message>
+        <message>
             <source>Follow mouse movement</source>
             <translation>跟随鼠标移动</translation>
         </message>
@@ -3025,8 +3104,8 @@
             <translation>隐藏其他窗口</translation>
         </message>
         <message>
-            <source>Hide the selection mask, area type hint, and shortcut hints when a silent action is known at the start</source>
-            <translation>如果开始截图时已确定静默执行，则隐藏选区遮罩、截图区域类型提示和截图快捷键提示</translation>
+            <source>Hide the mask and hints while selecting an area</source>
+            <translation>框选时隐藏遮罩和提示</translation>
         </message>
         <message>
             <source>Hide the toolbar near the left or right screen edge. Hover over the edge control to show it again</source>
@@ -3079,6 +3158,14 @@
         <message>
             <source>Image editing</source>
             <translation>图像编辑</translation>
+        </message>
+        <message>
+            <source>Image editing action toolbar</source>
+            <translation>图像编辑操作工具栏</translation>
+        </message>
+        <message>
+            <source>Image editing toolbar settings</source>
+            <translation>图像编辑工具栏设置</translation>
         </message>
         <message>
             <source>Image export</source>
@@ -3491,10 +3578,6 @@
         <message>
             <source>Mouse combinations for screenshot actions</source>
             <translation>截图操作的鼠标组合</translation>
-        </message>
-        <message>
-            <source>Mouse effects frame rate</source>
-            <translation>鼠标效果帧率</translation>
         </message>
         <message>
             <source>Mouse gestures for screenshots and pinned windows</source>
@@ -3969,8 +4052,8 @@
             <translation>快速来回拖动固定到屏幕的窗口，以显示当前分组中已隐藏的固定到屏幕窗口；如果没有隐藏的窗口，则隐藏其他固定到屏幕窗口</translation>
         </message>
         <message>
-            <source>Re-encode MP4 video to save space. For full SDR recordings, Maximum compression can try several bitrates to find a smaller file that preserves detail</source>
-            <translation>重新编码 MP4 视频以节省空间。导出完整的 SDR 录屏时，“极致压缩”可以尝试多种码率，在保留画面细节的同时缩小文件</translation>
+            <source>Re-encode MP4 video to save space</source>
+            <translation>重新编码 MP4 视频以节省空间</translation>
         </message>
         <message>
             <source>Real-time</source>
@@ -4067,6 +4150,10 @@
         <message>
             <source>Rectangle mosaic</source>
             <translation>矩形马赛克</translation>
+        </message>
+        <message>
+            <source>Rectangular text selection when text is displayed</source>
+            <translation>显示文本时允许框选文本</translation>
         </message>
         <message>
             <source>Redo</source>
@@ -4585,10 +4672,6 @@
             <translation>设置 Ctrl+鼠标滚轮调整固定到屏幕窗口不透明度的步长</translation>
         </message>
         <message>
-            <source>Set how often mouse positions are sampled for effects such as trails. Sampling runs at least as fast as video</source>
-            <translation>设置鼠标轨迹等效果的位置采样频率。采样频率不会低于视频帧率</translation>
-        </message>
-        <message>
             <source>Set quality for image files saved outside the Snow Shot dialog</source>
             <translation>设置在 Snow Shot 对话框以外保存的图像文件质量</translation>
         </message>
@@ -4827,10 +4910,6 @@
         <message>
             <source>Show the border on new pinned windows</source>
             <translation>在新建的固定到屏幕窗口中显示边框</translation>
-        </message>
-        <message>
-            <source>Show the captured mouse cursor by default in new normal screenshots</source>
-            <translation>在新的普通截图中默认显示捕获的鼠标光标</translation>
         </message>
         <message>
             <source>Show the floating toolbar on the desktop</source>
@@ -5413,6 +5492,10 @@
             <translation>使用系统代理</translation>
         </message>
         <message>
+            <source>Use the standard screenshot interface for these actions</source>
+            <translation>选定的操作仍使用常规截图界面</translation>
+        </message>
+        <message>
             <source>Use the theme background until customized. Reset text style to restore it</source>
             <translation>未自定义时使用主题背景颜色。重置文本样式可恢复主题颜色</translation>
         </message>
@@ -5551,10 +5634,6 @@
         <message>
             <source>Zip archives (*.zip);;All files (*.*)</source>
             <translation>Zip 压缩包 (*.zip);;所有文件 (*.*)</translation>
-        </message>
-        <message>
-            <source>fps</source>
-            <translation>帧/秒</translation>
         </message>
         <message>
             <source>px</source>

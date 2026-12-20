@@ -55,6 +55,8 @@ class ConfigurationStore final : public QObject {
     void afterPendingChanges(const std::function<void()>& transition);
     [[nodiscard]] bool isDirty() const;
     [[nodiscard]] bool isWritable() const;
+    // A writable store can temporarily pause mutations during a directory move.
+    [[nodiscard]] bool writesSuspended() const;
     [[nodiscard]] QString lastError() const;
     [[nodiscard]] ConfigurationCompatibility compatibility() const;
 

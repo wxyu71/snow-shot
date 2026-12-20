@@ -96,10 +96,11 @@ ScreenshotExportTaskResult prepareClipboardExport(const screenshot_save_export::
             return ScreenshotExportTaskResult::failure(ScreenshotExportFailureStage::File,
                                                        result.error);
         const auto file = QDir(directory->path()).filePath(filename);
-        if (!screenshot_export_file_transfer::publishExclusive(encoded.path, file, cancelled,
-                                                               &result.error))
+        auto published =
+            screenshot_export_file_transfer::publishClipboardFile(encoded.path, file, cancelled);
+        if (!published.success)
             return ScreenshotExportTaskResult::failure(ScreenshotExportFailureStage::File,
-                                                       result.error);
+                                                       std::move(published.error));
         output = ScreenshotClipboardService::withFile(
             std::move(output), file,
             [directory = std::shared_ptr(std::move(directory))] { directory->retain(); });
@@ -198,10 +199,7 @@ class ImageCompressionWindow final : public ImageExportEditor {
         connect(m_choose, &AdButton::clicked, this, [this] { chooseFile(false); });
         WindowShortcutManager::Binding pasteBinding;
         pasteBinding.id = QStringLiteral("imageCompressionPaste");
-        for (const auto& sequence : QKeySequence::keyBindings(QKeySequence::Paste)) {
-            if (sequence.count() == 1)
-                pasteBinding.keyCombinations.append(sequence[0]);
-        }
+        pasteBinding.shortcuts = snow_shot::shortcuts::standardShortcuts(QKeySequence::Paste);
         pasteBinding.priority = WindowShortcutManager::StandardPriority::WindowCommand;
         pasteBinding.canActivate = [this](const auto& context) {
             const auto* receiver = qobject_cast<QWidget*>(context.receiver);
@@ -619,12 +617,13 @@ class ImageCompressionWindow final : public ImageExportEditor {
                             return ScreenshotExportTaskResult::failure(
                                 ScreenshotExportFailureStage::File, file.error);
                         result.savedPath = file.path;
-                    } else if (screenshot_export_file_transfer::publishExclusive(
-                                   encoded->path, path, cancelled, &result.error)) {
-                        result.savedPath = path;
                     } else {
-                        return ScreenshotExportTaskResult::failure(
-                            ScreenshotExportFailureStage::File, result.error);
+                        auto published = screenshot_export_file_transfer::publishExclusive(
+                            encoded->path, path, cancelled);
+                        if (!published.success)
+                            return ScreenshotExportTaskResult::failure(
+                                ScreenshotExportFailureStage::File, std::move(published.error));
+                        result.savedPath = path;
                     }
                     return result;
                 }

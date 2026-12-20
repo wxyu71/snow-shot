@@ -73,6 +73,26 @@ QJsonArray metadata() {
     return result;
 }
 
+const QStringList& selectionOffsetKeys() {
+    static const QStringList keys{QStringLiteral("screenshot_selection/shadow_offset_x"),
+                                  QStringLiteral("screenshot_selection/shadow_offset_y"),
+                                  QStringLiteral("screenshot_selection/border_offset_x"),
+                                  QStringLiteral("screenshot_selection/border_offset_y")};
+    return keys;
+}
+
+void selectionOffsetsAreSignedIntegers() {
+    for (const auto& key : selectionOffsetKeys()) {
+        require(ConfigurationSchema::defaultValue(key) == 0 &&
+                    ConfigurationSchema::normalize(key, -64).valid &&
+                    ConfigurationSchema::normalize(key, 64).valid &&
+                    !ConfigurationSchema::normalize(key, -65).valid &&
+                    !ConfigurationSchema::normalize(key, 65).valid &&
+                    !ConfigurationSchema::normalize(key, 1.5).valid,
+                "offsets default to zero and require signed integers in range");
+    }
+}
+
 const QStringList& historyViewModeKeys() {
     static const QStringList keys{QStringLiteral("interface/screenshot_history_view_mode"),
                                   QStringLiteral("interface/pinned_window_management_view_mode")};
@@ -592,6 +612,15 @@ void desktopToolLayouts() {
                 "each existing toolbar-only action keeps its edition support");
     }
 
+    const auto sizeKey = radialMenuButtonSizeKey();
+    require(ConfigurationSchema::defaultValue(sizeKey) == QStringLiteral("medium") &&
+                ConfigurationSchema::normalize(sizeKey, QStringLiteral("small")).valid &&
+                ConfigurationSchema::normalize(sizeKey, QStringLiteral("medium")).valid &&
+                ConfigurationSchema::normalize(sizeKey, QStringLiteral("large")).valid &&
+                !ConfigurationSchema::normalize(sizeKey, QStringLiteral("unknown")).valid &&
+                !ConfigurationSchema::normalize(sizeKey, 1).valid,
+            "wheel buttons default to medium and accept only the three named sizes");
+
     const auto key = radialMenuLayoutKey();
     const auto defaults = ConfigurationSchema::defaultValue(key).toArray();
     require(defaults.size() == 16 &&
@@ -675,6 +704,8 @@ int main(int argc, char** argv) {
 #endif
     publicMetadataMatchesOriginal(before);
     historyViewModesAreValidatedAndPersisted();
+    customLayoutSettingsAreValidated();
+    selectionOffsetsAreSignedIntegers();
 #if SNOW_SHOT_ENABLE_TEXT_TRANSLATION
     translationTextSizeIsValidatedAndPersisted();
 #endif

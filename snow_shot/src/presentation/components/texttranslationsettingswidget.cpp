@@ -20,7 +20,7 @@
 #include "widgets/modal.h"
 #include "widgets/input_number.h"
 #include "widgets/tag.h"
-#include "widgets/combo_box.h"
+#include "widgets/select.h"
 #include <QSignalBlocker>
 #include <QEvent>
 #include <QApplication>
@@ -571,7 +571,7 @@ void TextTranslationSettingsWidget::openEditor(const QString& id) {
     static_cast<QVBoxLayout*>(form->layout())->addLayout(grid);
     translateModal();
     providerField.field->syncValue(value.provider);
-    connect(m_provider, &AdComboBox::currentValueChanged, this, [this]() {
+    connect(m_provider, &AdSelect::currentValueChanged, this, [this]() {
         const auto provider = m_provider->currentValue().toString();
         m_inputs[2]->clear();
         m_inputs[3]->clear();
@@ -737,14 +737,14 @@ void TextTranslationSettingsWidget::translateModal() {
         }
         m_formFields[3]->setFieldVisible(!deepL && !deepLX && !googleCloud);
         const QSignalBlocker blocker(m_provider);
-        QVector<AdComboBox::Option> options;
+        QVector<AdSelect::Option> options;
         const QStringList ids{QStringLiteral("deepl"), QStringLiteral("deeplx"),
                               QStringLiteral("baidu"), QStringLiteral("youdao"),
                               QStringLiteral("google-cloud"), QStringLiteral("microsoft")};
         const QStringList names{tr("DeepL"), tr("DeepLX"), tr("Baidu"), tr("Youdao"),
                                 tr("Google Cloud"), tr("Microsoft Translator")};
         for (int i = 0; i < ids.size(); ++i) {
-            AdComboBox::Option option;
+            AdSelect::Option option;
             option.value = ids[i];
             option.label = names[i];
             options.append(option);

@@ -178,6 +178,7 @@ inline bool settingsValue(const settings::SettingsFieldDescriptor& field, const 
         if (custom.renderer != Renderer::DrawingToolbarEditor &&
             custom.renderer != Renderer::ScreenshotToolbarEditor &&
             custom.renderer != Renderer::RecordingToolbarEditor &&
+            custom.renderer != Renderer::ImageEditingToolbarEditor &&
             custom.renderer != Renderer::PinnedToolbarEditor)
             return false;
         const auto decodeLayout = [](const QJsonValue& input,

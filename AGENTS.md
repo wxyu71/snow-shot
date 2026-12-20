@@ -7,6 +7,11 @@
 - `snow-crates/crates/*` – Rust workspace (`snow-capture`, `snow-ocr-process`, …); `snow_rust_ffi/` bundles the C FFI static library consumed by CMake.
 - `cmake/` – shared modules, `vcpkg-overlay-ports/`, `vcpkg-overlay-triplets/`, `test-support/`. `scripts/` – PowerShell entry points. `build/<preset>/` and `.tools/vcpkg/` are generated; never commit them.
 
+## Library Compatibility
+- Design project-owned libraries, crates, and FFI interfaces for Snow Shot. Do not preserve source or binary compatibility for hypothetical external callers.
+- When replacing an API or implementation, find and migrate all in-repo callers, including tests, examples, and benchmarks, in the same change. Remove the superseded API and implementation along with obsolete build options and documentation.
+- Add or retain compatibility code (aliases, forwarding overloads, deprecated entry points, or legacy fallback paths) only when an explicit user request or a concrete Snow Shot requirement calls for it. State which requirement it serves.
+
 ## Build and test
 - Community production: Windows x64 full edition only. Use the pinned toolchain, presets and packaging instructions in `docs/community-windows.md`.
 - Use `scripts/bootstrap.ps1`, `scripts/build.ps1`, and focused CTest/Cargo tests. Benchmarks require the Release performance preset.

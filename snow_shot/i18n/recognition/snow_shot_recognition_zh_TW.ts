@@ -188,6 +188,10 @@
             <translation>正在轉換為 Markdown</translation>
         </message>
         <message>
+            <source>Could not render the translation image</source>
+            <translation>無法算繪翻譯圖片</translation>
+        </message>
+        <message>
             <source>Could not save the text recognition model</source>
             <translation>無法儲存文字辨識模型</translation>
         </message>
@@ -310,6 +314,10 @@
         <message>
             <source>The selected recognition model is unavailable. Choose another model or retry</source>
             <translation>所選辨識模型無法使用。請選擇其他模型或重試</translation>
+        </message>
+        <message>
+            <source>Translating text</source>
+            <translation>正在翻譯文字</translation>
         </message>
         <message>
             <source>Translation failed</source>

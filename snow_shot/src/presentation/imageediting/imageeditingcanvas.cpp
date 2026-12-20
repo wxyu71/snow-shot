@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "snow_shot/presentation/imageeditingcanvas.h"
 #include "snow_shot/presentation/canvasstatusreadout.h"
+#include "snow_shot/shortcuts/shortcutresolver.h"
 #include "snow_shot/presentation/canvastexteditingpreferences.h"
 #include "snow_shot/presentation/screenshotcanvasrenderer.h"
 #include "snow_draw_qt/snow_canvas_overlay_style.h"
@@ -35,7 +36,6 @@ ImageEditingCanvas::ImageEditingCanvas(ImageEditingDocument& document, QWidget* 
     setClearBackgroundEnabled(false);
     setAttribute(Qt::WA_OpaquePaintEvent, false);
     setAutoFillBackground(false);
-    setWheelZoomEnabled(false);
     setMouseTracking(true);
     setMode(Mode::Pan);
     m_zoomReadout->setObjectName(QStringLiteral("imageEditingZoom"));
@@ -241,17 +241,8 @@ void ImageEditingCanvas::wheelEvent(QWheelEvent* event) {
     event->accept();
 }
 void ImageEditingCanvas::keyPressEvent(QKeyEvent* event) {
-    if (event->key() == Qt::Key_Escape && cancelStripDrag()) {
+    if (snow_shot::shortcuts::commandKey(*event) == Qt::Key_Escape && cancelStripDrag()) {
         event->accept();
-        return;
-    }
-    if (!hasActiveTextEditing() &&
-        (event->matches(QKeySequence::Undo) || event->matches(QKeySequence::Redo))) {
-        event->accept();
-        if (event->matches(QKeySequence::Redo))
-            redo();
-        else
-            undo();
         return;
     }
     SnowCanvasWidget::keyPressEvent(event);

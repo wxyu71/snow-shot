@@ -157,6 +157,9 @@ void ScreenshotToolbarWindow::initializePalette() {
     toolPalette->setMoveOptionsToolbarVisible(
         snow_shot::storage::ScreenshotUiSettings().showEditSelectionToolbar());
     resetForNewCapture();
+    // Pooled toolbars receive current settings alongside the canvases at capture start.
+    // A lazily constructed toolbar missed that refresh.
+    host->setCreationStyleDefaults(snow_shot::presentation::screenshotCanvasToolStyleDefaults());
     synchronizeCursorState();
 
     connect(toolPalette, &ScreenshotToolPalette::undoRequested, this,
@@ -474,14 +477,15 @@ void ScreenshotToolbarWindow::resetForNewCapture() {
         setStyleToolbarAboveMain(false);
         host->setStyleToolbarVisible(false);
         host->resetStyleState();
-        host->setCreationStyleDefaults(
-            snow_shot::presentation::screenshotCanvasToolStyleDefaults());
         host->setScrollingScreenshotMode(false);
         host->setActiveTool(ScreenshotToolPalette::Tool::Move);
     }
     setHistoryState(SnowCanvasHistoryState{});
     m_rememberedDrawingToolRestorePending = true;
     if (ScreenshotToolPalette* toolPalette = palette()) {
+        // A detached copy or an inactive recognition view can finish without
+        // publishing its final state to this reused toolbar.
+        toolPalette->resetRecognitionState();
         toolPalette->setSelectionToolbarHidden(
             snow_shot::storage::ScreenshotUiSettings().selectionToolbarHidden());
         toolPalette->setQrCodeState(false, true);
@@ -599,100 +603,11 @@ void ScreenshotToolbarWindow::setSpotlightConfig(const SnowCanvasSpotlightConfig
     }
 }
 
-void ScreenshotToolbarWindow::setOcrBusy(bool busy) {
-    if (ScreenshotToolPalette* toolPalette = palette()) {
-        toolPalette->setOcrBusy(busy);
-    }
-}
-
-void ScreenshotToolbarWindow::setTableBusy(bool busy) {
-    if (ScreenshotToolPalette* toolPalette = palette()) {
-        toolPalette->setTableBusy(busy);
-    }
-}
-
-void ScreenshotToolbarWindow::setTableEditingState(bool available, bool canUndo, bool canRedo,
-                                                   bool canMerge, bool canSplit, bool canReset) {
-    if (ScreenshotToolPalette* toolPalette = palette()) {
-        toolPalette->setTableEditingState(available, canUndo, canRedo, canMerge, canSplit,
-                                          canReset);
-    }
-}
-
-void ScreenshotToolbarWindow::setShowOriginalImage(bool show) {
-    if (auto* toolPalette = palette()) {
-        toolPalette->setShowOriginalImage(show);
-    }
-}
-
-void ScreenshotToolbarWindow::setTextEditingState(bool available, bool editing, bool canUndo,
-                                                  bool canRedo) {
-    if (ScreenshotToolPalette* toolPalette = palette()) {
-        toolPalette->setTextEditingState(available, editing, canUndo, canRedo);
-    }
-}
-
-void ScreenshotToolbarWindow::setTextTranslationState(bool available, bool translating,
-                                                      bool streaming, bool canUndo, bool canRedo,
-                                                      bool canReset, bool originalImage) {
-    if (ScreenshotToolPalette* toolPalette = palette()) {
-        toolPalette->setTextTranslationState(available, translating, streaming, canUndo, canRedo,
-                                             canReset, originalImage);
-    }
-}
-
-void ScreenshotToolbarWindow::setTextTransformSelections(const QString& formatting,
-                                                         const QString& punctuation) {
-    if (ScreenshotToolPalette* toolPalette = palette()) {
-        toolPalette->setTextTransformSelections(formatting, punctuation);
-    }
-}
-
-void ScreenshotToolbarWindow::setTextTargetLanguage(const QString& language) {
-    if (auto* toolPalette = palette())
-        toolPalette->setTextTargetLanguage(language);
-}
-
-void ScreenshotToolbarWindow::setQrBusy(bool busy) {
-    if (ScreenshotToolPalette* toolPalette = palette()) {
-        toolPalette->setQrBusy(busy);
-    }
-}
-
-void ScreenshotToolbarWindow::setImageConversionBusy(bool markdownBusy, bool htmlBusy) {
-    if (auto* toolPalette = palette()) {
-        toolPalette->setImageConversionBusy(markdownBusy, htmlBusy);
-    }
-}
-
-void ScreenshotToolbarWindow::setRecognitionModelState(
-    ScreenshotToolPalette::Tool tool, const ScreenshotRecognitionModelState& state) {
-    if (auto* toolPalette = palette()) {
-        toolPalette->setRecognitionModelState(tool, state);
-    }
-}
-
 void ScreenshotToolbarWindow::setRecognitionEnabled(bool enabled) {
-    setOcrEnabled(enabled);
-    setTableEnabled(enabled);
-    setQrEnabled(enabled);
-}
-
-void ScreenshotToolbarWindow::setOcrEnabled(bool enabled) {
-    if (ScreenshotToolPalette* toolPalette = palette()) {
-        toolPalette->setOcrEnabled(enabled);
-    }
-}
-
-void ScreenshotToolbarWindow::setTableEnabled(bool enabled) {
-    if (ScreenshotToolPalette* toolPalette = palette()) {
-        toolPalette->setTableEnabled(enabled);
-    }
-}
-
-void ScreenshotToolbarWindow::setQrEnabled(bool enabled) {
-    if (ScreenshotToolPalette* toolPalette = palette()) {
-        toolPalette->setQrEnabled(enabled);
+    if (auto* tools = palette()) {
+        tools->setOcrEnabled(enabled);
+        tools->setTableEnabled(enabled);
+        tools->setQrEnabled(enabled);
     }
 }
 
