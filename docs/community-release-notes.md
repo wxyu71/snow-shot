@@ -8,8 +8,9 @@ Windows x64 full edition. Select the online or offline installer; the accompanyi
 
 ## Changes in Beta 4
 
-- Integrates 94 additional official upstream commits through `a8f9a6e`, retaining both upstream and Community history.
+- Integrates 102 additional official upstream commits through `b8443dac`, retaining both upstream and Community history.
 - Reconciles upstream scrolling-capture history with Community OCR history and retention, and keeps independent online OCR and translation setup.
+- Includes the OCR copy confirmation, safer return to the default storage directory, and lower capture/scrolling overhead from the latest upstream batch.
 - Retains the Windows x64 Community defaults, updater trust, and the exclusion of official accounts and paid-service integrations.
 - Includes the earlier Beta 3 candidate changes that were merged but not published.
 - Provides direct online and offline installer download links with SHA-256 sidecars.
@@ -23,7 +24,7 @@ Windows x64 full edition. Select the online or offline installer; the accompanyi
 
 ## Upstream integration
 
-- Preserves the upstream 1.6.9 source history and later official changes through `a8f9a6e`.
+- Preserves the upstream 1.6.9 source history and later official changes through `b8443dac`.
 - Adds bound text and arrow styles, Ctrl endpoint snapping, the configurable wheel menu, inline shortcut and mouse conflict handling, and display-aware HDR capture selection.
 - Keeps Community WebDAV, independent PaddleOCR, four locales, Inno installers and the signed transaction update path.
 
