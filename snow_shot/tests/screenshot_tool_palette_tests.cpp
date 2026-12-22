@@ -729,9 +729,9 @@ void recordingKeyboardOptionsAreIndependentAndLazy() {
                 number->isChecked() && letter->isChecked() && !control->isChecked() &&
                 shortcut->isChecked() && !shortcut->isEnabled(),
             "programmatic keystroke synchronization must not emit user changes");
-    require(palette.setPhysicalScale(1.5) && layout->spacing() == 12 &&
-                number->font().pixelSize() == 21,
-            "materialized keyboard options must follow the toolbar scale");
+    require(palette.setPhysicalScale(1.5) && layout->spacing() == 8 &&
+                number->font().pixelSize() == 14,
+            "materialized keyboard options must retain their own scale");
     RecordingOptionsTranslator translator;
     QCoreApplication::installTranslator(&translator);
     QCoreApplication::processEvents();
@@ -863,9 +863,9 @@ void recordingFollowMouseOptionsAreIndependentAndLazy() {
     palette.setRecordingFollowMouseOptions(false, true, false);
     require(!smooth->isChecked() && jitter->isChecked() && smoothChanges == 1 && jitterChanges == 1,
             "programmatic preference changes update the options without emitting user signals");
-    require(palette.setPhysicalScale(1.5) && layout->spacing() == 12 &&
-                smooth->font().pixelSize() == 21,
-            "open Follow mouse options use the toolbar scale");
+    require(palette.setPhysicalScale(1.5) && layout->spacing() == 8 &&
+                smooth->font().pixelSize() == 14,
+            "open Follow mouse options must retain their own scale");
     RecordingOptionsTranslator translator;
     QCoreApplication::installTranslator(&translator);
     QCoreApplication::processEvents();
@@ -975,6 +975,53 @@ void recordingWebcamShapeOptionsBindState() {
             "starting a recording disables and dismisses webcam options");
 }
 
+constexpr std::pair<const char*, const char*> kRecordingExportOptions[] = {
+    {"screenRecordingFollowMousePopover", "screenRecordingFollowMouseSmoothMovement"},
+    {"screenRecordingKeyboardPopover", "screenRecordingRecordNumberKeys"},
+    {"screenRecordingCursorPopover", "screenRecordingMouseHighlight"},
+    {"screenRecordingWebcamPopover", "screenRecordingWebcamCircle"},
+    {"screenRecordingPostProcessingPopover", "screenRecordingShowPlaybackTime"},
+};
+
+void recordingExportOptionsKeepTheirSizeWhenToolbarShrinks() {
+    ScreenshotToolPalette::Options options;
+    options.showRecordingControls = true;
+    options.recordingDrawingMode = true;
+    ScreenshotToolPalette palette(options);
+    palette.show();
+    palette.prepareForDisplay();
+    QCoreApplication::processEvents();
+
+    for (const auto& [popupName, optionName] : kRecordingExportOptions) {
+        auto* popup = palette.findChild<adqt::widgets::AdPopover*>(QString::fromLatin1(popupName));
+        require(popup && popup->sourceWidget(), "recording options need a toolbar trigger");
+        const int normalHeight = popup->sourceWidget()->height();
+        const auto metrics = [popup, optionName] {
+            QCoreApplication::processEvents();
+            auto* content = popup->contentWidget();
+            require(popup->isVisible() && popup->surfaceWidget() && content && content->layout(),
+                    "recording options must stay open during a toolbar size change");
+            auto* option = content->findChild<QAbstractButton*>(QString::fromLatin1(optionName));
+            require(option, "the recording option must be present");
+            return std::tuple{popup->surfaceWidget()->size(), content->sizeHint(),
+                              content->layout()->spacing(), option->sizeHint(),
+                              option->font().pixelSize()};
+        };
+        popup->show();
+        const auto normal = metrics();
+        require(palette.setPhysicalScale(0.8) && popup->sourceWidget()->height() < normalHeight,
+                "Small must shrink the recording toolbar trigger");
+        require(metrics() == normal, "Small must preserve open recording option sizes");
+        popup->hide();
+        require(!popup->contentWidget(), "closing must release the recording options");
+        popup->show();
+        require(metrics() == normal, "options created with a Small toolbar must keep normal sizes");
+        require(palette.setPhysicalScale(1.0) && metrics() == normal,
+                "restoring Normal must preserve recording option sizes");
+        popup->hide();
+    }
+}
+
 void recordingExportOptionsCloseAfterPointerEditing() {
     ScreenshotToolPalette::Options options;
     options.showRecordingControls = true;
@@ -1017,14 +1064,7 @@ void recordingExportOptionsCloseAfterPointerEditing() {
                          Qt::NoModifier);
         QCoreApplication::sendEvent(target, &move);
     };
-    const std::pair<const char*, const char*> popupOptions[] = {
-        {"screenRecordingFollowMousePopover", "screenRecordingFollowMouseSmoothMovement"},
-        {"screenRecordingKeyboardPopover", "screenRecordingRecordNumberKeys"},
-        {"screenRecordingCursorPopover", "screenRecordingMouseHighlight"},
-        {"screenRecordingWebcamPopover", "screenRecordingWebcamCircle"},
-        {"screenRecordingPostProcessingPopover", "screenRecordingShowPlaybackTime"},
-    };
-    for (const auto& [popupName, optionName] : popupOptions) {
+    for (const auto& [popupName, optionName] : kRecordingExportOptions) {
         auto* popup = palette.findChild<adqt::widgets::AdPopover*>(QString::fromLatin1(popupName));
         require(popup && popup->sourceWidget(), "export option needs a hover trigger");
         auto* trigger = popup->sourceWidget();
@@ -1184,9 +1224,9 @@ void recordingPostProcessingOptionsBindState() {
             "controller updates must reconcile already-open post-processing options");
     palette.setRecordingPostProcessingEffect(QStringLiteral("playback_time"));
     require(palette.setPhysicalScale(1.5), "post-processing scale change must apply");
-    require(button->height() == keyboard->height() && progress->font().pixelSize() == 21 &&
-                popover->contentWidget()->layout()->spacing() == 12,
-            "post-processing button and radio options must follow toolbar scale");
+    require(button->height() == keyboard->height() && progress->font().pixelSize() == 14 &&
+                popover->contentWidget()->layout()->spacing() == 8,
+            "the post-processing button scales with the toolbar while its options stay unchanged");
     requireRecordingButtonLabels();
     require(palette.setPhysicalScale(1.0), "restore the recording toolbar scale");
     auto& language = snow_shot::presentation::LanguageManager::instance();
@@ -2134,8 +2174,13 @@ void recordingExportSettingsAndDrawingAvailabilityFollowSessionState() {
         require(preferences->size() == QSize(controlSize, controlSize),
                 "recording settings must retain the shared toolbar button size at every scale");
         for (QLabel* icon : {trailIcon, clickIcon}) {
+            // Fractional display scaling rounds the raster to whole device pixels.
+            const qreal dpr = icon->devicePixelRatioF();
+            const int pixels = qRound(iconSize * dpr);
+            const auto pixmap = icon->pixmap();
             require(icon->size() == QSize(controlSize, controlSize) &&
-                        icon->pixmap().deviceIndependentSize() == QSizeF(iconSize, iconSize),
+                        pixmap.size() == QSize(pixels, pixels) &&
+                        qFuzzyCompare(pixmap.devicePixelRatio(), dpr),
                     "mouse effect icons should match drawing style controls at every scale");
         }
         for (auto* picker : {trail, click}) {
@@ -7764,6 +7809,92 @@ void scrollingCaptureInterfaceCheckboxFollowsToolbarLayout() {
     }
 }
 
+void scrollingIntervalReversesAutoScroll() {
+    namespace icons = snow_shot::presentation::icons::custom::outlined;
+    ScreenshotToolPalette::Options options;
+    options.showScrollingScreenshotTool = true;
+    ScreenshotToolPalette palette(options);
+    palette.setScrollingScreenshotMode(true);
+    palette.setScrollingAutoScrollIntervalMs(350);
+    palette.show();
+    QApplication::processEvents();
+    auto* interval = dynamic_cast<IconNumericValuePreviewButton*>(
+        palette.findChild<QWidget*>(QStringLiteral("screenshotScrollingAutoScrollIntervalEditor")));
+    require(interval, "the interval editor must exist");
+    const ScreenshotToolPaletteButtonMetrics metrics{32, 24, 1.0};
+    std::unique_ptr<IconNumericValuePreviewButton> reference(
+        createScreenshotToolPaletteIconNumericValueButton(nullptr, nullptr, {}, 350,
+                                                          QStringLiteral("1000ms"), metrics));
+    reference->setValueSuffix(QStringLiteral("ms"));
+    configureScreenshotToolPaletteScrollingIntervalEditor(reference.get(), metrics);
+    const auto checkIcon = [&](const adqt::icons::IconRef& icon) {
+        reference->setIconRef(icon);
+        require(renderButton(*interval) == renderButton(*reference),
+                "the interval icon must show the current scroll direction next to 350ms");
+    };
+    checkIcon(icons::AutoScrollIntervalDown());
+    QList<bool> changes;
+    QObject::connect(&palette, &ScreenshotToolPalette::scrollingAutoScrollReversedChanged,
+                     [&](bool reversed) { changes.append(reversed); });
+    auto* popup = showPopoverForTrigger(interval);
+    const auto reverseCheckbox = [&] {
+        return popup->contentWidget()->findChild<adqt::widgets::AdCheckbox*>(
+            QStringLiteral("screenshotScrollingReverseDirection"));
+    };
+    auto* reverse = reverseCheckbox();
+    auto* slider = numericSlider(popup->contentWidget());
+    require(reverse && slider && reverse->isVisible() && !reverse->isChecked() &&
+                reverse->text() == QStringLiteral("Reverse scroll direction") &&
+                reverse->accessibleName() == reverse->text() &&
+                reverse->geometry().top() > slider->geometry().bottom(),
+            "the unchecked direction option must appear below the interval slider");
+    reverse->click();
+    require(reverse->isChecked() && changes == QList<bool>{true} && slider->value() == 350,
+            "checking reverse must change direction once and leave the interval alone");
+    checkIcon(icons::AutoScrollIntervalUp());
+    auto& language = snow_shot::presentation::LanguageManager::instance();
+    const QString snapshotDirectory =
+        qEnvironmentVariable("SNOW_SHOT_SCROLLING_SETTINGS_SNAPSHOT_DIR");
+    for (const auto& locale : {QStringLiteral("zh_CN"), QStringLiteral("zh_TW"),
+                               QStringLiteral("ru"), QStringLiteral("en_US")}) {
+        require(language.setLanguage(locale), "load reverse direction language");
+        QApplication::processEvents();
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::LayoutRequest);
+        const QString label =
+            QCoreApplication::translate("ScreenshotToolPalette", "Reverse scroll direction");
+        if (!snapshotDirectory.isEmpty()) {
+            const QString file = QStringLiteral("interval-%1.png").arg(locale);
+            require(popup->surfaceWidget()->grab().save(QDir(snapshotDirectory).filePath(file)),
+                    "save the interval popover visual fixture");
+        }
+        require(reverse->text() == label && reverse->accessibleName() == label &&
+                    reverse->isChecked(),
+                "the reverse checkbox must retranslate without losing its check state");
+        require(reverse->width() >= reverse->minimumSizeHint().width(),
+                "the reverse checkbox must fit its translated label");
+    }
+    popup->releasePopupResources();
+    palette.setScrollingRecognitionMode(ScreenshotScrollingRecognitionMode::Horizontal);
+    checkIcon(icons::AutoScrollIntervalLeft());
+    popup = showPopoverForTrigger(interval);
+    reverse = reverseCheckbox();
+    require(reverse && reverse->isChecked(), "reopening the popover must preserve reversal");
+    reverse->click();
+    require(changes == QList<bool>{true, false}, "unchecking reverse must restore forward motion");
+    checkIcon(icons::AutoScrollIntervalRight());
+    reverse->click();
+    popup->hide();
+    palette.setScrollingScreenshotMode(false);
+    palette.setScrollingScreenshotMode(true);
+    interval = dynamic_cast<IconNumericValuePreviewButton*>(
+        palette.findChild<QWidget*>(QStringLiteral("screenshotScrollingAutoScrollIntervalEditor")));
+    require(interval, "the new capture must have an interval editor");
+    checkIcon(icons::AutoScrollIntervalDown());
+    popup = showPopoverForTrigger(interval);
+    reverse = reverseCheckbox();
+    require(reverse && !reverse->isChecked(), "each capture starts with the default direction");
+}
+
 void scrollingScreenshotExposesAxisRecognitionModes() {
     ScreenshotToolPalette::Options options;
     options.showScrollingScreenshotTool = true;
@@ -10205,8 +10336,9 @@ void annotationShortcutCyclesPrimaryOptions() {
          {"Brush mosaic", "Rectangle mosaic", "Auto mosaic"},
          {SnowCanvasTool::PenFilter, SnowCanvasTool::RectangleFilter, SnowCanvasTool::AutoFilter}},
         {Tool::Eraser,
-         {"Element eraser", "Rectangle eraser", "Brush eraser"},
-         {SnowCanvasTool::Eraser, SnowCanvasTool::RectangleEraser, SnowCanvasTool::BrushEraser}},
+         {"Element eraser", "Rectangle eraser", "Brush eraser", "Smart erase"},
+         {SnowCanvasTool::Eraser, SnowCanvasTool::RectangleEraser, SnowCanvasTool::BrushEraser,
+          SnowCanvasTool::SmartEraser}},
     };
     for (const auto& cycle : cycles) {
         palette.setActiveTool(cycle.tool);
@@ -10715,7 +10847,8 @@ void modeSwitchesKeepStyleEditorsInPlace() {
             {"filter-mode", "filter-type", "brush-width", "filter-intensity", "filter-regions"});
         checkFamily({Tool::RectangleHighlight, Tool::BrushHighlight, Tool::RectangleHighlight},
                     {"highlight-mode", "highlight-color", "highlight-border", "brush-width"});
-        checkFamily({Tool::Eraser, Tool::RectangleEraser, Tool::BrushEraser, Tool::Eraser},
+        checkFamily({Tool::Eraser, Tool::RectangleEraser, Tool::BrushEraser, Tool::SmartEraser,
+                     Tool::Eraser},
                     {"eraser-mode", "brush-width"});
     }
 }
@@ -10732,7 +10865,8 @@ void eraserStyleToolbarHeightMatchesOtherTools() {
         palette.setActiveTool(Tool::Shape);
         palette.prepareForDisplay();
         const int shapeHeight = palette.stylePanel()->height();
-        for (Tool tool : {Tool::Eraser, Tool::RectangleEraser, Tool::BrushEraser}) {
+        for (Tool tool :
+             {Tool::Eraser, Tool::RectangleEraser, Tool::BrushEraser, Tool::SmartEraser}) {
             palette.setActiveTool(tool);
             palette.prepareForDisplay();
             require(
@@ -10792,8 +10926,8 @@ void eraserToolsExposeRememberedModesAndIndependentWidth() {
         return selector != nullptr ? selector->findChild<adqt::widgets::AdRadioButtonGroup*>()
                                    : nullptr;
     };
-    require(group() && group()->buttons().size() == 3 && palette.styleToolbarVisible(),
-            "eraser exposes exactly three secondary modes");
+    require(group() && group()->buttons().size() == 4 && palette.styleToolbarVisible(),
+            "eraser exposes four secondary modes");
     QPointer<adqt::widgets::AdButton> summary = palette.findChild<adqt::widgets::AdButton*>(
         QStringLiteral("screenshotBrushEraserStrokeWidthSummary"));
     require(summary && !summary->isEnabled(), "element eraser keeps the brush width disabled");
@@ -10864,6 +10998,133 @@ void eraserToolsExposeRememberedModesAndIndependentWidth() {
             "rejected brush style commits leave creation preferences unchanged");
 }
 
+void smartEraserKeepsMosaicIndependent() {
+    using Tool = ScreenshotToolPalette::Tool;
+    using Button = adqt::widgets::AdButton;
+    const snow_shot::storage::ScreenshotToolbarSettings settings;
+    const auto filterPreferences =
+        snow_shot::presentation::screenshotDrawingTools({QStringLiteral("rectangle-filter")});
+    require(filterPreferences.contains(SnowCanvasTool::SmartEraser) &&
+                filterPreferences.contains(SnowCanvasTool::RectangleFilter),
+            "both rectangular Smart erase entry points follow the same selection preferences");
+    const QString originalEraser = settings.lastEraserTool();
+    const QString originalFilter = settings.lastFilterTool();
+    const QString originalTool = settings.lastDrawingTool();
+    const auto cleanup = qScopeGuard([&] {
+        static_cast<void>(settings.setLastEraserTool(originalEraser));
+        static_cast<void>(settings.setLastFilterTool(originalFilter));
+        static_cast<void>(settings.setLastDrawingTool(originalTool));
+    });
+    require(settings.setLastEraserTool(QStringLiteral("brush-eraser")) &&
+                settings.setLastFilterTool(QStringLiteral("pen-filter")),
+            "start with independent brush modes");
+    ScreenshotToolPalette::Options options;
+    options.showEraserTool = true;
+    options.showFilterTool = true;
+    options.styleDefaults.penFilter.type = SnowCanvasFilterType::GaussianBlur;
+    options.styleDefaults.rectangleFilter.type = SnowCanvasFilterType::SmartErase;
+    ScreenshotToolPalette palette(options);
+    auto* eraser = qobject_cast<Button*>(controlWithTooltip(palette, "Eraser"));
+    auto* mosaic = qobject_cast<Button*>(controlWithTooltip(palette, "Mosaic"));
+    require(eraser && mosaic, "both entry points are present");
+    int requests = 0;
+    QObject::connect(&palette, &ScreenshotToolPalette::smartEraserRequested, [&] { ++requests; });
+    eraser->click();
+    auto* smart = qobject_cast<adqt::widgets::AdRadio*>(controlWithTooltip(palette, "Smart erase"));
+    require(smart && smart->accessibleName() == QStringLiteral("Smart erase") &&
+                !smart->icon().isNull(),
+            "Smart erase has an accessible icon button");
+    smart->click();
+    const auto checkSmart = [&] {
+        auto* selected =
+            qobject_cast<adqt::widgets::AdRadio*>(controlWithTooltip(palette, "Smart erase"));
+        auto* width =
+            palette.findChild<Button*>(QStringLiteral("screenshotBrushEraserStrokeWidthSummary"));
+        require(palette.activeTool() == Tool::SmartEraser && selected && selected->isChecked() &&
+                    eraser->accentRole() == Button::AccentRole::Primary &&
+                    mosaic->accentRole() == Button::AccentRole::Neutral && width &&
+                    !width->isEnabled(),
+                "Smart erase stays in Eraser with brush width disabled");
+    };
+    checkSmart();
+    require(requests == 1 && settings.lastDrawingTool() == QStringLiteral("eraser") &&
+                settings.lastEraserTool() == QStringLiteral("smart-eraser") &&
+                settings.lastFilterTool() == QStringLiteral("pen-filter"),
+            "one click selects Smart erase and remembers only the Eraser mode");
+    mosaic->click();
+    require(palette.activeTool() == Tool::BrushFilter &&
+                palette.creationStyleDefaults().penFilter.type ==
+                    SnowCanvasFilterType::GaussianBlur,
+            "Mosaic keeps its brush and effect");
+    eraser->click();
+    checkSmart();
+    require(settings.setLastFilterTool(QStringLiteral("rectangle-filter")),
+            "remember rectangle Mosaic");
+    mosaic->click();
+    require(palette.activeTool() == Tool::RectangleFilter &&
+                palette.creationStyleDefaults().rectangleFilter.type ==
+                    SnowCanvasFilterType::SmartErase,
+            "Mosaic remains distinct even with the same rectangle effect");
+    require(palette.activateDrawingShortcut(QStringLiteral("eraser")), "return via shortcut");
+    checkSmart();
+    ScreenshotToolPalette restored(options);
+    require(restored.activateDrawingShortcut(QStringLiteral("eraser")) &&
+                restored.activeTool() == Tool::SmartEraser,
+            "rebuilt toolbars restore Smart erase");
+}
+
+void smartEraserIconAndLabelFollowTheToolbar() {
+    using namespace snow_shot::presentation;
+    auto& language = LanguageManager::instance();
+    auto& theme = styles::ThemeManager::instance();
+    const auto originalLanguage = language.languagePreference();
+    const auto originalTheme = theme.themeMode();
+    const auto restore = qScopeGuard([&] {
+        static_cast<void>(language.setLanguage(originalLanguage));
+        theme.setThemeMode(originalTheme);
+        adqt::theme::ThemeManager::instance().applyTo(*qApp);
+    });
+    ScreenshotToolPalette::Options options;
+    options.showEraserTool = true;
+    ScreenshotToolPalette palette(options);
+    palette.setActiveTool(ScreenshotToolPalette::Tool::SmartEraser);
+    palette.show();
+    const auto smartButton = [&] {
+        auto* selector =
+            palette.findChild<QWidget*>(QStringLiteral("screenshotEraserModeSelector"));
+        auto* group =
+            selector ? selector->findChild<adqt::widgets::AdRadioButtonGroup*>() : nullptr;
+        return group ? group->button(static_cast<int>(ScreenshotToolPalette::Tool::SmartEraser))
+                     : nullptr;
+    };
+    for (const bool dark : {false, true}) {
+        theme.setThemeMode(dark ? styles::ThemeMode::Dark : styles::ThemeMode::Light);
+        adqt::theme::ThemeManager::instance().applyTo(*qApp);
+        QCoreApplication::processEvents();
+        const auto* button = smartButton();
+        require(button && button->isVisible() && button->isChecked() &&
+                    !button->icon().pixmap(button->iconSize(), QIcon::Normal, QIcon::On).isNull(),
+                "Smart erase renders in both toolbar themes");
+        if (const auto directory = qEnvironmentVariable("SNOW_ERASER_PREVIEW_DIR");
+            !directory.isEmpty()) {
+            const auto file =
+                dark ? QStringLiteral("eraser-dark.png") : QStringLiteral("eraser-light.png");
+            require(palette.stylePanel()->grab().save(QDir(directory).filePath(file)),
+                    "save the Eraser sub-toolbar preview");
+        }
+    }
+    for (const auto& locale : {QStringLiteral("zh_CN"), QStringLiteral("zh_TW"),
+                               QStringLiteral("ru"), QStringLiteral("en_US")}) {
+        require(language.setLanguage(locale), "load Smart erase translations");
+        QCoreApplication::processEvents();
+        auto* button = smartButton();
+        const auto label = QCoreApplication::translate("ScreenshotToolPalette", "Smart erase");
+        require(button && button->accessibleName() == label &&
+                    tooltipMatches(button->toolTip(), label),
+                "Smart erase tooltip and accessible name follow the Mosaic translation");
+    }
+}
+
 void recordingEraserActivationReturnsToExportSettings() {
     using Tool = ScreenshotToolPalette::Tool;
     const snow_shot::storage::ScreenshotToolbarSettings settings;
@@ -10885,7 +11146,8 @@ void recordingEraserActivationReturnsToExportSettings() {
     for (const auto& [tool, setting] :
          {std::pair{Tool::Eraser, QStringLiteral("eraser")},
           std::pair{Tool::RectangleEraser, QStringLiteral("rectangle-eraser")},
-          std::pair{Tool::BrushEraser, QStringLiteral("brush-eraser")}}) {
+          std::pair{Tool::BrushEraser, QStringLiteral("brush-eraser")},
+          std::pair{Tool::SmartEraser, QStringLiteral("smart-eraser")}}) {
         auto* selector =
             palette.findChild<QWidget*>(QStringLiteral("screenshotEraserModeSelector"));
         auto* group =
@@ -19987,7 +20249,7 @@ void eraserResetRemainsAvailableWithoutSelection() {
             "selection toolbar must end with Delete without a trailing separator");
     for (const auto tool :
          {ScreenshotToolPalette::Tool::Eraser, ScreenshotToolPalette::Tool::RectangleEraser,
-          ScreenshotToolPalette::Tool::BrushEraser}) {
+          ScreenshotToolPalette::Tool::BrushEraser, ScreenshotToolPalette::Tool::SmartEraser}) {
         palette.setActiveTool(tool);
         palette.prepareForDisplay();
         auto* controls = palette.stylePanel()->findChild<QWidget*>(
@@ -20023,13 +20285,17 @@ void eraserResetRemainsAvailableWithoutSelection() {
             require(widget == nullptr || widget->isHidden(),
                     "canvas reset must be the far-right visible eraser control");
         }
+        const int previous = resetCount;
         reset->click();
+        require(resetCount == previous + 1,
+                "each reset click should emit exactly one canvas reset command");
     }
-    require(resetCount == 3, "each reset click should emit exactly one canvas reset command");
+    const int beforeShortcut = resetCount;
     palette.setActiveTool(ScreenshotToolPalette::Tool::Select);
     require(palette.canActivateDrawingShortcut(QStringLiteral("reset_canvas")) &&
                 palette.activateDrawingShortcut(QStringLiteral("reset_canvas")) &&
-                resetCount == 4 && palette.activeTool() == ScreenshotToolPalette::Tool::Select,
+                resetCount == beforeShortcut + 1 &&
+                palette.activeTool() == ScreenshotToolPalette::Tool::Select,
             "canvas reset shortcut must work without selecting an eraser or changing tools");
     const snow_shot::storage::DrawingShortcutSettings settings;
     const auto original = settings.shortcuts(QStringLiteral("reset_canvas"));
@@ -23832,6 +24098,8 @@ int main(int argc, char** argv) try {
         eraserResetRemainsAvailableWithoutSelection();
         eraserStyleToolbarHeightMatchesOtherTools();
         eraserToolsExposeRememberedModesAndIndependentWidth();
+        smartEraserKeepsMosaicIndependent();
+        smartEraserIconAndLabelFollowTheToolbar();
         recordingEraserActivationReturnsToExportSettings();
         return 0;
     }
@@ -24013,6 +24281,7 @@ int main(int argc, char** argv) try {
     }
     if (application.arguments().contains(QStringLiteral("--recording-controls-only"))) {
         recordingExportFormatFitsTranslatedTextAtEachScale();
+        recordingExportOptionsKeepTheirSizeWhenToolbarShrinks();
         recordingExportOptionsCloseAfterPointerEditing();
         recordingSessionStatusMakesInvalidCombinationsUnrepresentable();
         recordingCursorOptionsAreIndependentAndLazy();
@@ -24292,12 +24561,14 @@ int main(int argc, char** argv) try {
         scrollingCaptureInterfaceCheckboxFollowsToolbarLayout();
         scrollingSelectionButtonsDragAndLockAxis();
         scrollingIntervalContentsScaleProportionally();
+        scrollingIntervalReversesAutoScroll();
         scrollingScreenshotExposesAxisRecognitionModes();
         scrollingScreenshotKeepsDrawingToolsAvailable();
         return 0;
     }
     colorPresetEditorsPreserveCommandsAcrossRebinding();
     recordingSessionStatusMakesInvalidCombinationsUnrepresentable();
+    recordingExportOptionsKeepTheirSizeWhenToolbarShrinks();
     recordingPostProcessingOptionsBindState();
     recordingControlsRemainLaidOutAcrossStateChanges();
     translucentColorSwatchesShowCheckerboardUnderlay();
@@ -24327,6 +24598,7 @@ int main(int argc, char** argv) try {
     recognitionToolsKeepDrawingToolsAvailable();
     scrollingSelectionButtonsDragAndLockAxis();
     scrollingCaptureInterfaceCheckboxFollowsToolbarLayout();
+    scrollingIntervalReversesAutoScroll();
     scrollingScreenshotExposesAxisRecognitionModes();
     screenshotResultActionColorsSurviveLayoutRefreshes();
     screenshotResultActionsFollowCustomLayout();
@@ -24376,6 +24648,8 @@ int main(int argc, char** argv) try {
     modeSwitchesKeepStyleEditorsInPlace();
     eraserStyleToolbarHeightMatchesOtherTools();
     eraserToolsExposeRememberedModesAndIndependentWidth();
+    smartEraserKeepsMosaicIndependent();
+    smartEraserIconAndLabelFollowTheToolbar();
     recordingEraserActivationReturnsToExportSettings();
     filterWidthTracksCreationDefaultsInEveryMode();
     filterEditorsRestoreValuesAfterToolSwitch();

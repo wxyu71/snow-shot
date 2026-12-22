@@ -113,7 +113,13 @@ class ScreenshotToolPalette final : public QWidget,
         SpeechBubble,
         Bracket,
         Document,
+        SmartEraser,
     };
+
+    [[nodiscard]] static constexpr bool isEraserVariant(Tool tool) {
+        return tool == Tool::Eraser || tool == Tool::RectangleEraser || tool == Tool::BrushEraser ||
+               tool == Tool::SmartEraser;
+    }
 
     enum class MoveToolPresentation {
         EditSelection,
@@ -598,6 +604,7 @@ class ScreenshotToolPalette final : public QWidget,
     void eraserRequested();
     void rectangleEraserRequested();
     void brushEraserRequested();
+    void smartEraserRequested();
     void filterRequested();
     void rectangleFilterRequested();
     void autoFilterRequested();
@@ -649,6 +656,7 @@ class ScreenshotToolPalette final : public QWidget,
     void scrollingSelectionMoveUpdated(QPointF globalPosition);
     void scrollingSelectionMoveFinished();
     void scrollingAutoScrollChanged(bool enabled);
+    void scrollingAutoScrollReversedChanged(bool reversed);
     void scrollingAutoScrollIntervalMsChanged(int milliseconds);
     void scrollingCaptureInterfaceChanged(bool enabled);
     void screenRecordRequested();
@@ -873,6 +881,7 @@ class ScreenshotToolPalette final : public QWidget,
     void updateHistoryActionAvailability();
     void updateTextRecognitionBusy();
     void updateScrollingRecognitionButtons();
+    void updateScrollingAutoScrollDirection();
     void updateSelectionOpacityIcon();
     void refreshThemeDependentIcons();
     void synchronizeFilterModeGroups(Tool tool);
@@ -1296,6 +1305,8 @@ class ScreenshotToolPalette final : public QWidget,
     bool m_scrollingCaptureInterface = true;
     int m_scrollingAutoScrollIntervalMs = kScreenshotScrollingAutoScrollIntervalDefault;
     IconNumericValuePreviewButton* m_scrollingAutoScrollIntervalEditor = nullptr;
+    QPointer<adqt::widgets::AdCheckbox> m_scrollingReverseDirectionCheckbox;
+    bool m_scrollingAutoScrollReversed = false;
     bool m_scrollingAutoScroll = false;
     adqt::widgets::AdButton* m_scrollingAutoScrollButton = nullptr;
     ScreenshotScrollingRecognitionMode m_scrollingRecognitionMode =
