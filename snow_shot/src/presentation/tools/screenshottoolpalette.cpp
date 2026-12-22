@@ -9811,20 +9811,6 @@ void ScreenshotToolPalette::setImageConversionEnabled(bool enabled) {
 #endif
 }
 
-void ScreenshotToolPalette::setImageConversionBusy(bool markdownBusy, bool htmlBusy) {
-#if SNOW_SHOT_ENABLE_IMAGE_CONVERSION
-    if (m_markdownButton != nullptr)
-        m_markdownButton->setBusy(markdownBusy);
-    if (m_htmlButton != nullptr) {
-        m_htmlButton->setBusy(htmlBusy);
-    }
-    refreshActionToolGroups();
-#else
-    Q_UNUSED(markdownBusy);
-    Q_UNUSED(htmlBusy);
-#endif
-}
-
 #if SNOW_SHOT_ENABLE_TABLE_RECOGNITION
 void ScreenshotToolPalette::createTableRecognitionActionFamily() {
     if (m_selectActionLayout == nullptr || m_tableMergeButton != nullptr) {
