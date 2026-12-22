@@ -351,7 +351,7 @@ jobs:
           else
             base="$head^"
           fi
-          # Preserve literal blank unified-diff context markers in the two
+          # Preserve literal blank unified-diff context markers in the
           # reviewed upstream patches. All other diagnostics remain blocking.
           python3 - "$base" "$head" <<'PY'
           import subprocess
@@ -360,6 +360,8 @@ jobs:
           patches = {
               "cmake/vcpkg-overlay-ports/crashpad/windows-initial-client-exit.patch":
                   "9bc9078562ab68239d1e7af66a17f57918ac8fae",
+              "cmake/vcpkg-overlay-ports/ffmpeg/0058-fix-videotoolbox-sparse-timing.patch":
+                  "bf543399af7be98063056cac800b25004709a22b",
               "cmake/vcpkg-overlay-ports/ffmpeg/0059-recording-encoder-effort.patch":
                   "8d90b89cadaff7e23065fe12ed1cf8c047110007",
           }
