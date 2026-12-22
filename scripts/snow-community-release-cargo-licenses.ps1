@@ -14,12 +14,18 @@ function Get-SnowShotReleaseCargoLicensePlan {
     $mcp = Join-Path $RepoRoot 'snow_shot/rust/snow-shot-mcp/Cargo.toml'
     $updater = Join-Path $RepoRoot 'snow_shot/rust/snow-shot-updater/Cargo.toml'
     $manifests = @($ffi, $ocr, $mcp)
-    if (-not $Store) { $manifests += $updater }
+    $options = @{
+        $ffi = @('--features', 'full')
+        $ocr = @('--no-default-features', '--features', 'crash-diagnostics,gpu')
+    }
+    if ($Store) {
+        $options[$mcp] = @('--features', 'store')
+    } else {
+        $manifests += $updater
+        $options[$updater] = @('--features', 'crash-diagnostics')
+    }
     return [pscustomobject]@{
         Manifests = [string[]]$manifests
-        Options = @{
-            $ffi = @('--features', 'selected-text,language-detection')
-            $ocr = @('--no-default-features', '--features', 'crash-diagnostics,gpu')
-        }
+        Options = $options
     }
 }

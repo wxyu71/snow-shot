@@ -1721,11 +1721,7 @@ void screenshotUiSchemaRepairsStructuredValues() {
             QJsonObject{
                 {QStringLiteral("positions"),
                  QJsonArray{
-                     QJsonArray{
-                         QStringLiteral("convert-to-html"), QStringLiteral("convert-to-markdown"),
-                         QStringLiteral("latex-recognition"), QStringLiteral("barcode-recognition"),
-                         QStringLiteral("document-recognition"),
-                         QStringLiteral("table-recognition")},
+                     QJsonArray{QStringLiteral("convert-to-markdown")},
                      QJsonArray{QStringLiteral("record-screen")},
                      QJsonArray{QStringLiteral("pin-window-to-screen"),
                                 QStringLiteral("pin-to-screen")},
@@ -1744,7 +1740,7 @@ void screenshotUiSchemaRepairsStructuredValues() {
                  }},
                 {QStringLiteral("hidden"), QJsonArray{}},
             },
-        "default action toolbar groups conversions with barcode and table recognition");
+        "default action toolbar keeps the Community Online OCR action");
 
     const auto validColor = storage::ConfigurationSchema::normalize(
         QStringLiteral("screenshot_ui/cursor_guide_line_color"), QStringLiteral("#abcdef80"));
@@ -1883,10 +1879,9 @@ void screenshotUiSchemaRepairsStructuredValues() {
                         QStringLiteral("airdrop"),
 #endif
                         QStringLiteral("print"), QStringLiteral("quick-save"),
-                        QStringLiteral("save-as-file"), QStringLiteral("document-recognition"),
-                        QStringLiteral("table-recognition"), QStringLiteral("convert-to-markdown"),
-                        QStringLiteral("latex-recognition"), QStringLiteral("convert-to-html")},
+                        QStringLiteral("save-as-file")},
                     QJsonArray{QStringLiteral("record-screen")},
+                    QJsonArray{QStringLiteral("convert-to-markdown")},
                     QJsonArray{QStringLiteral("pin-window-to-screen"),
                                QStringLiteral("pin-to-screen")},
                     QJsonArray{QStringLiteral("text-translation")},
@@ -1896,19 +1891,13 @@ void screenshotUiSchemaRepairsStructuredValues() {
                     QJsonArray{QStringLiteral("copy")},
                 } &&
             actionLayout.value(QStringLiteral("hidden")).toArray() ==
-                QJsonArray{QStringLiteral("barcode-recognition"),
-                           QStringLiteral("text-recognition")},
+                QJsonArray{QStringLiteral("text-recognition")},
         "action toolbar normalization must drop invalid entries, prefer visible membership, and "
         "append missing tools in default positions");
 
     const QJsonObject allHiddenActionLayout{
         {QStringLiteral("positions"), QJsonArray{}},
-        {QStringLiteral("hidden"), QJsonArray{QStringLiteral("barcode-recognition"),
-                                              QStringLiteral("table-recognition"),
-                                              QStringLiteral("document-recognition"),
-                                              QStringLiteral("convert-to-markdown"),
-                                              QStringLiteral("convert-to-html"),
-                                              QStringLiteral("latex-recognition"),
+        {QStringLiteral("hidden"), QJsonArray{QStringLiteral("convert-to-markdown"),
                                               QStringLiteral("record-screen"),
                                               QStringLiteral("pin-window-to-screen"),
                                               QStringLiteral("pin-to-screen"),
@@ -2047,11 +2036,9 @@ void screenshotUiAdaptersRoundTripTypedValues() {
     const storage::ScreenshotToolbarLayout actionLayout{
         {{QStringLiteral("image-editing"), QStringLiteral("upload-to-cloud"),
           QStringLiteral("quick-save"), QStringLiteral("save-as-file"),
-          QStringLiteral("record-screen")},
-         {QStringLiteral("document-recognition"), QStringLiteral("table-recognition")}},
-        {QStringLiteral("barcode-recognition"), QStringLiteral("pin-window-to-screen"),
+          QStringLiteral("record-screen")}},
+        {QStringLiteral("pin-window-to-screen"),
          QStringLiteral("pin-to-screen"), QStringLiteral("convert-to-markdown"),
-         QStringLiteral("convert-to-html"), QStringLiteral("latex-recognition"),
          QStringLiteral("text-recognition"), QStringLiteral("text-translation"),
          QStringLiteral("scrolling-screenshot"), QStringLiteral("print"),
 #ifdef Q_OS_MACOS
@@ -2067,7 +2054,7 @@ void screenshotUiAdaptersRoundTripTypedValues() {
     const auto pinnedKind = storage::ScreenshotToolbarLayoutKind::PinnedActionTools;
     const auto pinnedDefault = toolbar.layout(pinnedKind);
     require(pinnedDefault.positions.size() == 8 && pinnedDefault.hidden.isEmpty() &&
-                pinnedDefault.positions.first().last() == QStringLiteral("table-recognition") &&
+                pinnedDefault.positions.first() == QStringList{QStringLiteral("convert-to-markdown")} &&
                 pinnedDefault.positions.last() == QStringList{QStringLiteral("confirm")},
             "pinned defaults must expose configurable section dividers and Confirm Edit");
     // This valid layout resembles a historical screenshot default; pinned layouts must not migrate.
@@ -2079,7 +2066,12 @@ void screenshotUiAdaptersRoundTripTypedValues() {
          {QStringLiteral("text-recognition")},
          {QStringLiteral("text-translation")}},
         {}};
+    // Keep the original unsupported IDs in the input, but only eligible
+    // Community actions may survive migration, in their original group order.
     auto upgradedPinned = pinnedLayout;
+    upgradedPinned.positions = {{QStringLiteral("convert-to-markdown")},
+                                {QStringLiteral("text-recognition")},
+                                {QStringLiteral("text-translation")}};
     upgradedPinned.positions.append({QStringLiteral("separator")});
     upgradedPinned.positions.append(
         {QStringLiteral("image-editing"), QStringLiteral("upload-to-cloud"),
@@ -2210,7 +2202,7 @@ void imageEditingToolbarLayoutPersistsIndependently() {
     require(defaults.positions.size() == 11 && defaults.hidden.isEmpty() &&
                 defaults.positions.at(0) == QStringList{QStringLiteral("crop-rows")} &&
                 defaults.positions.at(3) == QStringList{QStringLiteral("expand-columns")} &&
-                defaults.positions.at(4).constLast() == QStringLiteral("table-recognition") &&
+                defaults.positions.at(4) == QStringList{QStringLiteral("convert-to-markdown")} &&
                 defaults.positions.at(5) == QStringList{QStringLiteral("pin-to-screen")} &&
                 defaults.positions.at(9).constLast() == QStringLiteral("save-as-file") &&
                 defaults.positions.at(10) == QStringList{QStringLiteral("copy")},
@@ -2228,8 +2220,13 @@ void imageEditingToolbarLayoutPersistsIndependently() {
     auto malformed = custom;
     malformed.positions.first().append({QStringLiteral("confirm"), QStringLiteral("image-editing"),
                                         QStringLiteral("cancel"),
-                                        QStringLiteral("pin-window-to-screen")});
+                                        QStringLiteral("pin-window-to-screen"),
+                                        QStringLiteral("convert-to-html"),
+                                        QStringLiteral("barcode-recognition")});
     malformed.hidden.append(crop);
+    malformed.hidden.append({QStringLiteral("document-recognition"),
+                             QStringLiteral("latex-recognition"),
+                             QStringLiteral("table-recognition")});
     require(toolbar.setLayout(kind, malformed) && toolbar.layout(kind) == custom &&
                 app.flushNow().success,
             "the image editor discards foreign actions and duplicates");

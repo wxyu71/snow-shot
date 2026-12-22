@@ -126,7 +126,7 @@ void customLayoutSettingsAreValidated() {
 
 #ifdef Q_OS_WIN
 // The original author baseline is intentionally immutable. Only the five
-// reviewed Community-disabled toolbar actions may disappear from three
+// reviewed Community-disabled toolbar actions may disappear from four
 // affected Full-edition layouts. Compare all remaining data exactly.
 QJsonObject communityToolbarBaseline(QJsonObject entry) {
     if (snow_shot::app::edition::isMini)
@@ -136,7 +136,8 @@ QJsonObject communityToolbarBaseline(QJsonObject entry) {
     const QString floating = QStringLiteral("floating_toolbar/layout");
     const QString pinned = QStringLiteral("pin_to_screen/action_tools_layout");
     const QString screenshot = QStringLiteral("screenshot_toolbar/action_tools_layout");
-    if (key != floating && key != pinned && key != screenshot)
+    const QString imageEditing = QStringLiteral("image_editing/action_tools_layout");
+    if (key != floating && key != pinned && key != screenshot && key != imageEditing)
         return entry;
 
     const QSet<QString> unavailable{
@@ -174,6 +175,11 @@ QJsonObject communityToolbarBaseline(QJsonObject entry) {
                   withoutUnavailable(layout.value(QStringLiteral("hidden")).toArray()));
     require(removed == expectedRemoved,
             "frozen toolbar baseline must retain exactly the reviewed disabled Community actions");
+    const auto migrated =
+        ConfigurationSchema::normalize(key, entry.value(QStringLiteral("defaultValue")));
+    require(migrated.valid && migrated.changed && migrated.value == layout &&
+                !ConfigurationSchema::normalize(key, migrated.value).changed,
+            "legacy toolbar migration removes only the disabled actions and preserves group order");
     entry.insert(QStringLiteral("defaultValue"), layout);
     return entry;
 }

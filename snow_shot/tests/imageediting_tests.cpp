@@ -2368,16 +2368,16 @@ void runImageEditingTests() {
         floating->findChild<adqt::widgets::AdButton*>(QStringLiteral("imageEditingCropColumns"));
     auto* mainPanel = window.palette()->mainPanel();
     const auto verifyCropButtons = [&](bool reversed = false) {
-        adqt::widgets::AdButton* tableButton = nullptr;
+        adqt::widgets::AdButton* recognitionButton = nullptr;
         for (auto* button : mainPanel->findChildren<adqt::widgets::AdButton*>()) {
             if (button->isVisible() && button->property("screenshotToolbarPositionItems")
                                            .toStringList()
-                                           .contains(QStringLiteral("table-recognition"))) {
-                tableButton = button;
+                                           .contains(QStringLiteral("convert-to-markdown"))) {
+                recognitionButton = button;
                 break;
             }
         }
-        require(rowButton && columnButton && tableButton,
+        require(rowButton && columnButton && recognitionButton,
                 "editor crop and recognition buttons exist");
         require(rowButton->parentWidget() == mainPanel &&
                     columnButton->parentWidget() == mainPanel && rowButton->isVisible() &&
@@ -2386,19 +2386,19 @@ void runImageEditingTests() {
         require(rowButton->text().isEmpty() && columnButton->text().isEmpty() &&
                     rowButton->iconRef().isValid() && columnButton->iconRef().isValid(),
                 "crop actions use icons without text");
-        require(rowButton->size() == tableButton->size() &&
-                    columnButton->size() == tableButton->size(),
+        require(rowButton->size() == recognitionButton->size() &&
+                    columnButton->size() == recognitionButton->size(),
                 "crop buttons match the toolbar metrics");
         const QRect rowGeometry(rowButton->mapTo(mainPanel, QPoint{}), rowButton->size());
         const QRect columnGeometry(columnButton->mapTo(mainPanel, QPoint{}), columnButton->size());
-        const QRect tableGeometry(tableButton->mapTo(mainPanel, QPoint{}), tableButton->size());
-        const bool ordered = reversed ? tableGeometry.right() < columnGeometry.left() &&
+        const QRect recognitionGeometry(recognitionButton->mapTo(mainPanel, QPoint{}), recognitionButton->size());
+        const bool ordered = reversed ? recognitionGeometry.right() < columnGeometry.left() &&
                                             columnGeometry.right() < rowGeometry.left()
                                       : rowGeometry.right() < columnGeometry.left() &&
-                                            columnGeometry.right() < tableGeometry.left();
-        require(ordered && rowGeometry.y() == tableGeometry.y() &&
-                    columnGeometry.y() == tableGeometry.y(),
-                "crop and table recognition positions follow the configured order");
+                                            columnGeometry.right() < recognitionGeometry.left();
+        require(ordered && rowGeometry.y() == recognitionGeometry.y() &&
+                    columnGeometry.y() == recognitionGeometry.y(),
+                "crop and Online OCR positions follow the configured order");
     };
     verifyCropButtons();
     const auto savedActionLayout = snow_shot::storage::ScreenshotToolbarSettings().layout(
