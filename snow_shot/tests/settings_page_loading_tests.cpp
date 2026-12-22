@@ -20,7 +20,6 @@
 #include "snow_shot/storage/configurationarchive.h"
 #include "widgets/scroll_area.h"
 #include "widgets/color_picker.h"
-#include "widgets/combo_box.h"
 #include "widgets/select.h"
 #include "widgets/slider.h"
 #include <QListView>
@@ -595,12 +594,12 @@ void communityCloudOcrSettings(const settings::SettingsRegistry& registry,
     // custom controls after construction; the constructor-local name is replaced.
     auto* widget = page.findChild<QWidget*>(settings::generatedObjectName(
         QStringLiteral("settings-item"), QStringLiteral("text-recognition.cloud-ocr")));
-    auto* engine = page.findChild<adqt::widgets::AdComboBox*>(QStringLiteral("onlineOcrEngine"));
+    auto* engine = page.findChild<adqt::widgets::AdSelect*>(QStringLiteral("onlineOcrEngine"));
     auto* output =
-        page.findChild<adqt::widgets::AdComboBox*>(QStringLiteral("onlineOcrOutputFormat"));
+        page.findChild<adqt::widgets::AdSelect*>(QStringLiteral("onlineOcrOutputFormat"));
     auto* endpoint = page.findChild<QLineEdit*>(QStringLiteral("paddleOcrApiUrl"));
     auto* token = page.findChild<QLineEdit*>(QStringLiteral("paddleOcrAccessToken"));
-    auto* model = page.findChild<adqt::widgets::AdComboBox*>(QStringLiteral("paddleOcrModel"));
+    auto* model = page.findChild<adqt::widgets::AdSelect*>(QStringLiteral("paddleOcrModel"));
     auto* save = page.findChild<QPushButton*>(QStringLiteral("paddleOcrSave"));
     auto* advanced = page.findChild<QPushButton*>(QStringLiteral("paddleOcrAdvanced"));
     auto* testConnection = page.findChild<QPushButton*>(QStringLiteral("paddleOcrTestConnection"));
@@ -608,10 +607,15 @@ void communityCloudOcrSettings(const settings::SettingsRegistry& registry,
     require(widget && output && endpoint && token && model && advanced && testConnection &&
                 status,
             "Online OCR settings materialize the real PaddleOCR controls");
-    require(page.findChild<adqt::widgets::AdComboBox*>(QStringLiteral("onlineOcrVisionModel")) ==
+    require(page.findChild<adqt::widgets::AdSelect*>(QStringLiteral("onlineOcrVisionModel")) ==
                     nullptr &&
                 !engine && !save,
             "Community Online OCR has no redundant engine selector or Save button");
+    for (const auto* select : {output, model}) {
+        require(select->mode() == adqt::widgets::AdSelect::Mode::Single &&
+                    !select->searchEnabled() && !select->allowClear(),
+                "PaddleOCR model and output controls remain fixed single-choice selectors");
+    }
     require(!model->isVisible() && !output->isVisible(),
             "Online OCR advanced settings are initially collapsed");
     advanced->click();

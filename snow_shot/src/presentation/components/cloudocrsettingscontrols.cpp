@@ -1,7 +1,7 @@
 #include "snow_shot/presentation/components/cloudocrsettingscontrols.h"
 
 #include "widgets/button.h"
-#include "widgets/combo_box.h"
+#include "widgets/select.h"
 #include "widgets/input_line_edit.h"
 #include "widgets/input_password_edit.h"
 
@@ -11,23 +11,23 @@ namespace snow_shot::presentation::components {
 using namespace adqt::widgets;
 
 CloudOcrSelect createCloudOcrSelect(QWidget* parent) {
-    auto* editor = new AdComboBox(parent);
-    editor->setSearchable(false);
-    editor->setEditable(false);
+    auto* editor = new AdSelect(parent);
+    editor->setMode(AdSelect::Mode::Single);
+    editor->setSearchEnabled(false);
     editor->setAllowClear(false);
     return {
         editor,
         [editor] { return editor->currentValue().toString(); },
         [editor](const QString& value) { editor->setCurrentValue(value); },
         [editor](const CloudOcrChoices& choices) {
-            QVector<AdComboBox::Option> options;
+            QVector<AdSelect::Option> options;
             options.reserve(choices.size());
             for (const auto& choice : choices)
                 options.append({choice.first, choice.second});
             editor->setOptions(options);
         },
         [editor](QObject* receiver, std::function<void()> callback) {
-            QObject::connect(editor, &AdComboBox::currentValueChanged, receiver,
+            QObject::connect(editor, &AdSelect::currentValueChanged, receiver,
                              [callback = std::move(callback)] { callback(); });
         },
     };

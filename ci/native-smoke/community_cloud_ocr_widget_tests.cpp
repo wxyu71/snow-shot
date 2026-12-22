@@ -2,11 +2,11 @@
 #include "snow_shot/presentation/components/cloudocrsettingswidget.h"
 
 #ifdef SNOW_CLOUD_OCR_ADQT_TEST
-#include "widgets/combo_box.h"
+#include "widgets/select.h"
 #include "widgets/button.h"
 #include "widgets/input_line_edit.h"
 #include "widgets/input_password_edit.h"
-using OcrCombo = adqt::widgets::AdComboBox;
+using OcrCombo = adqt::widgets::AdSelect;
 #else
 #include <QComboBox>
 using OcrCombo = QComboBox;
@@ -108,6 +108,11 @@ class CommunityCloudOcrWidgetTests final : public QObject {
         QVERIFY(test);
         QVERIFY(status);
 #ifdef SNOW_CLOUD_OCR_ADQT_TEST
+        for (const auto* select : {output, model}) {
+            QCOMPARE(select->mode(), OcrCombo::Mode::Single);
+            QVERIFY(!select->searchEnabled());
+            QVERIFY(!select->allowClear());
+        }
         QVERIFY(qobject_cast<adqt::widgets::AdLineEdit*>(endpoint));
         QVERIFY(qobject_cast<adqt::widgets::AdPasswordEdit*>(token));
         QVERIFY(qobject_cast<adqt::widgets::AdButton*>(advanced));
