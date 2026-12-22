@@ -11,7 +11,6 @@
 #include "antd_icons.h"
 #include "icon_renderer.h"
 #include "widgets/button.h"
-#include "widgets/divider.h"
 #include "widgets/progress.h"
 #include "widgets/spin.h"
 #include "theme/theme.h"
@@ -33,7 +32,6 @@
 #include <QVBoxLayout>
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <utility>
 
@@ -42,7 +40,8 @@ namespace styles = snow_shot::presentation::styles;
 namespace custom = snow_shot::presentation::icons::custom;
 namespace outlined = adqt::icons::antd::outlined;
 using adqt::widgets::AdButton;
-using adqt::widgets::AdDivider;
+using adqt::widgets::AdProgress;
+using adqt::widgets::AdSpin;
 
 // Link palettes are derived from an opaque seed, while the text tokens use alpha.
 QColor linkColor(const QColor& text, const QColor& surface) {
@@ -122,110 +121,14 @@ AdButton* aboutButton(QWidget* parent, const QString& name, AdButton::ButtonStyl
     return button;
 }
 
-class AboutHeroSurface final : public QFrame {
-  public:
-    explicit AboutHeroSurface(QWidget* parent) : QFrame(parent) {}
-
-    void setTheme(const styles::ThemeColorScheme& scheme) {
-        const bool dark = scheme.appearance == styles::ThemeAppearance::Dark;
-        const QColor sky(dark ? "#497da9" : "#c5e3fa");
-        m_start = blendAboutColor(sky, scheme.map.colorBgContainer, dark ? 0.22 : 0.30);
-        m_end = blendAboutColor(sky, scheme.map.colorBgContainer, dark ? 0.05 : 0.04);
-        m_radius = styles::buildMainWindowComponentMetricToken(scheme).cardRadius;
-        update();
-    }
-
-  protected:
-    void paintEvent(QPaintEvent*) override {
-        QPainter painter(this);
-        painter.setRenderHint(QPainter::Antialiasing);
-        QPainterPath path;
-        path.addRoundedRect(QRectF(rect()), m_radius, m_radius);
-        path.addRect(QRectF(0, m_radius, width(), height() - m_radius));
-        path.setFillRule(Qt::WindingFill);
-        QLinearGradient gradient(rect().topLeft(), QPointF(rect().left(), rect().bottom()));
-        gradient.setColorAt(0, styles::mainWindowBackgroundColor(this, m_start));
-        gradient.setColorAt(1, styles::mainWindowBackgroundColor(this, m_end));
-        painter.fillPath(path, gradient);
-    }
-
-  private:
-    QColor m_start;
-    QColor m_end;
-    int m_radius = 10;
-};
-
-class AboutArtwork final : public QWidget {
-  public:
-    explicit AboutArtwork(QWidget* parent) : QWidget(parent) {
-        setObjectName(QStringLiteral("aboutArtwork"));
-        setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
-        setAttribute(Qt::WA_TransparentForMouseEvents);
-        QFile file(QStringLiteral(":/snow_shot/about/illustration.svg"));
-        if (file.open(QIODevice::ReadOnly)) {
-            m_source = file.readAll();
-        }
-    }
-
-    void refresh(const styles::ThemeColorScheme& scheme) {
-        QByteArray svg = m_source;
-        const auto translated = [](const char* source) {
-            return QCoreApplication::translate("AboutPageWidget", source).toHtmlEscaped().toUtf8();
-        };
-        svg.replace("{{product}}",
-                    snow_shot::app::edition::isMini
-                        ? snow_shot::app::edition::productName().toHtmlEscaped().toUtf8()
-                        : translated(QT_TRANSLATE_NOOP("AboutPageWidget", "Snow Shot")));
-        svg.replace("{{moment}}",
-                    translated(QT_TRANSLATE_NOOP("AboutPageWidget", "Make every moment clear")));
-        svg.replace("{{ocr}}",
-                    translated(QT_TRANSLATE_NOOP("AboutPageWidget", "Text recognition")));
-        svg.replace("{{pixels}}", translated(QT_TRANSLATE_NOOP("AboutPageWidget",
-                                                               "Turn pixels into usable text")));
-        svg.replace("{{font}}", font().family().toHtmlEscaped().toUtf8());
-        if (scheme.appearance == styles::ThemeAppearance::Dark) {
-            // Scene colors complement the dark theme without changing the original brand mark.
-            svg.replace("#DDEFFF", "#253E57");
-            svg.replace("#F5F9FF", "#253349");
-            svg.replace("#D3DEFA", "#485879");
-            svg.replace("#B7CDEF", "#374C6A");
-            svg.replace("#F8FBFF", "#9BACCD");
-            svg.replace("#F3F8FF", "#526684");
-            svg.replace("#E5D6FF", "#5B427B");
-            svg.replace("#9254DE", "#B58AEC");
-            svg.replace("#F3EBFC", "#443357");
-            svg.replace("#ECF7E7", "#2C4333");
-            svg.replace("#579C33", "#9AC776");
-            svg.replace("#57714A", "#ADCE9B");
-            svg.replace("#343C4C", "#E1E6F0");
-            svg.replace("#34384A", "#E1E6F0");
-            svg.replace("#717B8C", "#AEBBD0");
-            svg.replace("#6A7890", "#AAB8CF");
-            svg.replace("#D9E3EF", "#48566B");
-            svg.replace("#EDF1F7", "#3C4A60");
-            svg.replace("#E0E6EF", "#48566B");
-            svg.replace("#E1E9F2", "#48566B");
-            svg.replace("#8AA4BE", "#0B1220");
-            svg.replace("fill=\"white\"", "fill=\"#263246\"");
-        }
-        m_renderer.load(svg);
-        m_renderer.setAspectRatioMode(Qt::KeepAspectRatio);
-        setAccessibleName(QCoreApplication::translate(
-            "AboutPageWidget", "Screenshot selection, annotation tools, and recognized text"));
-        update();
-    }
-
-  protected:
-    void paintEvent(QPaintEvent*) override {
-        QPainter painter(this);
-        painter.setRenderHint(QPainter::Antialiasing);
-        m_renderer.render(&painter, QRectF(rect()));
-    }
-
-  private:
-    QByteArray m_source;
-    QSvgRenderer m_renderer;
-};
+void setLink(AdButton* button, const QString& title, const QUrl& url,
+             const QString& description = {}) {
+    button->setText(title);
+    button->setAccessibleName(title);
+    button->setAccessibleDescription(description);
+    button->setToolTip(description.isEmpty() ? url.toDisplayString()
+                                             : description + u'\n' + url.toDisplayString());
+}
 
 } // namespace
 
@@ -242,7 +145,6 @@ struct AboutPageWidget::Ui {
     QLabel* versionPrefix = nullptr;
     QLabel* versionValue = nullptr;
     QLabel* previewBadge = nullptr;
-    QBoxLayout* versionActions = nullptr;
     AdButton* copyButton = nullptr;
     AdButton* privacyPolicy = nullptr;
     AdButton* userAgreement = nullptr;
@@ -266,14 +168,9 @@ struct AboutPageWidget::Ui {
     AdButton* updateCheck = nullptr;
     AdButton* updateAction = nullptr;
     AdButton* updateCancel = nullptr;
-    QWidget* updateActionBlank = nullptr;
-    QStackedLayout* updateActions = nullptr;
     QLabel* linkError = nullptr;
     QBoxLayout* policyLayout = nullptr;
     QLabel* license = nullptr;
-    QLabel* copyright = nullptr;
-    QLabel* slogan = nullptr;
-    int featureColumns = 0;
 };
 
 AboutPageWidget::AboutPageWidget(QWidget* parent, UrlOpener urlOpener,
@@ -326,19 +223,8 @@ AboutPageWidget::AboutPageWidget(QWidget* parent, UrlOpener urlOpener,
     m_ui->previewBadge = aboutLabel(QStringLiteral("aboutPreviewBadge"), content);
     m_ui->previewBadge->setAlignment(Qt::AlignCenter);
     m_ui->previewBadge->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Maximum);
-    versionValue->addWidget(m_ui->previewBadge, 0, Qt::AlignVCenter);
-    versionValue->addStretch(1);
-    versionText->addLayout(versionValue);
-    m_ui->versionLayout->addLayout(versionText, 1);
-    m_ui->versionActions = new QBoxLayout(QBoxLayout::LeftToRight);
-    m_ui->copyButton = new AdButton(m_ui->versionPanel);
-    m_ui->copyButton->setObjectName(QStringLiteral("aboutCopyVersion"));
-    m_ui->copyButton->setButtonStyle(AdButton::ButtonStyle::Outline);
-    m_ui->copyButton->setSizeClass(AdButton::SizeClass::Small);
-    m_ui->copyButton->setFocusPolicy(Qt::StrongFocus);
-    m_ui->versionActions->addWidget(m_ui->copyButton);
-    m_ui->versionLayout->addLayout(m_ui->versionActions);
-    m_ui->bodyLayout->addWidget(m_ui->versionPanel);
+    m_ui->versionLayout->addWidget(m_ui->previewBadge, 0, Qt::AlignCenter);
+    layout->addLayout(m_ui->versionLayout);
 
     m_ui->updates =
         updates != nullptr ? updates : qApp->findChild<snow_shot::update::UpdateService*>();
@@ -403,14 +289,20 @@ AboutPageWidget::AboutPageWidget(QWidget* parent, UrlOpener urlOpener,
             button->setSizeClass(AdButton::SizeClass::Medium);
             m_ui->actionLayout->addWidget(button);
         }
-        m_ui->updateActions->setAlignment(m_ui->updateActionRow, Qt::AlignLeft | Qt::AlignVCenter);
-        m_ui->updateActions->setAlignment(m_ui->updateCancel, Qt::AlignLeft | Qt::AlignVCenter);
-        m_ui->updateLayout->addLayout(m_ui->updateActions);
-        connect(m_ui->updates, &snow_shot::update::UpdateService::statusChanged, this,
-                &AboutPageWidget::refreshUpdateStatus);
-        connect(m_ui->updateCheck, &AdButton::clicked, this, [this] {
-            m_ui->updates->check();
+        m_ui->updateLayout->addWidget(m_ui->updateActionRow, 0, Qt::AlignVCenter);
+        connect(m_ui->updates, &snow_shot::update::UpdateService::statusChanged, this, [this] {
+            // A byte-count notification only needs to refresh the download readout.
+            const auto& status = m_ui->updates->status();
+            if (m_ui->downloading && status.state == snow_shot::update::UpdateState::Downloading &&
+                (status.total <= 0) == m_ui->updateProgress->isHidden() &&
+                m_ui->updates->canCancel() == !m_ui->updateCancel->isHidden()) {
+                refreshDownloadProgress();
+                return;
+            }
+            refreshUpdateStatus();
         });
+        connect(m_ui->updateCheck, &AdButton::clicked, m_ui->updates,
+                [service = m_ui->updates] { service->check(); });
         connect(m_ui->updateCancel, &adqt::widgets::AdButton::clicked, m_ui->updates,
                 &snow_shot::update::UpdateService::cancel);
         connect(m_ui->updateAction, &adqt::widgets::AdButton::clicked, this, [this] {
@@ -436,59 +328,12 @@ AboutPageWidget::AboutPageWidget(QWidget* parent, UrlOpener urlOpener,
         });
     }
 
-    m_ui->linkError = aboutLabel(QStringLiteral("aboutLinkError"), m_ui->body);
+    m_ui->linkError = aboutLabel(QStringLiteral("aboutLinkError"), content);
+    m_ui->linkError->setAlignment(Qt::AlignCenter);
     m_ui->linkError->setTextInteractionFlags(Qt::TextSelectableByMouse |
                                              Qt::TextSelectableByKeyboard);
     m_ui->linkError->hide();
-    m_ui->bodyLayout->addWidget(m_ui->linkError);
-    m_ui->footerDivider = new AdDivider(m_ui->body);
-    m_ui->footerDivider->setObjectName(QStringLiteral("aboutFooterDivider"));
-    m_ui->footerDivider->setDividerSize(AdDivider::Size::Small);
-    m_ui->bodyLayout->addWidget(m_ui->footerDivider);
-    m_ui->footerLayout = new QBoxLayout(QBoxLayout::LeftToRight);
-    auto* footerText = new QVBoxLayout;
-    footerText->setSpacing(4);
-    auto* community = new QHBoxLayout;
-    m_ui->heart = new QLabel(m_ui->body);
-    community->addWidget(m_ui->heart, 0, Qt::AlignTop);
-    m_ui->community = aboutLabel(QStringLiteral("aboutCommunity"), m_ui->body);
-    community->addWidget(m_ui->community, 1);
-    m_ui->heart->hide();
-    m_ui->community->hide();
-    m_ui->license = aboutLabel(QStringLiteral("aboutLicense"), m_ui->body);
-    m_ui->license->hide();
-    m_ui->userAgreement = new AdButton(m_ui->body);
-    m_ui->userAgreement->setObjectName(QStringLiteral("aboutUserAgreement"));
-    m_ui->privacyPolicy = new AdButton(m_ui->body);
-    m_ui->privacyPolicy->setObjectName(QStringLiteral("aboutPrivacyPolicy"));
-    auto* policyLinks = new QHBoxLayout;
-    policyLinks->setSpacing(8);
-    for (auto* button : {m_ui->userAgreement, m_ui->privacyPolicy}) {
-        button->setButtonStyle(AdButton::ButtonStyle::Link);
-        button->setIconRef(outlined::Export());
-        button->setIconPosition(AdButton::IconPosition::Trailing);
-        button->setContentPaddingEnabled(false);
-        button->setSizeClass(AdButton::SizeClass::Small);
-        button->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
-        button->setFocusPolicy(Qt::StrongFocus);
-        policyLinks->addWidget(button);
-    }
-    policyLinks->addStretch();
-    footerText->addLayout(policyLinks);
-    m_ui->footerLayout->addLayout(footerText, 1);
-    auto* legalWidget = new QWidget(m_ui->body);
-    auto* legal = new QVBoxLayout(legalWidget);
-    legal->setContentsMargins(0, 0, 0, 0);
-    legal->setSpacing(4);
-    m_ui->copyright = aboutLabel(QStringLiteral("aboutCopyright"), legalWidget);
-    m_ui->copyright->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
-    legal->addWidget(m_ui->copyright);
-    m_ui->slogan = aboutLabel(QStringLiteral("aboutSlogan"), legalWidget);
-    m_ui->slogan->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
-    legal->addWidget(m_ui->slogan);
-    m_ui->footerLayout->addWidget(legalWidget, 0, Qt::AlignTop);
-    m_ui->bodyLayout->addLayout(m_ui->footerLayout);
-    layout->addWidget(m_ui->body);
+    layout->addWidget(m_ui->linkError);
     layout->addStretch(1);
 
     m_ui->policyLayout = new QBoxLayout(QBoxLayout::LeftToRight);
@@ -518,13 +363,15 @@ AboutPageWidget::AboutPageWidget(QWidget* parent, UrlOpener urlOpener,
             refreshCopyButton();
         }
     });
-    connect(m_ui->copyFeedbackTimer, &QTimer::timeout, this, &AboutPageWidget::retranslateUi);
-    // Community legal destinations are explicit distribution URLs, not localized
-    // upstream website routes. Keep their exact URLs and the reduced resource UI.
-    connect(m_ui->privacyPolicy, &AdButton::clicked, this,
-            [this] { openProjectLink(QUrl(snow_shot::app::distribution::privacyPolicyUrl())); });
-    connect(m_ui->userAgreement, &AdButton::clicked, this,
-            [this] { openProjectLink(QUrl(snow_shot::app::distribution::userAgreementUrl())); });
+    connect(m_ui->copyFeedbackTimer, &QTimer::timeout, this, &AboutPageWidget::refreshCopyButton);
+    connect(m_ui->privacyPolicy, &AdButton::clicked, this, [this] {
+        openProjectLink(
+            QUrl(snow_shot::app::distribution::privacyPolicyUrl()));
+    });
+    connect(m_ui->userAgreement, &AdButton::clicked, this, [this] {
+        openProjectLink(
+            QUrl(snow_shot::app::distribution::userAgreementUrl()));
+    });
     connect(&themeManager, &styles::ThemeManager::themeChanged, this, &AboutPageWidget::applyTheme);
     connect(&adqt::theme::ThemeManager::instance(), &adqt::theme::ThemeManager::themeChanged, this,
             [this] { updateSkinBackgrounds(); });
@@ -541,67 +388,7 @@ void AboutPageWidget::applyTheme(const styles::ThemeColorScheme& scheme) {
     m_ui->backgroundOpacity = styles::mainWindowBackgroundOpacity(this);
     const auto& metric = scheme.metricAlias;
     const auto& colors = scheme.map;
-    const QColor violet(scheme.appearance == styles::ThemeAppearance::Dark ? "#b58aec" : "#7052d8");
-    m_ui->hero->setTheme(scheme);
-    m_ui->heroLayout->setContentsMargins(metric.paddingLG, metric.paddingXXS, metric.paddingSM,
-                                         metric.paddingXXS);
-    m_ui->heroLayout->setSpacing(metric.paddingXS);
-    m_ui->heroCopy->layout()->setSpacing(metric.paddingXS);
-    m_ui->identityLayout->setSpacing(metric.paddingSM);
-    m_ui->bodyLayout->setContentsMargins(metric.paddingLG, metric.paddingXXS, metric.paddingLG,
-                                         metric.paddingXS);
-    // Section dividers carry the Ant Design clearance in their own margins; the body only
-    // spaces the divider-less junctions so the page keeps its default window height budget.
-    m_ui->bodyLayout->setSpacing(0);
-    m_ui->featureLayout->setHorizontalSpacing(metric.paddingXS);
-    m_ui->featureLayout->setVerticalSpacing(metric.paddingSM);
-    m_ui->linkError->setContentsMargins(0, metric.paddingXS, 0, metric.paddingXS);
-    m_ui->footerLayout->setSpacing(metric.paddingSM);
-    m_ui->versionPanelLayout->setContentsMargins(metric.padding, metric.paddingXXS, metric.padding,
-                                                 metric.paddingXS);
-    m_ui->versionPanelLayout->setSpacing(metric.paddingXXS);
-    m_ui->versionLayout->setSpacing(metric.paddingSM);
-    m_ui->versionActions->setSpacing(metric.paddingXS);
-    if (m_ui->updateStatus != nullptr) {
-        // The version card's stylesheet marks the divider's palette as customized, which would
-        // reroute the rail through QPalette::Mid and fill the widget rect. Pin the theme split
-        // color and a transparent root explicitly, and budget the card's height with a
-        // half-token margin that doubles the updates module's clearance around the rail.
-        AdDivider::ComponentTokens dividerTokens;
-        dividerTokens.colors.splitColor = colors.colorSplit;
-        dividerTokens.metrics.horizontalMarginSmall = metric.paddingXXS;
-        m_ui->updateDivider->setComponentTokens(dividerTokens);
-        AdDivider::SemanticStyles dividerSemantics;
-        dividerSemantics.root.backgroundColor = Qt::transparent;
-        m_ui->updateDivider->setSemanticStyles(dividerSemantics);
-        m_ui->updateLayout->setSpacing(metric.paddingSM);
-        m_ui->updateLayout->itemAt(0)->layout()->setSpacing(metric.paddingXS);
-        m_ui->updateActionRow->layout()->setSpacing(metric.paddingXS);
-        const int progressHeight = qMax(4, metric.paddingXXS);
-        m_ui->updateProgress->setFixedHeight(progressHeight);
-    }
-    updateBackgroundStyles();
-    styleAboutLabel(m_ui->openSource, metric.fontSizeSM - 2, QFont::Normal, violet);
-    styleAboutLabel(m_ui->previewBadge, metric.fontSizeSM - 2, QFont::Normal, violet);
-    styleAboutLabel(m_ui->productName, metric.fontSizeXL, QFont::DemiBold, colors.colorText);
-    styleAboutLabel(m_ui->tagline, metric.fontSizeXL, QFont::DemiBold, colors.colorText);
-    styleAboutLabel(m_ui->description, metric.fontSizeSM, QFont::Normal, colors.colorTextSecondary);
-    styleAboutLabel(m_ui->versionCaption, metric.fontSizeSM, QFont::Normal,
-                    colors.colorTextTertiary);
-    styleAboutLabel(m_ui->versionValue, metric.fontSizeLG, QFont::DemiBold, colors.colorText);
-    styleAboutLabel(m_ui->community, metric.fontSizeSM, QFont::Normal, colors.colorTextSecondary);
-    styleAboutLabel(m_ui->copyright, metric.fontSizeSM, QFont::Normal, colors.colorTextSecondary);
-    for (QLabel* label : {m_ui->license, m_ui->slogan}) {
-        styleAboutLabel(label, metric.fontSizeSM - 2, QFont::Normal, colors.colorTextTertiary);
-    }
-    adqt::theme::ThemeOverride legalTheme;
-    legalTheme.fontSize = metric.fontSizeSM;
-    for (auto* button : {m_ui->userAgreement, m_ui->privacyPolicy}) {
-        adqt::theme::ThemeManager::instance().setScopeOverride(button, legalTheme);
-        button->setIconSize(QSize(metric.fontSizeSM, metric.fontSizeSM));
-    }
-    styleAboutLabel(m_ui->linkError, metric.fontSizeSM, QFont::Normal, colors.colorErrorText);
-    const int logoSize = metric.controlHeight;
+    const int logoSize = 2 * metric.controlHeightLG;
     m_ui->logo->setFixedSize(logoSize, logoSize);
     m_ui->logo->setPixmap(aboutIcon(custom::app::ApplicationIcon(), m_ui->logo->size(), this));
     m_ui->logoShadow->setOffset(0, metric.paddingXXS * devicePixelRatioF());
@@ -612,6 +399,40 @@ void AboutPageWidget::applyTheme(const styles::ThemeColorScheme& scheme) {
     for (auto* label : {m_ui->versionPrefix, m_ui->versionValue}) {
         styleAboutLabel(label, metric.fontSize, QFont::Normal, colors.colorTextSecondary);
     }
+    styleAboutLabel(m_ui->previewBadge, metric.fontSizeSM, QFont::Normal, colors.colorPrimary);
+    const QSize iconSize(metric.fontSize, metric.fontSize);
+    m_ui->copyButton->setIconSize(iconSize);
+    m_ui->versionNumber->setSpacing(metric.paddingXXS);
+    m_ui->versionLayout->setSpacing(metric.paddingXXS);
+    m_ui->versionLayout->setContentsMargins(0, 0, 0,
+                                            m_ui->updates ? metric.padding : metric.paddingXL);
+    auto& theme = adqt::theme::ThemeManager::instance();
+    adqt::theme::ThemeOverride mutedLink;
+    mutedLink.link = linkColor(colors.colorTextSecondary, colors.colorBgContainer);
+    m_ui->linkError->setContentsMargins(0, metric.paddingXS, 0, 0);
+    styleAboutLabel(m_ui->linkError, metric.fontSizeSM, QFont::Normal, colors.colorErrorText);
+    m_ui->policyLayout->setContentsMargins(0, metric.paddingLG, 0, metric.paddingXXS);
+    mutedLink.fontSize = metric.fontSizeSM;
+    mutedLink.link = linkColor(colors.colorTextTertiary, colors.colorBgContainer);
+    for (auto* button : {m_ui->userAgreement, m_ui->privacyPolicy}) {
+        theme.setScopeOverride(button, mutedLink);
+    }
+    styleAboutLabel(m_ui->license, metric.fontSizeSM, QFont::Normal, colors.colorTextTertiary);
+    if (m_ui->updates) {
+        m_ui->updateLayout->setSpacing(metric.paddingSM);
+        m_ui->statusDetails->setSpacing(metric.paddingXXS);
+        m_ui->updateIcon->setFixedSize(iconSize);
+        m_ui->updateSpin->setFixedSize(iconSize);
+        m_ui->statusRow->setSpacing(metric.paddingXS);
+        // CJK and numeric runs can have different line heights even at the same font size.
+        m_ui->updateStatus->setMinimumHeight(
+            qRound(metric.fontSize * scheme.metricMap.font.lineHeight));
+        m_ui->actionLayout->setSpacing(metric.paddingXS);
+        for (auto* button : {m_ui->updateCheck, m_ui->updateAction}) {
+            button->setIconSize(iconSize);
+        }
+    }
+    updateBackgroundStyles();
     retranslateUi();
 }
 
@@ -670,28 +491,37 @@ void AboutPageWidget::retranslateUi() {
         QStringLiteral("^\\d+\\.\\d+\\.\\d+-[^+]+(?:\\+.*)?$"));
     m_ui->previewBadge->setVisible(prerelease.match(m_version).hasMatch());
     m_ui->copyButton->setEnabled(hasVersion);
-    m_ui->copyButton->setText(m_ui->copyFeedbackTimer->isActive() ? tr("Copied")
-                                                                  : tr("Copy version number"));
-    m_ui->copyButton->setAccessibleName(tr("Copy version number"));
-    m_ui->copyButton->setToolTip(tr("Copy the version number to the clipboard"));
-    m_ui->copyButton->setIconRef(m_ui->copyFeedbackTimer->isActive() ? outlined::Check()
-                                                                     : outlined::Copy());
-    m_ui->community->clear();
-    // The full GPL notice remains in LICENSE and the distributed notices.
-    m_ui->license->clear();
-    m_ui->privacyPolicy->setText(tr("Privacy policy"));
-    m_ui->privacyPolicy->setAccessibleName(tr("Privacy policy"));
-    m_ui->privacyPolicy->setToolTip(
-        QUrl(snow_shot::app::distribution::privacyPolicyUrl()).toDisplayString());
-    m_ui->userAgreement->setText(tr("User agreement"));
-    m_ui->userAgreement->setAccessibleName(tr("User agreement"));
-    m_ui->userAgreement->setToolTip(
-        QUrl(snow_shot::app::distribution::userAgreementUrl()).toDisplayString());
-    m_ui->copyright->setText(tr("© 2025–2026 mg-chao · © 2026 WXYU71"));
-    m_ui->slogan->setText(
-        snow_shot::app::edition::isMini
-            ? tr("%1 · Make expression clearer").arg(snow_shot::app::edition::productName())
-            : tr("Snow Shot · make expression clearer"));
+    refreshCopyButton();
+    setLink(m_ui->privacyPolicy, tr("Privacy policy"),
+            QUrl(snow_shot::app::distribution::privacyPolicyUrl()));
+    setLink(m_ui->userAgreement, tr("User agreement"),
+            QUrl(snow_shot::app::distribution::userAgreementUrl()));
+    m_ui->license->setText(tr("%1 · %2").arg(
+        tr("© 2025–2026 mg-chao · © 2026 WXYU71"),
+        tr("GNU General Public License v3.0 or later")));
+    m_ui->license->setToolTip(
+        tr("Free and open-source software. Distributed without any warranty"));
+    m_ui->license->setAccessibleDescription(m_ui->license->toolTip());
+    refreshLinkError();
+    if (m_ui->updateProgress) {
+        m_ui->updateProgress->setFormat(
+            [](qreal percent, qreal) { return tr("%1%").arg(qFloor(percent)); });
+    }
+    refreshUpdateStatus();
+    updateLayout();
+}
+
+void AboutPageWidget::refreshCopyButton() {
+    const bool copied = m_ui->copyFeedbackTimer->isActive();
+    m_ui->copyButton->setAccessibleName(copied ? tr("Copied") : tr("Copy version number"));
+    m_ui->copyButton->setToolTip(copied ? tr("Copied")
+                                        : tr("Copy the version number to the clipboard"));
+    m_ui->copyButton->setIconRef(copied ? outlined::Check() : outlined::Copy());
+    m_ui->copyButton->setAccentRole(copied ? AdButton::AccentRole::Success
+                                           : AdButton::AccentRole::Neutral);
+}
+
+void AboutPageWidget::refreshLinkError() {
     m_ui->linkError->setText(m_failedUrl.isEmpty()
                                  ? QString()
                                  : tr("Could not open the link. Open %1 in your browser")
@@ -701,53 +531,17 @@ void AboutPageWidget::retranslateUi() {
 
 void AboutPageWidget::updateLayout() {
     const auto& metric = m_ui->scheme.metricAlias;
-    const qreal scale = metric.fontSize / 14.0;
-    const int width = m_ui->container->contentWidget()->width();
-    const bool wide = width >= qRound(600 * scale);
-    m_ui->heroLayout->setDirection(wide ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom);
-    const int availableWidth = std::max(1, width - m_ui->heroLayout->contentsMargins().left() -
-                                               m_ui->heroLayout->contentsMargins().right());
-    const int artWidth =
-        std::min(availableWidth,
-                 qRound((wide ? std::clamp(width / scale * 0.29, 170.0, 218.0) : 210.0) * scale));
-    const bool tiny = width < qRound(350 * scale);
-    m_ui->identityLayout->setDirection(tiny ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight);
-    m_ui->versionLayout->setDirection(wide ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom);
-    const int versionWidth = width - m_ui->bodyLayout->contentsMargins().left() -
-                             m_ui->bodyLayout->contentsMargins().right() -
-                             m_ui->versionPanelLayout->contentsMargins().left() -
-                             m_ui->versionPanelLayout->contentsMargins().right();
-    const int versionActionsWidth = m_ui->copyButton->sizeHint().width();
-    // An oversized minimum width makes Qt calculate wrapped text heights at the wrong width.
-    // Stack the version actions before they can force the shared card wider than its viewport.
-    m_ui->versionActions->setDirection(tiny || versionWidth < versionActionsWidth
-                                           ? QBoxLayout::TopToBottom
-                                           : QBoxLayout::LeftToRight);
-    if (m_ui->updateActions != nullptr) {
-        const bool stackUpdate =
-            tiny || versionWidth < m_ui->updateActions->sizeHint().width() + qRound(220 * scale);
-        m_ui->updateLayout->setDirection(stackUpdate ? QBoxLayout::TopToBottom
-                                                     : QBoxLayout::LeftToRight);
-    }
-    m_ui->footerLayout->setDirection(wide ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom);
-    m_ui->copyright->setWordWrap(!wide);
-    m_ui->slogan->setWordWrap(!wide);
-    const auto footerAlign = wide ? Qt::AlignRight | Qt::AlignTop : Qt::AlignLeft | Qt::AlignTop;
-    m_ui->copyright->setAlignment(footerAlign);
-    m_ui->slogan->setAlignment(footerAlign);
-    const int featureColumns = wide ? 6 : (tiny ? 2 : 3);
-    if (m_ui->featureColumns != featureColumns) {
-        for (int i = 0; i < 6; ++i) {
-            m_ui->featureLayout->setColumnStretch(i, i < featureColumns ? 1 : 0);
-            m_ui->featureLayout->addWidget(m_ui->features[static_cast<size_t>(i)],
-                                           i / featureColumns, i % featureColumns);
-        }
-    }
-    // Keep the strip and resource links aligned, allowing space for longer translations.
-    const int sideMargin = qMax(0, (width - qMax(32 * metric.fontSize, rowWidth)) / 2);
+    auto* content = m_ui->container->contentWidget();
+    auto* viewport = m_ui->container->scrollArea()->viewport();
+    // The scroll area normally fits the content to its natural height. Give the stretches
+    // spare room to center the page when it fits, and let it scroll on short windows.
+    content->setMinimumHeight(viewport->height());
+    const int margin = qMax(metric.padding, (viewport->width() - 40 * metric.fontSize) / 2);
+    m_ui->container->contentLayout()->setContentsMargins(margin, 0, margin, metric.paddingLG);
+    const int width = viewport->width() - 2 * margin;
+
+    const int sideMargin = qMax(0, (width - 32 * metric.fontSize) / 2);
     const int stripWidth = width - 2 * sideMargin;
-    m_ui->resourceLayout->setContentsMargins(sideMargin, m_ui->updates ? metric.paddingXXS : 0,
-                                             sideMargin, 0);
 
     namespace icons = snow_shot::presentation::icons;
     const int wordmarkHeight =
@@ -761,14 +555,12 @@ void AboutPageWidget::updateLayout() {
     const int badgeWidth = m_ui->previewBadge->isHidden()
                                ? 0
                                : fitVersionLabel(m_ui->previewBadge, width, metric.fontSizeSM);
-    const int versionWidth = numberWidth + badgeWidth + m_ui->releaseNotes->sizeHint().width() +
-                             m_ui->versionDivider->sizeHint().width() +
-                             3 * m_ui->versionLayout->spacing();
+    const int versionWidth = numberWidth + badgeWidth +
+                             (badgeWidth ? m_ui->versionLayout->spacing() : 0);
     const int prefixWidth =
         m_ui->versionPrefix->sizeHint().width() + m_ui->versionNumber->spacing();
     m_ui->versionPrefix->setVisible(!m_version.trimmed().isEmpty() &&
                                     versionWidth + prefixWidth <= width);
-    m_ui->versionDivider->setVisible(versionWidth <= width);
     m_ui->versionLayout->setDirection(versionWidth <= width ? QBoxLayout::LeftToRight
                                                             : QBoxLayout::TopToBottom);
     if (m_ui->updates) {
@@ -812,22 +604,12 @@ void AboutPageWidget::updateLayout() {
         m_ui->updateSlot->setRowMinimumHeight(0, stripHeight + 2 * metric.padding);
         m_ui->versionPanel->setMinimumHeight(stripHeight);
     }
-    int artHeight = qRound(artWidth * 340.0 / 460.0);
-    if (wide) {
-        // The scroll area uses the content's preferred height. Budget decorative artwork
-        // against the viewport so changes in text metrics do not force unnecessary scrolling.
-        const int bodyHeight = m_ui->body->hasHeightForWidth() ? m_ui->body->heightForWidth(width)
-                                                               : m_ui->body->sizeHint().height();
-        const int copyWidth = qMax(1, availableWidth - artWidth - m_ui->heroLayout->spacing());
-        const int copyHeight = m_ui->heroCopy->hasHeightForWidth()
-                                   ? m_ui->heroCopy->heightForWidth(copyWidth)
-                                   : m_ui->heroCopy->sizeHint().height();
-        const auto margins = m_ui->heroLayout->contentsMargins();
-        const int availableHeight = m_ui->container->scrollArea()->viewport()->height() -
-                                    bodyHeight - margins.top() - margins.bottom();
-        artHeight = qMin(artHeight, qMax(copyHeight, availableHeight));
-    }
-    m_ui->artwork->setFixedSize(artWidth, artHeight);
+
+    const int policyWidth = m_ui->userAgreement->sizeHint().width() +
+                            m_ui->privacyPolicy->sizeHint().width() + metric.padding;
+    m_ui->policyLayout->setDirection(policyWidth <= width ? QBoxLayout::LeftToRight
+                                                          : QBoxLayout::TopToBottom);
+    m_ui->policyLayout->setSpacing(policyWidth <= width ? metric.padding : metric.paddingXXS);
 }
 
 void AboutPageWidget::openProjectLink(const QUrl& url) {
@@ -965,7 +747,7 @@ void AboutPageWidget::refreshUpdateStatus() {
     m_ui->updateStatus->setAccessibleDescription(m_ui->updateStatus->toolTip());
     const auto setActionState = [this](AdButton* button, bool visible, bool enabled) {
         // Keep Tab navigation at the update status. Hiding or disabling a focused
-        // button would otherwise advance focus to the website link.
+        // button would otherwise advance focus to the policy links.
         if ((!visible || !enabled) && button->hasFocus()) {
             m_ui->updateStatus->setFocus(Qt::OtherFocusReason);
         }

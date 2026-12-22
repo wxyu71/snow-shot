@@ -18,6 +18,7 @@
 
 #include <cstdlib>
 #include <iostream>
+#include <limits>
 #include <thread>
 #include <utility>
 
@@ -99,6 +100,29 @@ const QStringList& historyViewModeKeys() {
     return keys;
 }
 
+
+void customLayoutSettingsAreValidated() {
+    const auto style = QStringLiteral("collage/custom_style");
+    const auto direction = QStringLiteral("collage/custom_direction");
+    const auto count = QStringLiteral("collage/custom_count");
+    require(ConfigurationSchema::defaultValue(style) == QStringLiteral("grid") &&
+                ConfigurationSchema::defaultValue(direction) == QStringLiteral("vertical") &&
+                ConfigurationSchema::defaultValue(count).toInt(-1) == 0,
+            "Custom defaults to a vertical grid with a pending count");
+    require(ConfigurationSchema::normalize(style, QStringLiteral("masonry")).valid &&
+                ConfigurationSchema::normalize(direction, QStringLiteral("horizontal")).valid &&
+                !ConfigurationSchema::normalize(style, QStringLiteral("horizontal")).valid &&
+                !ConfigurationSchema::normalize(direction, QStringLiteral("free")).valid &&
+                ConfigurationSchema::normalize(count, 1).valid &&
+                ConfigurationSchema::normalize(count, std::numeric_limits<int>::max()).valid &&
+                !ConfigurationSchema::normalize(count, -1).valid &&
+                !ConfigurationSchema::normalize(count, 1.5).valid,
+            "Custom layout has separate style, direction and integral count domains");
+    for (const auto* field : {"rows", "columns", "custom_grid_initialized"})
+        require(
+            !ConfigurationSchema::contains(QStringLiteral("collage/") + QString::fromLatin1(field)),
+            "obsolete independent grid dimensions are no longer stored");
+}
 
 #ifdef Q_OS_WIN
 // The original author baseline is intentionally immutable. Only the five
@@ -185,8 +209,17 @@ void publicMetadataMatchesOriginal(const QJsonArray& allActual, [[maybe_unused]]
     require(fixture.value(QStringLiteral("edition")).toString() ==
                 (snow_shot::app::edition::isMini ? QStringLiteral("mini") : QStringLiteral("full")),
             "the reference must match the linked storage edition");
-    const auto includeEntry = [exportTasksOnly](QStringView key) {
-        return !exportTasksOnly || key.startsWith(u"export_tasks/");
+    // The frozen original grid keys were superseded upstream by three
+    // independent custom layout preferences, checked in
+    // customLayoutSettingsAreValidated() for both editions.
+    const auto isReplacedLayoutKey = [](QStringView key) {
+        return key == u"collage/rows" || key == u"collage/columns" ||
+               key == u"collage/custom_grid_initialized" || key == u"collage/custom_style" ||
+               key == u"collage/custom_direction" || key == u"collage/custom_count";
+    };
+    const auto includeEntry = [exportTasksOnly, &isReplacedLayoutKey](QStringView key) {
+        return !isReplacedLayoutKey(key) &&
+               (!exportTasksOnly || key.startsWith(u"export_tasks/"));
     };
     QJsonArray expected;
     for (const auto& entry : fixture.value(QStringLiteral("entries")).toArray()) {
@@ -211,7 +244,11 @@ void publicMetadataMatchesOriginal(const QJsonArray& allActual, [[maybe_unused]]
         if (key == snow_shot::storage::TranslationPageSettings::textFontSizeKey)
             continue;
 #endif
-        if (!historyViewModeKeys().contains(key) && !key.startsWith(u"silent_execution/"))
+        // New wheel size and selection offsets have independent exact
+        // validation in desktopToolLayouts() and selectionOffsetsAreSignedIntegers().
+        if (!isReplacedLayoutKey(key) && key != snow_shot::storage::radialMenuButtonSizeKey() &&
+            !historyViewModeKeys().contains(key) && !selectionOffsetKeys().contains(key) &&
+            !key.startsWith(u"silent_execution/"))
             actual.append(value);
     }
     require(priorityEntries == (snow_shot::app::edition::isMini ? 0 : 1),
