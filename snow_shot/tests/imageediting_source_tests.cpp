@@ -242,7 +242,8 @@ void appearanceSurvivesHistoryEditing() {
     require(published.storage.success, "history fixture without a composite publishes");
     const auto revision = repository->recordsSnapshot().revision;
     const auto failed = readImageEditingHistory(*repository, published.record);
-    require(failed.image.isNull() && !failed.error.isEmpty() && failed.canvasHistory.isEmpty(),
+    require(failed.image.isNull() && failed.error == ImageEditingError::LoadFailed &&
+                failed.canvasHistory.isEmpty(),
             "missing appearance composite fails without exposing raw excluded pixels");
     require(repository->recordsSnapshot().revision == revision,
             "failed appearance import never removes the source record");
@@ -524,7 +525,7 @@ void pinnedAppearanceSurvivesEditing() {
             "plain pin annotations also become the independent editor's rendered base");
     record.image = {};
     const auto invalid = readImageEditingPinned(record, preparation);
-    require(invalid.image.isNull() && !invalid.error.isEmpty(),
+    require(invalid.image.isNull() && invalid.error == ImageEditingError::LoadFailed,
             "a missing composed pin image cannot be replaced by its drawing session");
 }
 
@@ -820,7 +821,7 @@ void pinnedStyledCropsMatchFullRenderingWithTheirOriginalCoordinates() {
         const QSize pixels(qRound(record.contentCanvasRect.width() * scale),
                            qRound(record.contentCanvasRect.height() * scale));
         ScreenshotPinnedViewportExportSource full;
-        full.documentSession = record.canvasSession;
+        full.canvas = {record.canvasSession, {}};
         full.backgroundImage = oriented;
         full.backgroundCanvasRect = record.contentCanvasRect;
         full.contentPixelSize = pixels;
@@ -838,7 +839,7 @@ void pinnedStyledCropsMatchFullRenderingWithTheirOriginalCoordinates() {
             const QPoint drawingPixel(qRound((-6 - record.contentCanvasRect.left()) * sx),
                                       qRound((36 - record.contentCanvasRect.top()) * sy));
             auto pristine = full;
-            pristine.documentSession.clear();
+            pristine.canvas = {};
             const auto excluded = renderScreenshotPinnedViewport(pristine);
             const auto annotated = expected.pixelColor(drawingPixel - crop.topLeft());
             require(!excluded.isNull() && excluded.pixelColor(drawingPixel).alpha() == 0 &&

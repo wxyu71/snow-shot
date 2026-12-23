@@ -147,13 +147,13 @@ void exportReconstructionHonorsCancellationAndFailure(
     QImage unavailableContext(8, 8, QImage::Format_ARGB32);
     unavailableContext.fill(Qt::black);
     const QRectF coveredByErasure(26, 26, 8, 8);
-    const auto failure =
-        exportImage(ScreenshotExportSource::fromPinnedViewport({pending.canvasSession,
-                                                                unavailableContext,
-                                                                coveredByErasure,
-                                                                unavailableContext.size(),
-                                                                {},
-                                                                {}}));
+    const auto failure = exportImage(
+        ScreenshotExportSource::fromPinnedViewport({{pending.canvasSession, pending.canvasFont},
+                                                    unavailableContext,
+                                                    coveredByErasure,
+                                                    unavailableContext.size(),
+                                                    {},
+                                                    {}}));
     require(!failure.succeeded() && !failure.error.isEmpty(),
             "unavailable reconstruction context fails export instead of baking original pixels");
     require(runtime.prepareSmartEraseForExport({}, {}, QRectF(200, 200, 8, 8)),
@@ -170,13 +170,13 @@ void viewportExportsPreserveRequestedResolution(
     for (const QSize size : {QSize(48, 32), QSize(192, 128)}) {
         const auto expected =
             runtime.renderToImage(ready.canvasRect, size, {{ready.image, ready.canvasRect}});
-        const auto actual =
-            exportImage(ScreenshotExportSource::fromPinnedViewport({pending.canvasSession,
-                                                                    pending.image,
-                                                                    pending.canvasRect,
-                                                                    size,
-                                                                    {},
-                                                                    pending.smartErase}));
+        const auto actual = exportImage(
+            ScreenshotExportSource::fromPinnedViewport({{pending.canvasSession, pending.canvasFont},
+                                                        pending.image,
+                                                        pending.canvasRect,
+                                                        size,
+                                                        {},
+                                                        pending.smartErase}));
         require(actual.succeeded() && actual.image.size() == size,
                 "viewport exports project background pixels to the requested output resolution");
         requirePixels(actual.image, expected,
@@ -187,19 +187,23 @@ void viewportExportsPreserveRequestedResolution(
 void reconstructionIgnoresVisualOnlySamplingOverlays(
     const snow_shot::presentation::ImageEditingSource& pending,
     const snow_shot::presentation::ImageEditingSource& ready) {
-    const auto expected =
-        exportImage(ScreenshotExportSource::fromPinnedViewport({ready.canvasSession,
-                                                                ready.image,
-                                                                ready.canvasRect,
-                                                                ready.image.size(),
-                                                                {},
-                                                                ready.smartErase}));
+    const auto expected = exportImage(
+        ScreenshotExportSource::fromPinnedViewport({{ready.canvasSession, ready.canvasFont},
+                                                    ready.image,
+                                                    ready.canvasRect,
+                                                    ready.image.size(),
+                                                    {},
+                                                    ready.smartErase}));
     require(expected.succeeded() && expected.image.pixelColor(32, 32) == QColor(Qt::white),
             "base-only reconstruction removes the black foreground square");
     QImage overlay(pending.image.size(), QImage::Format_ARGB32);
     overlay.fill(Qt::red);
-    ScreenshotPinnedViewportExportSource request{
-        pending.canvasSession, pending.image, pending.canvasRect, pending.image.size(), {}, {}};
+    ScreenshotPinnedViewportExportSource request{{pending.canvasSession, pending.canvasFont},
+                                                 pending.image,
+                                                 pending.canvasRect,
+                                                 pending.image.size(),
+                                                 {},
+                                                 {}};
     request.samplingSources = {{pending.image, pending.canvasRect},
                                {overlay, pending.canvasRect, {}, false}};
     const auto actual = exportImage(ScreenshotExportSource::fromPinnedViewport(request));
@@ -239,6 +243,20 @@ void runImageEditingSmartEraseTests() {
     until([&] { return render(original).pixelColor(32, 32) == QColor(Qt::white); });
     const auto ready = original.snapshot();
     require(!ready.smartErase.cacheKey().isEmpty(), "pin import tracks newly created erasures");
+
+    ImageEditingDocument rotated;
+    require(rotated.load(ready) &&
+                rotated.applyEdit(ImageEditingDocument::prepareEdit(
+                    rotated.transformRequest(ImageEditingDocument::Transform::RotateClockwise))) ==
+                    SnowCanvasImageEditResult::Applied,
+            "rotate a completed erasure");
+    const auto output = exportImage(rotated.exportSource());
+    require(output.succeeded() && output.image.size() == QSize(64, 96) &&
+                output.image.pixelColor(31, 32) == QColor(Qt::white) &&
+                output.image.pixelColor(31, 64) == QColor(Qt::black),
+            "the erasure follows its rotated source without covering the unedited marker");
+    require(rotated.undo(), "undo a transform with an erasure");
+    until([&] { return render(rotated).pixelColor(32, 32) == QColor(Qt::white); });
 
     ImageEditingDocument imported;
     require(imported.load(ready), "import completed live pin erasures");

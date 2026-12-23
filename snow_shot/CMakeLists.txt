@@ -1235,6 +1235,8 @@ if(SNOW_SHOT_BUILD_TESTS)
     if(WIN32)
         add_executable(snow-shot-store-platform-tests
             tests/store_platform_tests.cpp
+            include/snow_shot/app/singleinstancecoordinator.h
+            src/app/singleinstancecoordinator.cpp
             src/storage/storagedirectorychange.cpp
             src/platform/windows/autostartregistration.cpp
             src/platform/windows/shellcontextmenuregistration.cpp
@@ -2080,11 +2082,15 @@ endif()
 
 set(SNOW_SHOT_IMAGE_EDITING_SOURCES
     include/snow_shot/presentation/imageeditingdocument.h
+    include/snow_shot/presentation/imageeditingerror.h
     include/snow_shot/presentation/imageeditingcanvas.h
     include/snow_shot/presentation/imageeditingmode.h
     include/snow_shot/presentation/imageeditingstrip.h
     include/snow_shot/presentation/imageeditingwindow.h
     src/presentation/imageediting/imageeditingdocument.cpp
+    src/presentation/imageediting/imageeditingerror.cpp
+    src/presentation/imageediting/imageeditcontroller.cpp
+    src/presentation/imageediting/imageeditcontroller.h
     src/presentation/imageediting/imageeditingexportcontroller.cpp
     src/presentation/imageediting/imageeditingexportcontroller.h
     src/presentation/imageediting/imageeditingsource.cpp
@@ -5246,7 +5252,10 @@ if(SNOW_SHOT_BUILD_TESTS)
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
     add_test(NAME snow-shot-smart-selection-wheel-tests
         COMMAND snow-shot-screenshot-history-tests --smart-selection-wheel-only -platform offscreen)
-    set_tests_properties(snow-shot-smart-selection-wheel-tests PROPERTIES LABELS "unit" TIMEOUT 60
+    add_test(NAME snow-shot-smart-selection-press-tests
+        COMMAND snow-shot-screenshot-history-tests --smart-selection-press-only -platform offscreen)
+    set_tests_properties(snow-shot-smart-selection-wheel-tests snow-shot-smart-selection-press-tests
+        PROPERTIES LABELS "unit" TIMEOUT 60
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
     snow_shot_import_offscreen_platform(snow-shot-screenshot-history-tests)
     add_test(NAME snow-shot-select-all-screens-shortcut-tests
@@ -5589,6 +5598,11 @@ if(SNOW_SHOT_BUILD_TESTS)
         add_test(NAME snow-shot-macos-overlay-window-shadow-native-tests
             COMMAND snow-shot-screenshot-canvas-renderer-tests --window-shadow-only -platform cocoa)
         set_tests_properties(snow-shot-macos-overlay-window-shadow-native-tests PROPERTIES
+            LABELS "interactive;macos" RUN_SERIAL TRUE TIMEOUT 30)
+        add_test(NAME snow-shot-macos-overlay-retirement-native-tests
+            COMMAND snow-shot-screenshot-canvas-renderer-tests --overlay-native-surface-retirement
+                -platform cocoa)
+        set_tests_properties(snow-shot-macos-overlay-retirement-native-tests PROPERTIES
             LABELS "interactive;macos" RUN_SERIAL TRUE TIMEOUT 30)
         add_test(NAME snow-shot-macos-overlay-boundary-input-native-tests
             COMMAND snow-shot-screenshot-canvas-renderer-tests --overlay-boundary-input -platform cocoa)
@@ -8297,7 +8311,8 @@ if(SNOW_SHOT_BUILD_TESTS)
     )
     add_test(NAME snow-shot-toolbar-presentation-buffers-tests
         COMMAND snow-shot-floating-toolbar-drag-tests --native-surface-lifecycle-only -platform offscreen)
-    set_tests_properties(snow-shot-toolbar-presentation-buffers-tests PROPERTIES LABELS "unit")
+    set_tests_properties(snow-shot-toolbar-presentation-buffers-tests PROPERTIES
+        LABELS "unit" SNOW_TEST_CROSS_PLATFORM TRUE TIMEOUT 60)
     if(WIN32)
         target_link_libraries(snow-shot-floating-toolbar-drag-tests PRIVATE
             comctl32
@@ -8308,6 +8323,10 @@ if(SNOW_SHOT_BUILD_TESTS)
             ../cmake/test-support/macos_native_input.mm)
         target_link_libraries(snow-shot-floating-toolbar-drag-tests PRIVATE "-framework AppKit")
         target_include_directories(snow-shot-floating-toolbar-drag-tests PRIVATE ../cmake/test-support)
+        add_test(NAME snow-shot-macos-toolbar-retirement-native-tests
+            COMMAND snow-shot-floating-toolbar-drag-tests --native-surface-lifecycle-only -platform cocoa)
+        set_tests_properties(snow-shot-macos-toolbar-retirement-native-tests PROPERTIES
+            LABELS "interactive;macos" SNOW_TEST_CROSS_PLATFORM TRUE RUN_SERIAL TRUE TIMEOUT 60)
         add_test(NAME snow-shot-macos-toolbar-shadow-input-tests
             COMMAND snow-shot-floating-toolbar-drag-tests --macos-shadow-input-only -platform cocoa)
         set_tests_properties(snow-shot-macos-toolbar-shadow-input-tests PROPERTIES
@@ -8668,6 +8687,12 @@ if(SNOW_SHOT_BUILD_TESTS)
                 "${SNOW_SHOT_CAPTURE_CRATES_DIR}/crates/snow-capture-c/include")
             target_link_libraries(snow-shot-backing-store-startup-benchmark PRIVATE
                 snow-shot-selection-presentation-runtime snow_capture_c)
+
+            add_executable(snow-shot-macos-window-reclamation-benchmark EXCLUDE_FROM_ALL
+                tests/macos_window_reclamation_benchmark.mm)
+            target_link_libraries(snow-shot-macos-window-reclamation-benchmark PRIVATE
+                snow-shot-selection-presentation-runtime snow_shot_original_image_preview
+                "-framework AppKit" "-framework QuartzCore" "-framework IOSurface")
         endif()
         add_executable(snow-shot-selection-presentation-benchmark
             tests/screenshot_selection_presentation_performance_benchmark.cpp)
@@ -9534,6 +9559,12 @@ if(SNOW_SHOT_BUILD_TESTS)
         target_compile_definitions(snow-shot-screen-recording-controller-tests PRIVATE
             "snow_recording_session_${_operation}=test_recording_session_${_operation}")
     endforeach()
+    if(APPLE)
+        foreach(_operation cancellation cancel cancellation_destroy)
+            target_compile_definitions(snow-shot-screen-recording-controller-tests PRIVATE
+                "snow_recording_macos_${_operation}=test_recording_macos_${_operation}")
+        endforeach()
+    endif()
     foreach(_operation create cancel destroy set_gain set_metering take_levels)
         target_compile_definitions(snow-shot-screen-recording-controller-tests PRIVATE
             "snow_recording_audio_monitor_${_operation}=test_recording_audio_monitor_${_operation}")
@@ -11972,6 +12003,14 @@ if(WIN32 AND SNOW_SHOT_BUILD_BENCHMARKS)
 endif()
 
 if(APPLE AND SNOW_APPS_BUILD_BENCHMARKS)
+    # Only the workflow's reveal milestones are needed to interpret the display probes.
+    set_property(SOURCE
+        src/app/main.cpp
+        src/presentation/capture/screenshotcaptureworkflow.cpp
+        src/presentation/capture/screenshotcaptureperfinstrumentation.cpp
+        APPEND PROPERTY COMPILE_DEFINITIONS
+        "$<$<STREQUAL:$<TARGET_PROPERTY:NAME>,snow_shot>:SNOW_SHOT_CAPTURE_PERF_INSTRUMENTATION=1>"
+    )
     set_property(SOURCE
         src/app/main.cpp
         src/presentation/capture/screenshotcaptureworkflow.cpp
@@ -12020,6 +12059,13 @@ if(APPLE AND SNOW_APPS_BUILD_BENCHMARKS)
         set_tests_properties(snow-shot-macos-screenshot-clipboard-publication-tests
             PROPERTIES LABELS "unit;macos" TIMEOUT 10)
     endif()
+endif()
+
+if(SNOW_SHOT_BUILD_TESTS AND TARGET snow-shot-capture-startup-performance-benchmark)
+    add_test(NAME snow-shot-capture-startup-reveal-tests
+        COMMAND snow-shot-capture-startup-performance-benchmark --self-test)
+    set_tests_properties(snow-shot-capture-startup-reveal-tests PROPERTIES LABELS "unit" TIMEOUT 10
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 endif()
 
 snow_shot_add_translations(snow_shot)
@@ -13132,6 +13178,7 @@ endif()
 add_library(snow_shot_window_presentation STATIC src/platform/windowpresentation.cpp)
 target_include_directories(snow_shot_window_presentation PUBLIC include)
 target_link_libraries(snow_shot_window_presentation PUBLIC Qt6::Widgets)
+snow_shot_link_macos_window_platform(snow_shot_window_presentation)
 if(WIN32)
     target_link_libraries(snow_shot_window_presentation PRIVATE user32)
 endif()
@@ -13378,7 +13425,7 @@ if(APPLE AND SNOW_SHOT_BUILD_TESTS)
     snow_shot_link_macos_window_platform(snow-shot-macos-screenshot-window-release-tests)
     target_include_directories(snow-shot-macos-screenshot-window-release-tests PRIVATE include)
     target_link_libraries(snow-shot-macos-screenshot-window-release-tests PRIVATE Qt6::Widgets
-        "-framework AppKit" "-framework QuartzCore" "-framework IOSurface")
+        snow_shot_window_presentation "-framework AppKit" "-framework QuartzCore" "-framework IOSurface")
     add_test(NAME snow-shot-macos-screenshot-window-release-tests
         COMMAND snow-shot-macos-screenshot-window-release-tests -platform offscreen)
     set_tests_properties(snow-shot-macos-screenshot-window-release-tests PROPERTIES

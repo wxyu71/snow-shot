@@ -23,7 +23,7 @@ typedef enum SnowStitchPerfStage {
     SNOW_STITCH_PERF_CANDIDATE_SCORING = 7,
     SNOW_STITCH_PERF_REFINEMENT = 8,
     SNOW_STITCH_PERF_CANVAS_COMPOSITION = 9,
-    SNOW_STITCH_PERF_REFERENCE_SYNTHESIS = 10,
+    SNOW_STITCH_PERF_PIXEL_REGISTRATION = 10,
     SNOW_STITCH_PERF_PREVIEW_SCALING = 11,
     SNOW_STITCH_PERF_PUSH_TOTAL = 12,
     SNOW_STITCH_PERF_INITIALIZATION = 13,
@@ -56,10 +56,8 @@ typedef enum SnowStitchAxis {
 
 typedef enum SnowStitchUnmatchedReason {
     SNOW_STITCH_UNMATCHED_REASON_NONE = 0,
-    SNOW_STITCH_UNMATCHED_REASON_INSUFFICIENT_OVERLAP = 1,
     SNOW_STITCH_UNMATCHED_REASON_LOW_INFORMATION = 2,
     SNOW_STITCH_UNMATCHED_REASON_AMBIGUOUS = 3,
-    SNOW_STITCH_UNMATCHED_REASON_CONFLICTING_REFERENCES = 4,
     SNOW_STITCH_UNMATCHED_REASON_VERIFICATION_FAILED = 5,
 } SnowStitchUnmatchedReason;
 
@@ -75,6 +73,9 @@ typedef struct SnowStitchConfig {
     uint64_t max_output_pixels;
 } SnowStitchConfig;
 
+/* Verified shifts report motion confidence and the covered fraction of the
+ * verification grid. Only feature scoring populates second_score, inlier_ratio
+ * and feature_support. Those fields are zero on both pixel verification paths. */
 typedef struct SnowStitchMatchMetrics {
     float score;
     float second_score;
@@ -137,6 +138,10 @@ uint8_t snow_stitch_snapshot_info(const SnowStitchSnapshot* snapshot,
 uint8_t snow_stitch_snapshot_copy_rows(const SnowStitchSnapshot* snapshot, uint32_t top,
                                        uint32_t rows, size_t destination_stride,
                                        uint8_t* destination, size_t destination_len);
+/* On success, writes 1 if every selected alpha byte is 255, otherwise 0.
+ * A failed query returns 0 and leaves out_opaque unchanged. */
+uint8_t snow_stitch_snapshot_rows_opaque(const SnowStitchSnapshot* snapshot, uint32_t top,
+                                         uint32_t rows, uint8_t* out_opaque);
 SnowStitchOwnedImage* snow_stitch_snapshot_materialize(const SnowStitchSnapshot* snapshot);
 
 uint8_t snow_stitch_owned_image_info(const SnowStitchOwnedImage* image,

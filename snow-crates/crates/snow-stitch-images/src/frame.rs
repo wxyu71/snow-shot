@@ -14,7 +14,7 @@ fn rgba_visible_equal_scalar(left: &[u8], right: &[u8]) -> bool {
         .all(|(left, right)| left[..3] == right[..3])
 }
 
-fn rgba_visible_equal(left: &[u8], right: &[u8]) -> bool {
+pub(crate) fn rgba_visible_equal(left: &[u8], right: &[u8]) -> bool {
     debug_assert_eq!(left.len(), right.len());
     debug_assert_eq!(left.len() % 4, 0);
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
@@ -208,6 +208,7 @@ impl FramePixels {
         }
     }
 
+    #[cfg(test)]
     fn make_owned(&mut self) -> &mut RasterBuffer {
         if let Self::Shared(pixels) = self {
             *self = Self::Owned(RasterBuffer::from(pixels.as_ref()));
@@ -433,17 +434,9 @@ impl Frame {
         self.pixels.into_buffer()
     }
 
-    pub(crate) fn has_shared_pixels(&self) -> bool {
-        matches!(self.pixels, FramePixels::Shared(_))
-    }
-
+    #[cfg(test)]
     pub(crate) fn pixels_mut(&mut self) -> &mut RasterBuffer {
         self.pixels.make_owned()
-    }
-
-    #[cfg(test)]
-    pub(crate) fn set_height(&mut self, height: u32) {
-        self.height = height;
     }
 
     pub fn row(&self, y: u32) -> Result<&[u8], StitchError> {
@@ -529,9 +522,22 @@ impl Frame {
         if self.pixels.as_ptr() == other.pixels.as_ptr() {
             return true;
         }
+        // Check a middle row first, since a stationary header can otherwise
+        // dominate both comparisons. A match still requires every visible byte.
+        let stride = self.width as usize * self.pixel_format.channels() as usize;
+        let start = (self.height as usize / 2) * stride;
+        let end = (start + stride).min(self.pixels.len());
+        self.equal_range(other, start..end)
+            && self.equal_range(other, 0..start)
+            && self.equal_range(other, end..self.pixels.len())
+    }
+
+    fn equal_range(&self, other: &Self, range: std::ops::Range<usize>) -> bool {
+        let left = &self.pixels[range.clone()];
+        let right = &other.pixels[range];
         match self.pixel_format {
-            PixelFormat::Gray8 | PixelFormat::Rgb8 => self.pixels == other.pixels,
-            PixelFormat::Rgba8 => rgba_visible_equal(&self.pixels, &other.pixels),
+            PixelFormat::Gray8 | PixelFormat::Rgb8 => left == right,
+            PixelFormat::Rgba8 => rgba_visible_equal(left, right),
         }
     }
 
@@ -542,57 +548,14 @@ impl Frame {
         }
         let channels = self.pixel_format.channels() as usize;
         let row_len = self.width as usize * channels;
-        let interior_start = channels;
-        let interior_end = row_len - channels;
-        match self.pixel_format {
-            PixelFormat::Gray8 | PixelFormat::Rgb8 => (1..self.height as usize - 1).all(|y| {
-                let row_start = y * row_len;
-                self.pixels[row_start + interior_start..row_start + interior_end]
-                    == other.pixels[row_start + interior_start..row_start + interior_end]
-            }),
-            PixelFormat::Rgba8 => (1..self.height as usize - 1).all(|y| {
-                let row_start = y * row_len;
-                rgba_visible_equal(
-                    &self.pixels[row_start + interior_start..row_start + interior_end],
-                    &other.pixels[row_start + interior_start..row_start + interior_end],
-                )
-            }),
-        }
-    }
-
-    pub(crate) fn from_row_ranges(
-        width: u32,
-        pixel_format: PixelFormat,
-        ranges: &[(&Frame, std::ops::Range<u32>)],
-    ) -> Result<Self, StitchError> {
-        let height = ranges.iter().try_fold(0_u32, |total, (_, range)| {
-            total.checked_add(range.end.checked_sub(range.start)?)
-        });
-        let height = height.ok_or(StitchError::Arithmetic {
-            operation: "calculating composed height",
-        })?;
-        let capacity = Self::buffer_len(width, height, pixel_format)?;
-        let mut pixels = RasterBuffer::with_capacity(capacity);
-        for (frame, range) in ranges {
-            if frame.width != width
-                || frame.pixel_format != pixel_format
-                || range.end > frame.height
-            {
-                return Err(StitchError::CheckedCrop {
-                    x: 0,
-                    y: range.start,
-                    width,
-                    height: range.end.saturating_sub(range.start),
-                    image_width: frame.width,
-                    image_height: frame.height,
-                });
-            }
-            let row_len = frame.row_len()?;
-            let start = range.start as usize * row_len;
-            let end = range.end as usize * row_len;
-            pixels.extend_from_slice(&frame.pixels[start..end]);
-        }
-        Self::from_buffer(width, height, pixel_format, pixels)
+        let row_equal = |y: usize| {
+            let offset = y * row_len;
+            self.equal_range(other, offset + channels..offset + row_len - channels)
+        };
+        let middle = self.height as usize / 2;
+        row_equal(middle)
+            && (1..middle).all(row_equal)
+            && (middle + 1..self.height as usize - 1).all(row_equal)
     }
 
     fn row_len(&self) -> Result<usize, StitchError> {
@@ -604,7 +567,7 @@ impl Frame {
             })
     }
 
-    fn buffer_len(
+    pub(crate) fn buffer_len(
         width: u32,
         height: u32,
         pixel_format: PixelFormat,
@@ -945,25 +908,28 @@ mod tests {
     }
 
     #[test]
-    fn rgba_interior_equality_handles_vector_boundaries_and_every_border() {
-        for width in 3..22 {
-            let height = 5;
-            let left = Frame::new(
-                width,
-                height,
-                PixelFormat::Rgba8,
-                [10, 20, 30, 40].repeat((width * height) as usize),
-            )
-            .unwrap();
-            let mut right = left.clone();
-            for y in 0..height {
-                for x in 0..width {
-                    for channel in 0..4 {
-                        let byte = ((y * width + x) * 4 + channel) as usize;
+    fn visible_equality_checks_every_channel_and_interior_across_row_boundaries() {
+        for format in [PixelFormat::Gray8, PixelFormat::Rgb8, PixelFormat::Rgba8] {
+            let channels = format.channels() as usize;
+            for height in 0..=6 {
+                for width in 0..22 {
+                    let data = [10, 20, 30, 40][..channels].repeat(width * height);
+                    let left = Frame::new(width as u32, height as u32, format, data).unwrap();
+                    let mut right = left.clone();
+                    let has_interior = width >= 3 && height >= 3;
+                    assert!(left.visible_pixels_equal(&right));
+                    assert_eq!(left.visible_interior_pixels_equal(&right), has_interior);
+                    for byte in 0..left.pixels().len() {
+                        let pixel = byte / channels;
+                        let (x, y) = (pixel % width, pixel / width);
+                        let alpha = byte % channels == 3;
+                        let border = x == 0 || y == 0 || x + 1 == width || y + 1 == height;
                         right.pixels_mut()[byte] ^= 0xff;
-                        let expected =
-                            channel == 3 || x == 0 || x == width - 1 || y == 0 || y == height - 1;
-                        assert_eq!(left.visible_interior_pixels_equal(&right), expected);
+                        assert_eq!(left.visible_pixels_equal(&right), alpha);
+                        assert_eq!(
+                            left.visible_interior_pixels_equal(&right),
+                            has_interior && (alpha || border)
+                        );
                         right.pixels_mut()[byte] ^= 0xff;
                     }
                 }
