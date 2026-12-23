@@ -39,6 +39,7 @@ constexpr std::array ALL_ACTIONS = {
     GlobalShortcutAction::ScreenshotPinWindowToScreen,
     GlobalShortcutAction::ScreenshotFullScreen,
     GlobalShortcutAction::ScreenshotFocusedWindow,
+    GlobalShortcutAction::ScreenshotRepeatLastCapture,
     GlobalShortcutAction::ScreenRecord,
     GlobalShortcutAction::ScreenRecordCopy,
     GlobalShortcutAction::OpenScreenRecordingFolder,
@@ -173,6 +174,8 @@ shortcuts::ShortcutBindingList persistedShortcuts(const storage::ShortcutSetting
         return settings.screenshotFullScreen();
     case GlobalShortcutAction::ScreenshotFocusedWindow:
         return settings.screenshotFocusedWindow();
+    case GlobalShortcutAction::ScreenshotRepeatLastCapture:
+        return settings.screenshotRepeatLastCapture();
     case GlobalShortcutAction::ScreenRecord:
         return settings.screenRecord();
     case GlobalShortcutAction::ScreenRecordCopy:
@@ -258,6 +261,8 @@ bool persistShortcuts(const storage::ShortcutSettings& settings, GlobalShortcutA
         return settings.setScreenshotFullScreen(bindings);
     case GlobalShortcutAction::ScreenshotFocusedWindow:
         return settings.setScreenshotFocusedWindow(bindings);
+    case GlobalShortcutAction::ScreenshotRepeatLastCapture:
+        return settings.setScreenshotRepeatLastCapture(bindings);
     case GlobalShortcutAction::ScreenRecord:
         return settings.setScreenRecord(bindings);
     case GlobalShortcutAction::ScreenRecordCopy:

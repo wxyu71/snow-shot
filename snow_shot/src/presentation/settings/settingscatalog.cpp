@@ -232,6 +232,17 @@ SettingsItemDefinition screenshotFocusedWindowItem() {
         []() { return custom_outlined_icons::ScreenshotFocusedWindow(); });
 }
 
+SettingsItemDefinition screenshotRepeatLastCaptureItem() {
+    return quickActionItem(QStringLiteral("quick.screenshot-repeat-last-capture"),
+                           QT_TRANSLATE_NOOP("SettingsCatalog", "Last screenshot selection"),
+                           QT_TRANSLATE_NOOP("SettingsCatalog",
+                                             "Capture and copy the selection from the last "
+                                             "screenshot, or the focused window if the "
+                                             "selection is unavailable"),
+                           {}, GlobalShortcutAction::ScreenshotRepeatLastCapture,
+                           []() { return custom_outlined_icons::ScreenshotRepeatLastCapture(); });
+}
+
 SettingsItemDefinition screenRecordItem() {
     return quickActionItem(
         QStringLiteral("quick.screen-record"),
@@ -1623,9 +1634,8 @@ QVector<SettingsItemDefinition> exportTaskItems() {
     return {
         item(ExportTrigger::ScreenshotCopy,
              settingsText(QT_TRANSLATE_NOOP("SettingsCatalog", "Run after copying a screenshot")),
-             settingsText(QT_TRANSLATE_NOOP(
-                 "SettingsCatalog",
-                 "Applies to standard, scrolling, monitor, and focused-window captures"))),
+             settingsText(QT_TRANSLATE_NOOP("SettingsCatalog",
+                                            "Applies to all screenshots copied to the clipboard"))),
         item(ExportTrigger::ScreenshotSave,
              settingsText(QT_TRANSLATE_NOOP("SettingsCatalog", "Run after saving a screenshot")),
              settingsText(QT_TRANSLATE_NOOP(
@@ -1871,9 +1881,9 @@ SettingsItemDefinition screenshotRestoreOriginalScreenColorsItem() {
 
 #endif
 
-SettingsItemDefinition screenshotShowCursorItem() {
+SettingsMultiSelectDefinition screenshotScenarios(SettingsMultiSelectBinding binding) {
     SettingsMultiSelectDefinition payload;
-    payload.binding = SettingsMultiSelectBinding::ScreenshotShowCursor;
+    payload.binding = binding;
     payload.placeholder = settingsText(QT_TRANSLATE_NOOP("SettingsCatalog", "Select scenarios"));
     payload.options = {
         {QStringLiteral("normal_screenshot"),
@@ -1882,7 +1892,13 @@ SettingsItemDefinition screenshotShowCursorItem() {
          settingsText(QT_TRANSLATE_NOOP("SettingsCatalog", "Current monitor"))},
         {QStringLiteral("focused_window"),
          settingsText(QT_TRANSLATE_NOOP("SettingsCatalog", "Focused window"))},
+        {QStringLiteral("repeat_last_capture"),
+         settingsText(QT_TRANSLATE_NOOP("SettingsCatalog", "Last screenshot selection"))},
     };
+    return payload;
+}
+
+SettingsItemDefinition screenshotShowCursorItem() {
     return {
         QStringLiteral("screenshot.capture-cursor"),
         settingsText(QT_TRANSLATE_NOOP("SettingsCatalog", "Show cursor")),
@@ -1890,7 +1906,7 @@ SettingsItemDefinition screenshotShowCursorItem() {
                                        "Choose when to show the captured mouse cursor by default")),
         {},
         QStringLiteral("screenshot/capture_cursor"),
-        std::move(payload),
+        screenshotScenarios(SettingsMultiSelectBinding::ScreenshotShowCursor),
     };
 }
 
@@ -1906,22 +1922,13 @@ SettingsItemDefinition screenshotCaptureUiInScrollingScreenshotItem() {
 }
 
 SettingsItemDefinition screenshotShutterSoundNotificationItem() {
-    SettingsMultiSelectDefinition payload;
-    payload.binding = SettingsMultiSelectBinding::ScreenshotShutterSoundNotification;
-    payload.placeholder = settingsText(QT_TRANSLATE_NOOP("SettingsCatalog", "Select scenarios"));
-    payload.options = {
-        {QStringLiteral("direct_capture"),
-         settingsText(QT_TRANSLATE_NOOP("SettingsCatalog", "Focused window and current display"))},
-        {QStringLiteral("normal_screenshot"),
-         settingsText(QT_TRANSLATE_NOOP("SettingsCatalog", "Normal screenshot"))},
-    };
     return {
         QStringLiteral("screenshot.shutter-sound-notification"),
         settingsText(QT_TRANSLATE_NOOP("SettingsCatalog", "Shutter sound notification")),
         settingsText(QT_TRANSLATE_NOOP("SettingsCatalog", "Choose when to play the shutter sound")),
         {},
         QStringLiteral("screenshot/shutter_sound_notification"),
-        std::move(payload),
+        screenshotScenarios(SettingsMultiSelectBinding::ScreenshotShutterSoundNotification),
     };
 }
 
@@ -2955,7 +2962,7 @@ QVector<SettingsItemDefinition> screenshotShortcutItems() {
                           []() { return outlined_icons::History(); }),
         localShortcutItem(SettingsLocalShortcutScope::Screenshot,
                           QStringLiteral("select_previously_selected_area"),
-                          QT_TRANSLATE_NOOP("SettingsCatalog", "Restore previous selection"),
+                          QT_TRANSLATE_NOOP("SettingsCatalog", "Restore last selection"),
                           []() { return outlined_icons::Rest(); }),
         localShortcutItem(SettingsLocalShortcutScope::Screenshot,
                           QStringLiteral("select_next_previously_selected_area"),
@@ -4288,6 +4295,7 @@ constexpr CatalogItemFactory catalogPageGlobalHotkeysSectionScreenshotItems[] = 
     {screenshotPinWindowToScreenItem},
     {screenshotFullScreenItem},
     {screenshotFocusedWindowItem},
+    {screenshotRepeatLastCaptureItem},
     {openCaptureHistoryItem},
 };
 
@@ -6333,6 +6341,10 @@ TrayCommandManifest buildBuiltInTrayCommandManifest() {
                 QT_TRANSLATE_NOOP("SettingsCatalog", "Focused window"),
                 GlobalShortcutAction::ScreenshotFocusedWindow,
                 []() { return custom_outlined_icons::ScreenshotFocusedWindow(); }),
+          quick(QStringLiteral("quick.screenshot-repeat-last-capture"),
+                QT_TRANSLATE_NOOP("SettingsCatalog", "Last screenshot selection"),
+                GlobalShortcutAction::ScreenshotRepeatLastCapture,
+                []() { return custom_outlined_icons::ScreenshotRepeatLastCapture(); }),
           quick(QStringLiteral("quick.open-capture-history"),
                 QT_TRANSLATE_NOOP("SettingsCatalog", "Screenshot history"),
                 GlobalShortcutAction::OpenCaptureHistory,

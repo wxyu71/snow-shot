@@ -2900,6 +2900,8 @@ SettingsResetResult BuiltInSettingsBackend::resetSectionWithResults(SettingsSect
                       QStringLiteral("global_shortcuts/screenshot_full_screen"));
         resetShortcut(GlobalShortcutAction::ScreenshotFocusedWindow,
                       QStringLiteral("global_shortcuts/screenshot_focused_window"));
+        resetShortcut(GlobalShortcutAction::ScreenshotRepeatLastCapture,
+                      QStringLiteral("global_shortcuts/screenshot_repeat_last_capture"));
         resetShortcut(GlobalShortcutAction::OpenCaptureHistory,
                       QStringLiteral("global_shortcuts/open_capture_history"));
         accepted = applyIntegerValue(SettingsIntegerBinding::ScreenshotDelaySeconds,

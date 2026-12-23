@@ -107,6 +107,8 @@ QString sourceText(CaptureHistorySource source) {
         return QStringLiteral("local_ocr");
     case CaptureHistorySource::OnlineOcr:
         return QStringLiteral("online_ocr");
+    case CaptureHistorySource::RepeatLastCapture:
+        return QStringLiteral("repeat_last_capture");
     case CaptureHistorySource::OpenedInImageEditing:
         return QStringLiteral("opened_in_image_editing");
     }
@@ -278,6 +280,7 @@ bool parseRecord(const QJsonObject& object, StoredRecord* stored) {
           CaptureHistorySource::PinnedToScreen, CaptureHistorySource::CurrentMonitor,
           CaptureHistorySource::FocusedWindow, CaptureHistorySource::LocalOcr,
           CaptureHistorySource::OnlineOcr,
+          CaptureHistorySource::RepeatLastCapture,
           CaptureHistorySource::OpenedInImageEditing}) {
         if (object.value(QStringLiteral("source")).toString() == sourceText(source)) {
             record.source = source;
@@ -495,17 +498,7 @@ bool encodeDraft(const CaptureHistoryDraft& draft, qint64 quota, EncodedDraft* r
     }
     auto& stored = result->stored;
     auto& record = stored.record;
-    record.contentKind = draft.contentKind;
-    record.id = draft.id;
-    record.createdUtc = draft.createdUtc;
-    record.canvasBounds = draft.canvasBounds;
-    record.selection = draft.selection;
-    record.source = draft.source;
-    record.scrolling = draft.scrolling;
-    record.desktopGeometry = draft.desktopGeometry;
-    record.cursorVisible = draft.cursorVisible;
-    record.cursorAvailable = draft.cursorAvailable;
-    record.canvasBytes = draft.canvasHistory.size();
+    record = captureHistoryMetadata(draft);
     record.totalBytes = record.canvasBytes;
     if (!resultOnly)
         result->files.insert(stored.canvasFileName, draft.canvasHistory);
@@ -607,9 +600,7 @@ bool encodeDraft(const CaptureHistoryDraft& draft, qint64 quota, EncodedDraft* r
 
 void sortRecords(QVector<StoredRecord>& records) {
     std::sort(records.begin(), records.end(), [](const auto& a, const auto& b) {
-        return a.record.createdUtc != b.record.createdUtc
-                   ? a.record.createdUtc > b.record.createdUtc
-                   : a.record.id < b.record.id;
+        return captureHistoryNewestFirst(a.record, b.record);
     });
 }
 } // namespace
