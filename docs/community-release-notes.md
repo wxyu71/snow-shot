@@ -8,7 +8,8 @@ Windows x64 full edition. Select the online or offline installer; the accompanyi
 
 ## Changes in Beta 5
 
-- Integrates all three official commits since Beta 4 through `df4c9b62`, preserving all 22 official commits added after `d2d7e97`.
+- Integrates all four official commits since Beta 4 through `7b49ab67`, preserving all 23 official commits added after `d2d7e97`.
+- Batches pinned-window closes and storage/selection updates, preserves edited state through deferred close and group changes, and reuses unchanged drawing session snapshots within the drawing engine's shared memory budget.
 - Unifies scrolling and ordinary screenshot image editing and handles failed snapshot preparation without starting misleading export, pin, upload or recognition tasks.
 - Refines Simplified and Traditional Chinese pin-action labels.
 - Moves capture style preparation behind initial layout dispatch and reduces unnecessary transparent clears; includes upstream macOS overlay ordering improvements and regression tests, while retaining Windows Community behavior.
@@ -32,7 +33,7 @@ Windows x64 full edition. Select the online or offline installer; the accompanyi
 
 ## Upstream integration
 
-- Preserves official source history through upstream 1.9.5 (`df4c9b62`); the independent Community prerelease version is 1.6.3-beta.5.
+- Preserves official source history through upstream 1.9.5 (`7b49ab67`); the independent Community prerelease version is 1.6.3-beta.5.
 - Adds bound text and arrow styles, Ctrl endpoint snapping, the configurable wheel menu, inline shortcut and mouse conflict handling, and display-aware HDR capture selection.
 - Keeps Community WebDAV, independent PaddleOCR, four locales, Inno installers and the signed transaction update path.
 
