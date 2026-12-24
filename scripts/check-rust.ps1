@@ -38,6 +38,10 @@ $rustWorkspaces = @(
 if ($Workspace.Count -gt 0) {
     $rustWorkspaces = @($Workspace | ForEach-Object { (Resolve-Path (Join-Path $workspaceRoot $_)).Path })
 }
+if ($rustWorkspaces -contains (Join-Path $workspaceRoot "snow-draw-engine")) {
+    & cmake -P (Join-Path $workspaceRoot "cmake/SnowDrawAtomicCompatibility.cmake")
+    if ($LASTEXITCODE -ne 0) { throw "Drawing compatibility patch failed" }
+}
 . (Join-Path $PSScriptRoot 'snow-ocr-toolchain.ps1')
 foreach ($rustWorkspace in $rustWorkspaces) {
     Push-Location $rustWorkspace

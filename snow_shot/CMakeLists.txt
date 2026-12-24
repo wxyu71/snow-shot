@@ -1303,6 +1303,9 @@ if(APPLE)
 endif()
 find_package(Qt6 REQUIRED COMPONENTS Concurrent)
 add_library(snow_shot_cloud_upload STATIC
+    include/snow_shot/presentation/screenshotclipboardpin.h
+    include/snow_shot/presentation/screenshotencodedexport.h
+    include/snow_shot/presentation/screenshotimagecopyoptions.h
     include/snow_shot/presentation/screenshotclouduploadservice.h
     src/presentation/services/screenshotclouduploadservice.cpp
     src/presentation/services/screenshotexporttasks.cpp)
@@ -2114,6 +2117,8 @@ set(PROJECT_CXX_SOURCES
     ${SNOW_SHOT_IMAGE_EDITING_SOURCES}
     ${SNOW_SELECTED_FILES_SOURCES}
     src/presentation/services/screenshotfilepinbatch.cpp
+    include/snow_shot/presentation/screenshotcopytracker.h
+    src/presentation/services/screenshotcopytracker.cpp
     src/presentation/capture/directcapturecontroller.cpp
     src/presentation/capture/directcapturepixels.cpp
     src/presentation/capture/directcapturenative.cpp
@@ -12856,8 +12861,10 @@ if(SNOW_SHOT_BUILD_TESTS)
         COMMAND snow_shot --clipboard-pin-tests --image-editing-handoff-only -platform offscreen)
     add_test(NAME snow-shot-large-scrolling-export-tests
         COMMAND snow_shot --clipboard-pin-tests --large-scrolling-export-only -platform offscreen)
+    add_test(NAME snow-shot-scrolling-snapshot-failure-tests
+        COMMAND snow_shot --clipboard-pin-tests --scrolling-snapshot-failure-only -platform offscreen)
     set_tests_properties(snow-shot-screenshot-image-editing-handoff-tests
-        snow-shot-large-scrolling-export-tests PROPERTIES
+        snow-shot-large-scrolling-export-tests snow-shot-scrolling-snapshot-failure-tests PROPERTIES
         LABELS unit SNOW_TEST_CROSS_PLATFORM TRUE TIMEOUT 60 RUN_SERIAL TRUE
         ENVIRONMENT "${_snow_controller_clipboard_qpa_environment}")
     add_test(NAME snow-shot-selection-background-preferences-tests
@@ -12871,6 +12878,8 @@ if(SNOW_SHOT_BUILD_TESTS)
         COMMAND snow_shot --clipboard-pin-tests --export-tasks -platform offscreen)
     add_test(NAME snow-shot-clipboard-pin-selection-priority-tests
         COMMAND snow_shot --clipboard-pin-tests --selection-priority-only -platform offscreen)
+    add_test(NAME snow-shot-pending-copy-pin-tests
+        COMMAND snow_shot --clipboard-pin-tests --pending-copy-pin-only -platform offscreen)
     add_test(NAME snow-shot-system-notification-window-tests
         COMMAND snow_shot --clipboard-pin-tests --system-notification-window-tests -platform offscreen)
     set_tests_properties(snow-shot-system-notification-window-tests PROPERTIES
@@ -12891,7 +12900,7 @@ if(SNOW_SHOT_BUILD_TESTS)
         COMMAND snow_shot --clipboard-pin-tests --mcp-selection-admission-tests -platform offscreen)
     set_tests_properties(snow-shot-screenshot-controller-clipboard-tests snow-shot-screenshot-export-tasks-tests
         snow-shot-selection-background-preferences-tests
-        snow-shot-clipboard-pin-selection-priority-tests
+        snow-shot-clipboard-pin-selection-priority-tests snow-shot-pending-copy-pin-tests
         snow-shot-clipboard-formula-pin-tests snow-shot-history-pin-admission-tests
         snow-shot-mcp-scrolling-admission-tests snow-shot-mcp-selection-admission-tests PROPERTIES
         LABELS unit SNOW_TEST_CROSS_PLATFORM TRUE TIMEOUT 30 RUN_SERIAL TRUE
@@ -15317,6 +15326,7 @@ foreach(_target IN LISTS _text_annotation_targets)
     if("src/presentation/pinned/screenshotpinnedwindow.cpp" IN_LIST _sources)
         target_sources(${_target} PRIVATE
             src/presentation/pinned/screenshotpinnedaccessibility.cpp
+            src/presentation/pinned/screenshotpinnedclose.cpp
             src/presentation/pinned/screenshotpinnedtextannotation.cpp
             src/presentation/pinned/screenshotquicktextannotationtoolbar.cpp
             include/snow_shot/presentation/screenshotquicktextannotationtoolbar.h)

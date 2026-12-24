@@ -6,6 +6,16 @@ Release version: **@VERSION@**
 
 Windows x64 full edition. Select the online or offline installer; the accompanying SHA-256 files and manifests describe the verified release assets. The two transaction update ZIPs and RSA-PSS signed latest-version.json are for the application updater, not portable editions.
 
+## Changes in Beta 5
+
+- Coordinates pending screenshot and direct-capture clipboard publications before pinning, preserves group reservations and pin fallback, and reuses completed copy encodings for export tasks.
+- Integrates all five official commits since Beta 4 through `107a31c3`, preserving all 24 official commits added after `d2d7e97`.
+- Batches pinned-window closes and storage/selection updates, preserves edited state through deferred close and group changes, and reuses unchanged drawing session snapshots within the drawing engine's shared memory budget.
+- Applies the one-line [drawing engine Rust atomic API compatibility patch](patches/snow-draw-engine-atomic-api.patch) to the exact upstream session source at configuration (Rust 1.95+ `try_update`); preserves the upstream gitlink and strict warnings. Remove the patch when upstream adopts the replacement.
+- Unifies scrolling and ordinary screenshot image editing and handles failed snapshot preparation without starting misleading export, pin, upload or recognition tasks.
+- Refines Simplified and Traditional Chinese pin-action labels.
+- Moves capture style preparation behind initial layout dispatch and reduces unnecessary transparent clears; includes upstream macOS overlay ordering improvements and regression tests, while retaining Windows Community behavior.
+
 ## Changes in Beta 4
 
 - Integrates all official upstream history through `f90b6963` (19 additional commits after `d2d7e97`), retaining both upstream and Community history.
@@ -25,7 +35,7 @@ Windows x64 full edition. Select the online or offline installer; the accompanyi
 
 ## Upstream integration
 
-- Preserves official source history through upstream 1.9.5 (`f90b6963`); the independent Community prerelease version remains 1.6.3-beta.4.
+- Preserves official source history through upstream 1.9.5 (`107a31c3`); the independent Community prerelease version is 1.6.3-beta.5.
 - Adds bound text and arrow styles, Ctrl endpoint snapping, the configurable wheel menu, inline shortcut and mouse conflict handling, and display-aware HDR capture selection.
 - Keeps Community WebDAV, independent PaddleOCR, four locales, Inno installers and the signed transaction update path.
 

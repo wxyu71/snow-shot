@@ -57,6 +57,10 @@ function(snow_workspace_configure_paths)
             "Initialize drawing dependencies with git submodule update --init -- snow-draw-engine snow_draw_qt")
     endif()
 
+    if(SNOW_APPS_BUILD_DRAW_ENGINE OR SNOW_APPS_BUILD_SNOW_SHOT)
+        include("${CMAKE_CURRENT_FUNCTION_LIST_DIR}/SnowDrawAtomicCompatibility.cmake")
+    endif()
+
     foreach(_required_dir IN ITEMS
         SNOW_ANT_DESIGN_SOURCE_DIR
         SNOW_IMAGE_SOURCE_DIR
