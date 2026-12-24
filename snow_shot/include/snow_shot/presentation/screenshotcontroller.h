@@ -12,12 +12,17 @@ Q_MOC_INCLUDE("snow_shot/presentation/screenshotpinnedimagesnapshot.h")
 Q_MOC_INCLUDE("snow_shot/presentation/imagesplitwindow.h")
 
 #include <memory>
+#include <optional>
 #include <functional>
 
 namespace snow_shot::platform {
 struct SelectedFileTarget;
 }
+namespace snow_shot::storage {
+struct CaptureHistoryRecord;
+}
 namespace snow_shot::presentation {
+struct GlobalMouseDragKeys;
 class PinnedWindowGroupManager;
 enum class GlobalShortcutAction;
 struct AppPermissionSnapshot;
@@ -35,6 +40,8 @@ struct ScreenshotPinnedImageSnapshot;
 struct ScreenshotClipboardContent;
 struct ScreenshotClipboardContentSnapshot;
 struct ScreenshotHistoryEntry;
+struct ScreenshotSelectionParams;
+struct ScreenshotPinnedSelectionRequest;
 
 class ScreenshotController : public QObject {
     Q_OBJECT
@@ -97,7 +104,7 @@ class ScreenshotController : public QObject {
         const QPointF& position,
         snow_shot::presentation::GlobalMouseCoordinateSpace space =
             snow_shot::presentation::GlobalMouseCoordinateSpace::PhysicalPixels);
-    void setGlobalMouseActivationModifiersQuery(std::function<Qt::KeyboardModifiers()> query);
+    void setGlobalMouseDragKeys(snow_shot::presentation::GlobalMouseDragKeys keys);
     void requestGlobalMouseFrame(quint64 gestureId, const QPointF& position);
     void updateGlobalMouseCapture(quint64 gestureId, const QPointF& position);
     void finishGlobalMouseCapture(quint64 gestureId, const QPointF& position);
@@ -114,7 +121,6 @@ class ScreenshotController : public QObject {
         const snow_shot::presentation::AppPermissionSnapshot& snapshot);
 #endif
     void prepareForSessionEnd(int timeoutMs);
-    void offerRecordingRecovery();
 
     [[nodiscard]] QJsonObject mcpState() const;
     using McpCompletion = std::function<void(QJsonObject, QString)>;
@@ -135,10 +141,13 @@ class ScreenshotController : public QObject {
     void mcpPinnedImage(const QString& id, std::function<void(QImage, QString)> completion);
     [[nodiscard]] bool mcpPinContent(ScreenshotClipboardContent content,
                                      std::function<void(bool)> completion);
-    [[nodiscard]] bool mcpPinDocument(ScreenshotHistoryEntry entry, QImage background,
+    [[nodiscard]] bool mcpPinDocument(ScreenshotPinnedSelectionRequest pin, QImage image,
                                       std::function<void(bool)> completion);
     [[nodiscard]] bool mcpPresentDocument(ScreenshotHistoryEntry entry,
                                           std::function<void(bool)> completion);
+    [[nodiscard]] std::optional<ScreenshotSelectionParams> selectionForRepeatCapture(
+        const std::optional<snow_shot::storage::CaptureHistoryRecord>& pendingDirectCapture) const;
+    void pinDirectCapture(const ScreenshotClipboardContent& content, const QRect& logicalBounds);
 
   public slots:
     void prewarmResources();
@@ -159,7 +168,6 @@ class ScreenshotController : public QObject {
     void startOrStopScreenRecordingAndCopy();
     void openScreenRecordingFolder();
     void editHistoryRecord(const QString& recordId);
-    void pinDirectCapture(const QImage& image, const QRect& logicalBounds);
     void pinHistoryRecord(const QString& recordId);
     void recognizeHistoryRecordOnline(const QString& recordId);
     void pinClipboardContentToScreen();

@@ -2,17 +2,14 @@
 """Create a focused macOS memory optimization comparison plan.
 
 Build the named targets with snow-shot-macos-arm64-performance first. The
-baseline uses memorybenchmark-baseline.cmake to share current benchmark sources.
+baseline uses memorybenchmark-baseline.cmake with each revision's snow_image driver.
 Each job runs alone in a fresh process; no full test or benchmark suite is used.
 """
 import argparse
 import json
 from pathlib import Path
 
-IMAGE_CASES = (
-    "allocation", "copy", "resize", "resize-stream", "palette", "flatten",
-    "flatten-partial", "animation-compose", "gray-region", "yuv420-region",
-)
+IMAGE_CASES = ("allocation", "copy", "resize", "resize-stream")
 CANVAS_CASES = (
     "fresh_allocate_fill_release", "mixed-allocate", "reuse_fill", "copy", "crop",
     "cow", "convert_rgba_premul", "convert_rgba64", "color_p3_srgb", "rotate90",
@@ -90,7 +87,7 @@ def main():
     # A few large cases test scaling without repeating the whole matrix at 8K.
     for prefix, paths, scenario, count in (
         ("image", image, "allocation", "--count"),
-        ("image", image, "yuv420-region", "--count"),
+        ("image", image, "resize-stream", "--count"),
         ("canvas", canvas, "copy", "--count"),
         ("shot", shot, "compositor-region-cold", "--samples"),
     ):
@@ -126,20 +123,17 @@ def main():
             ("memory_paths_benchmark", ("stitch-repaint", "stitch-retained", "stitch-export",
                                         "stitch-materialize", "stitch-horizontal", "stitch-orb")),
             ("memory_snapshot_benchmark", ("stitch-small-snapshot",)),
-            ("memory_decode_benchmark", ("recording-decode",)),
             ("memory_transfer_benchmark", ("ocr-transfer",)),
             ("memory_overwrite_benchmark", ("overwrite", "preserve")),
             ("memory_reference_benchmark", ("stitch-reference-vertical",
-                                            "stitch-reference-horizontal")),
-            ("memory_png_benchmark", ("scrolling-png-export",)),
+                                            "stitch-reference-horizontal",
+                                            "stitch-fallback-vertical",
+                                            "stitch-fallback-horizontal")),
         ):
             paths = {label: rust[label] / binary for label in builds}
             for scenario in scenarios:
-                # PNG includes durable file output and needs fewer repetitions
-                # than CPU buffer operations. Both revisions keep equal counts.
-                samples = min(args.samples, 7) if binary == "memory_png_benchmark" else args.samples
                 name = "capture-full-" + scenario if binary == "memory_overwrite_benchmark" else scenario
-                add("rust-" + name, paths, [scenario, samples])
+                add("rust-" + name, paths, [scenario, args.samples])
     plan = {"versions": {label: {"revision": revision, "cwd": str(builds[label])}
                          for label, revision in (("before", args.before_revision),
                                                  ("after", args.after_revision))},

@@ -1,3 +1,4 @@
+#include "snow_draw_qt/snow_canvas_runtime.h"
 #include "snow_draw_qt/snow_canvas_widget.h"
 #include "snow_shot/presentation/screenshotfloatingtoolpalettewindow.h"
 #include "snow_shot/presentation/screenshotgeometry.h"
@@ -8,6 +9,7 @@
 #include "snow_shot/storage/applicationstorage.h"
 #include "snow_shot/storage/settingsadapters.h"
 #include "widgets/button.h"
+#include "widgets/select.h"
 #include "widgets/input_number.h"
 #include "widgets/radio_button_group.h"
 #include "widgets/popover.h"
@@ -19,7 +21,9 @@
 #include <QAbstractButton>
 #include <QAbstractNativeEventFilter>
 #include <QApplication>
+#include <QBackingStore>
 #include <QCoreApplication>
+#include <QtCore/qtestsupport_core.h>
 #include <QCursor>
 #include <QDir>
 #include <QElapsedTimer>
@@ -1858,6 +1862,51 @@ void qtFocusFlagChangeStillRequiresLayeredSurfacePreservation() {
 #endif
 }
 
+void recognitionControlsFollowCaptureReset(ScreenshotToolbarWindow& toolbar) {
+    using Tool = ScreenshotToolPalette::Tool;
+    auto* palette = toolbar.palette();
+    const auto textChoice = [palette](const QString& name) {
+        const auto* select = palette->findChild<adqt::widgets::AdSelect*>(name);
+        require(select, "the OCR toolbar must expose its text transforms");
+        return select->currentValue().toString();
+    };
+    const auto formatting = QStringLiteral("screenshotOcrTextFormattingSelect");
+    const auto punctuation = QStringLiteral("screenshotOcrTextPunctuationSelect");
+    toolbar.setActiveTool(Tool::Ocr);
+    palette->setRecognitionTextState({.available = true,
+                                      .mode = ScreenshotRecognitionTextState::Mode::Editing,
+                                      .canUndo = true,
+                                      .canChangeModel = true,
+                                      .formatting = QStringLiteral("remove"),
+                                      .punctuation = QStringLiteral("full")});
+    require(textChoice(formatting) == u"remove" && textChoice(punctuation) == u"full",
+            "the current OCR editor displays its text transforms");
+
+    toolbar.resetForNewCapture();
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    toolbar.setActiveTool(Tool::Ocr);
+    require(textChoice(formatting).isEmpty() && textChoice(punctuation).isEmpty(),
+            "reopening OCR must not replay transforms from a previous capture");
+
+    const auto canOpenDocument = [palette] {
+        const auto* open = palette->findChild<adqt::widgets::AdButton*>(
+            QStringLiteral("screenshotOpenDocumentFileButton"));
+        require(open, "document mode provides an open action");
+        return open->isEnabled();
+    };
+    toolbar.setActiveTool(Tool::Document);
+    require(!canOpenDocument(), "a new document toolbar has no file to open");
+    palette->setRecognitionProgress({.documentAvailable = true});
+    require(canOpenDocument(), "a completed document can be opened");
+    palette->setRecognitionProgress({.document = true, .documentAvailable = true});
+    require(!canOpenDocument(), "opening a document cannot be started twice");
+    toolbar.resetForNewCapture();
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    toolbar.setActiveTool(Tool::Document);
+    require(!canOpenDocument(), "the next capture must wait for its own document");
+    toolbar.resetForNewCapture();
+}
+
 void screenshotActionLayoutReloadIsWindowScopedAndFitsThePreset() {
     QTemporaryDir temporary;
     require(temporary.isValid(), "failed to create isolated action-layout test storage");
@@ -1945,6 +1994,37 @@ void screenshotActionLayoutReloadIsWindowScopedAndFitsThePreset() {
         requireDynamicToolbarContentFits(
             screenshotToolbar,
             "the widest screenshot action layout must fit the fixed window preset");
+
+        // Independent slots expose every recognition button, including those normally
+        // represented by a shared group trigger.
+        auto* palette = screenshotToolbar.palette();
+        palette->setLatexEnabled(false);
+        palette->setRecognitionProgress({.table = true,
+                                         .qr = true,
+                                         .latex = true,
+                                         .markdown = true,
+                                         .html = true,
+                                         .document = true});
+        const auto checkProgress = [palette](bool busy) {
+            for (const auto& name :
+                 {"screenshotTableRecognitionButton", "screenshotQrRecognitionButton",
+                  "screenshotDocumentRecognitionButton", "screenshotLatexRecognitionButton",
+                  "screenshotConvertToMarkdownButton", "screenshotConvertToHtmlButton"}) {
+                auto* button =
+                    palette->findChild<adqt::widgets::AdButton*>(QString::fromLatin1(name));
+                require(button && button->busy() == busy,
+                        "each recognition button must reflect only this capture's progress");
+            }
+        };
+        checkProgress(true);
+        screenshotToolbar.resetForNewCapture();
+        checkProgress(false);
+        require(!palette
+                     ->findChild<adqt::widgets::AdButton*>(
+                         QStringLiteral("screenshotLatexRecognitionButton"))
+                     ->isEnabled(),
+                "clearing progress must preserve provider availability");
+        recognitionControlsFollowCaptureReset(screenshotToolbar);
 
         require(toolbarSettings.setLayout(
                     snow_shot::storage::ScreenshotToolbarLayoutKind::ActionTools, {}),
@@ -2143,12 +2223,39 @@ void toolbarNativeSurfaceCanBeRetiredAndRestored() {
     ScreenshotToolbarWindow window(commands);
     window.setOwnerWindow(&owner);
     window.prepareForDisplay();
+    const auto hasFrame = [&] {
+        return window.isVisible() && window.windowHandle() && window.windowHandle()->isExposed() &&
+               window.backingStore() && !window.backingStore()->size().isEmpty();
+    };
     window.show();
-    settleQueuedRefreshes();
-    require(window.internalWinId() != 0 && window.testAttribute(Qt::WA_WState_Created),
-            "toolbar lifecycle test must begin with a live native surface");
+    require(QTest::qWaitFor(hasFrame) && window.internalWinId() != 0 &&
+                window.testAttribute(Qt::WA_WState_Created),
+            "toolbar lifecycle test must begin with a painted native surface");
 
     ScreenshotToolPalette* const palette = window.palette();
+    const WId id = window.internalWinId();
+    window.hideForSurfaceRelease();
+    require(window.isHidden() && window.updatesEnabled() && window.internalWinId() == id,
+            "capture end must hide the toolbar before deferred buffer release");
+    window.releasePresentationBuffers();
+    window.releasePresentationBuffers();
+    require(window.isHidden() && window.palette() == palette,
+            "capture end must hide the toolbar and retain its palette");
+    if (QGuiApplication::platformName() == QStringLiteral("offscreen") ||
+        QGuiApplication::platformName() == QStringLiteral("windows")) {
+        require(window.internalWinId() == id && window.backingStore() &&
+                    window.backingStore()->size() == QSize(0, 0),
+                "a reusable raster toolbar must release its buffers without replacing its window");
+    } else if (QGuiApplication::platformName() == QStringLiteral("cocoa")) {
+        require(!window.internalWinId() && !window.backingStore(),
+                "a previously shown Cocoa toolbar must release every backing buffer");
+    }
+    window.restoreNativeSurface();
+    window.prepareForDisplay();
+    window.show();
+    // Cocoa can expose the new window after the posted layout work has drained.
+    require(QTest::qWaitFor(hasFrame) && window.palette() == palette,
+            "showing the same toolbar geometry must restore its backing store");
     window.releaseNativeSurface();
     require(window.palette() == palette,
             "retiring a toolbar surface must retain the palette object graph");
@@ -2163,9 +2270,10 @@ void toolbarNativeSurfaceCanBeRetiredAndRestored() {
                 !window.isVisible(),
             "restoring a toolbar must recreate a hidden native surface");
 #if defined(Q_OS_WIN) || defined(_WIN32)
-    require(GetWindow(toNativeHwnd(window.internalWinId()), GW_OWNER) ==
-                toNativeHwnd(owner.internalWinId()),
-            "restoring a toolbar must restore its native owner");
+    if (QGuiApplication::platformName() == QStringLiteral("windows"))
+        require(GetWindow(toNativeHwnd(window.internalWinId()), GW_OWNER) ==
+                    toNativeHwnd(owner.internalWinId()),
+                "restoring a toolbar must restore its native owner");
 #endif
     window.show();
     settleQueuedRefreshes();
@@ -2175,7 +2283,10 @@ void toolbarNativeSurfaceCanBeRetiredAndRestored() {
 
 void prewarmedToolbarSurfaceStaysHiddenUntilShown() {
     NoOpToolbarCommands commands;
-    QWidget owner;
+    class OverlayOwner final : public QWidget {
+      public:
+        using QWidget::destroy;
+    } owner;
     owner.setWindowFlags(Qt::FramelessWindowHint | Qt::Tool);
     owner.resize(640, 360);
     settleQueuedRefreshes();
@@ -2190,10 +2301,31 @@ void prewarmedToolbarSurfaceStaysHiddenUntilShown() {
             "a prewarmed toolbar must hold a live native surface");
     require(!window.isVisible(),
             "attaching and preparing a hidden toolbar must keep it hidden until it is shown");
+    const QPointer<QWindow> prewarmed = window.windowHandle();
+    window.releasePresentationBuffers();
+    require(prewarmed && prewarmed == window.windowHandle() &&
+                window.backingStore()->size().isEmpty(),
+            "cancelling before reveal must keep the toolbar's empty native window");
+    window.restoreNativeSurface();
+    require(prewarmed && prewarmed == window.windowHandle(),
+            "a cancelled capture with a live owner must reuse the toolbar window");
+
+    // Destroying the owner can also destroy its native child. The toolbar widget
+    // must reattach to the new owner whether its native window survived or not.
+    owner.destroy();
+    require(!owner.internalWinId(), "the overlay owner must lose its native surface");
+    static_cast<void>(owner.winId());
+    window.restoreNativeSurface();
+    window.setOwnerWindow(&owner);
+    window.prepareForDisplay();
+    require(window.isHidden() && window.windowHandle() &&
+                window.windowHandle()->transientParent() == owner.windowHandle(),
+            "the toolbar must follow its recreated owner before reveal");
 #if defined(Q_OS_WIN) || defined(_WIN32)
-    require(GetWindow(toNativeHwnd(window.internalWinId()), GW_OWNER) ==
-                toNativeHwnd(owner.internalWinId()),
-            "a prewarmed toolbar must be natively owned by its overlay while hidden");
+    if (QGuiApplication::platformName() == QStringLiteral("windows"))
+        require(GetWindow(toNativeHwnd(window.internalWinId()), GW_OWNER) ==
+                    toNativeHwnd(owner.internalWinId()),
+                "a prewarmed toolbar must be natively owned by its overlay while hidden");
 #endif
 
     owner.show();
@@ -2208,8 +2340,7 @@ void translateButtonRoutesEveryClickThroughTheToggleCommand() {
     NoOpToolbarCommands commands;
     ScreenshotToolbarWindow window(commands);
     window.setActiveTool(ScreenshotToolPalette::Tool::Ocr);
-    window.setTextEditingState(true, false);
-    window.setTextTranslationState(true, false, false);
+    window.palette()->setRecognitionTextState({.available = true});
 
     auto* translate =
         window.findChild<QAbstractButton*>(QStringLiteral("screenshotOcrTextTranslateButton"));
@@ -2219,7 +2350,10 @@ void translateButtonRoutesEveryClickThroughTheToggleCommand() {
     require(commands.textTranslationToggleCount == 1,
             "the first Translate click should enter through the toggle command");
 
-    window.setTextTranslationState(true, true, true);
+    window.palette()->setRecognitionTextState(
+        {.available = true,
+         .mode = ScreenshotRecognitionTextState::Mode::Translation,
+         .streaming = true});
     require(translate->isEnabled(),
             "active Translate should stay clickable while translation is streaming");
     translate->click();
@@ -2263,8 +2397,7 @@ void jumpToTranslationPageFollowsLiveSettingsAndOcrAvailability() {
     require(row->indexOf(translate) < row->indexOf(jump) &&
                 row->indexOf(jump) < row->indexOf(formatting),
             "OCR jump action must follow Text translation and precede formatting");
-    window.setTextEditingState(true, false);
-    window.setTextTranslationState(true, false, false);
+    window.palette()->setRecognitionTextState({.available = true});
     require(jump->isEnabled(), "completed OCR must enable the jump action");
     jump->click();
     require(commands.jumpToTranslationPageCount == 1,
@@ -2298,8 +2431,7 @@ void jumpToTranslationPageCommandMustOutliveItsClickDispatch() {
     QPointer<QAbstractButton> jump = window.findChild<QAbstractButton*>(
         QStringLiteral("screenshotOcrJumpToTranslationPageButton"));
     require(jump != nullptr && !jump->isHidden(), "OCR jump action must be visible");
-    window.setTextEditingState(true, false);
-    window.setTextTranslationState(true, false, false);
+    window.palette()->setRecognitionTextState({.available = true});
     require(jump->isEnabled(), "completed OCR must enable the jump action");
 
     // Release through the real mouse path: the command resets the toolbar for a new
@@ -2344,14 +2476,18 @@ void mainTextTranslationButtonUsesTranslationPresentation() {
                 window.palette()->activeToolForTests() == ScreenshotToolPalette::Tool::Move,
             "the translation request must wait for the controller to select the tool");
     window.setActiveTool(ScreenshotToolPalette::Tool::TextTranslation);
-    window.setOcrBusy(true);
+    window.palette()->setRecognitionProgress({.ocr = true});
     require(translation->busy() && (recognition == nullptr || !recognition->busy()),
             "recognition for Text translation should load on the translation control");
-    window.setOcrBusy(false);
-    window.setTextTranslationState(true, true, true);
+    window.palette()->setRecognitionProgress({});
+    window.palette()->setRecognitionTextState(
+        {.available = true,
+         .mode = ScreenshotRecognitionTextState::Mode::Translation,
+         .streaming = true});
     require(translation->busy(),
             "streaming translation should load on the main translation control");
-    window.setTextTranslationState(true, true, false);
+    window.palette()->setRecognitionTextState(
+        {.available = true, .mode = ScreenshotRecognitionTextState::Mode::Translation});
     require(!translation->busy(),
             "the main translation control should stop loading when streaming completes");
 }
@@ -3088,7 +3224,8 @@ void borderCursorSurvivesToolRestoration() {
     for (const auto tool : {Tool::Brush, Tool::Arrow, Tool::Shape, Tool::Select}) {
         QWidget overlay(nullptr, Qt::Tool | Qt::FramelessWindowHint);
         overlay.resize(800, 600);
-        SnowCanvasWidget canvas(&overlay);
+        SnowCanvasRuntime canvasRuntime;
+        SnowCanvasWidget canvas{canvasRuntime, &overlay};
         canvas.setGeometry(overlay.rect());
         overlay.show();
         NoOpToolbarCommands commands;
@@ -3321,6 +3458,7 @@ int main(int argc, char* argv[]) {
         }
         if (app.arguments().contains(QStringLiteral("--native-surface-lifecycle-only"))) {
             toolbarNativeSurfaceCanBeRetiredAndRestored();
+            prewarmedToolbarSurfaceStaysHiddenUntilShown();
             return 0;
         }
         if (app.arguments().contains(QStringLiteral("--prewarm-lifecycle-only"))) {

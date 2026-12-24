@@ -110,6 +110,10 @@
             <translation>Редактирование изображения</translation>
         </message>
         <message>
+            <source>Last screenshot selection</source>
+            <translation>Область последнего скриншота</translation>
+        </message>
+        <message>
             <source>Loading preview…</source>
             <translation>Загрузка предпросмотра…</translation>
         </message>
@@ -226,49 +230,6 @@
         <message>
             <source>View mode</source>
             <translation>Режим просмотра</translation>
-        </message>
-    </context>
-    <context>
-        <name>ImageEditingWindow</name>
-        <message>
-            <source>%1 px</source>
-            <translation>%1 px</translation>
-        </message>
-        <message>
-            <source>Allow Snow Shot to access Finder in System Settings &gt; Privacy &amp; Security &gt; Automation, then try again</source>
-            <translation>Разрешите Snow Shot доступ к Finder в разделе «Системные настройки &gt; Конфиденциальность и безопасность &gt; Автоматизация», затем повторите попытку</translation>
-        </message>
-        <message>
-            <source>Choose a strip that does not cross a brush mosaic or a rotated mosaic</source>
-            <translation>Выберите полосу, которая не пересекает повёрнутую мозаику или мозаику, нанесённую кистью</translation>
-        </message>
-        <message>
-            <source>Could not read the selected image files. Please try again</source>
-            <translation>Не удалось прочитать выбранные файлы изображений. Повторите попытку</translation>
-        </message>
-        <message>
-            <source>The editing content could not be prepared for export</source>
-            <translation>Не удалось подготовить содержимое для экспорта</translation>
-        </message>
-        <message>
-            <source>The file manager is unavailable. Open it and try again</source>
-            <translation>Файловый менеджер недоступен. Откройте его и повторите попытку</translation>
-        </message>
-        <message>
-            <source>The file manager took too long to return the selected files. Please try again</source>
-            <translation>Файловый менеджер слишком долго не возвращал выбранные файлы. Повторите попытку</translation>
-        </message>
-        <message>
-            <source>The image could not be loaded</source>
-            <translation>Не удалось загрузить изображение</translation>
-        </message>
-        <message>
-            <source>The image is too large or there is not enough memory to load it</source>
-            <translation>Изображение слишком большое или не хватает памяти для его загрузки</translation>
-        </message>
-        <message>
-            <source>The strip edit could not be applied</source>
-            <translation>Не удалось изменить полосу изображения</translation>
         </message>
     </context>
     <context>
@@ -800,6 +761,10 @@
             <translation>Зелёный</translation>
         </message>
         <message>
+            <source>Grid</source>
+            <translation>Сетка</translation>
+        </message>
+        <message>
             <source>Horizontal</source>
             <translation>По горизонтали</translation>
         </message>
@@ -844,6 +809,18 @@
             <translation>Направление макета</translation>
         </message>
         <message>
+            <source>Layout style</source>
+            <translation>Стиль макета</translation>
+        </message>
+        <message>
+            <source>Layout type</source>
+            <translation>Тип макета</translation>
+        </message>
+        <message>
+            <source>Masonry</source>
+            <translation>Кладка</translation>
+        </message>
+        <message>
             <source>Original size</source>
             <translation>Исходный размер</translation>
         </message>
@@ -872,6 +849,10 @@
             <translation>Проценты</translation>
         </message>
         <message>
+            <source>Percentage of the column width</source>
+            <translation>Процент от ширины столбца</translation>
+        </message>
+        <message>
             <source>Percentage of the first image’s original height after rotation</source>
             <translation>Процент от исходной высоты первого изображения после поворота</translation>
         </message>
@@ -880,8 +861,8 @@
             <translation>Процент от наибольшей исходной высоты изображений после поворота</translation>
         </message>
         <message>
-            <source>Percentage of the grid cell width</source>
-            <translation>Процент ширины ячейки сетки</translation>
+            <source>Percentage of the row height</source>
+            <translation>Процент от высоты строки</translation>
         </message>
         <message>
             <source>Percentage of the tallest image after sizing</source>
@@ -890,6 +871,10 @@
         <message>
             <source>Percentage of the widest image after sizing</source>
             <translation>Процент ширины самого широкого изображения после изменения размера</translation>
+        </message>
+        <message>
+            <source>Pick color from preview</source>
+            <translation>Взять цвет с предпросмотра</translation>
         </message>
         <message>
             <source>Pixels</source>
@@ -1963,6 +1948,10 @@ Files:
             <translation>Редактирование изображения</translation>
         </message>
         <message>
+            <source>Last screenshot selection</source>
+            <translation>Область последнего скриншота</translation>
+        </message>
+        <message>
             <source>No matching screenshots</source>
             <translation>Нет подходящих скриншотов</translation>
         </message>
@@ -2206,6 +2195,10 @@ Files:
             <translation>Уничтожить это закреплённое окно? Это действие нельзя отменить</translation>
         </message>
         <message>
+            <source>Disable dragging to select text in a rectangle</source>
+            <translation>Отключить выделение текста рамкой при перетаскивании</translation>
+        </message>
+        <message>
             <source>Disable hide at top</source>
             <translation>Отключить скрытие у верхнего края экрана</translation>
         </message>
@@ -2214,8 +2207,20 @@ Files:
             <translation>Отключить режим блокировки</translation>
         </message>
         <message>
+            <source>Disable rectangular text selection</source>
+            <translation>Отключить прямоугольное выделение текста</translation>
+        </message>
+        <message>
             <source>Disable thumbnail mode</source>
             <translation>Отключить режим миниатюр</translation>
+        </message>
+        <message>
+            <source>Drag to move the window</source>
+            <translation>Перемещать окно</translation>
+        </message>
+        <message>
+            <source>Drag to select text in a rectangle</source>
+            <translation>Выделять текст рамкой</translation>
         </message>
         <message>
             <source>Enable annotation mode</source>
@@ -2288,6 +2293,10 @@ Files:
         <message>
             <source>Increase speed</source>
             <translation>Увеличить скорость</translation>
+        </message>
+        <message>
+            <source>Keep rectangular text selection</source>
+            <translation>Сохранить прямоугольное выделение текста</translation>
         </message>
         <message>
             <source>Keep transparent</source>
@@ -2462,6 +2471,10 @@ Files:
             <translation>Не удаётся захватить текущее содержимое окна</translation>
         </message>
         <message>
+            <source>The image could not be loaded</source>
+            <translation>Не удалось загрузить изображение</translation>
+        </message>
+        <message>
             <source>The new content could not be loaded</source>
             <translation>Не удалось загрузить новое содержимое</translation>
         </message>
@@ -2533,6 +2546,22 @@ Files:
             <source>Window management</source>
             <translation>Управление окнами</translation>
         </message>
+        <message>
+            <source>You can use %1 to force the window to move</source>
+            <translation>Чтобы принудительно переместить окно, используйте %1</translation>
+        </message>
+        <message>
+            <source>“Show text” is active. Turn off rectangular text selection to use your configured mouse actions in blank areas?</source>
+            <translation>Включён режим «Показать текст». Отключить прямоугольное выделение текста, чтобы в пустых областях действовали ваши настройки мыши?</translation>
+        </message>
+        <message>
+            <source>“Show text” is currently active. By default, dragging from a blank area selects text within a rectangle. Would you prefer to move the window by dragging from a blank area instead?</source>
+            <translation>Включён режим «Показать текст». По умолчанию при перетаскивании из пустой области текст выделяется рамкой. Хотите вместо этого перемещать окно, перетаскивая его за пустую область?</translation>
+        </message>
+        <message>
+            <source>“Show text” is currently active. By default, dragging from a blank area selects text within a rectangle. You can use %1 to force the window to move. Would you prefer to move the window by dragging from a blank area instead?</source>
+            <translation>Включён режим «Показать текст». По умолчанию при перетаскивании из пустой области текст выделяется рамкой. Чтобы принудительно переместить окно, используйте %1. Хотите вместо этого перемещать окно, перетаскивая его за пустую область?</translation>
+        </message>
     </context>
     <context>
         <name>WindowGroupSwitcher</name>
@@ -2564,6 +2593,10 @@ Files:
     <context>
         <name>snow_shot::presentation::ImageEditingWindow</name>
         <message>
+            <source>%1 px</source>
+            <translation>%1 px</translation>
+        </message>
+        <message>
             <source>Add images</source>
             <translation>Добавить изображения</translation>
         </message>
@@ -2572,12 +2605,24 @@ Files:
             <translation>Добавьте изображения, чтобы начать редактирование</translation>
         </message>
         <message>
+            <source>Allow Snow Shot to access Finder in System Settings &gt; Privacy &amp; Security &gt; Automation, then try again</source>
+            <translation>Разрешите Snow Shot доступ к Finder в разделе «Системные настройки &gt; Конфиденциальность и безопасность &gt; Автоматизация», затем повторите попытку</translation>
+        </message>
+        <message>
+            <source>Choose a strip that does not cross a brush mosaic or a rotated mosaic</source>
+            <translation>Выберите полосу, которая не пересекает повёрнутую мозаику или мозаику, нанесённую кистью</translation>
+        </message>
+        <message>
             <source>Configure cloud upload before uploading an image</source>
             <translation>Настройте загрузку в облако перед загрузкой изображения</translation>
         </message>
         <message>
             <source>Continue editing</source>
             <translation>Продолжить редактирование</translation>
+        </message>
+        <message>
+            <source>Could not read the selected image files. Please try again</source>
+            <translation>Не удалось прочитать выбранные файлы изображений. Повторите попытку</translation>
         </message>
         <message>
             <source>Discard changes</source>
@@ -2612,6 +2657,14 @@ Files:
             <translation>Вписать изображение в окно</translation>
         </message>
         <message>
+            <source>Flip horizontally</source>
+            <translation>Отразить по горизонтали</translation>
+        </message>
+        <message>
+            <source>Flip vertically</source>
+            <translation>Отразить по вертикали</translation>
+        </message>
+        <message>
             <source>Image editing</source>
             <translation>Редактирование изображения</translation>
         </message>
@@ -2636,12 +2689,40 @@ Files:
             <translation>Печать недоступна</translation>
         </message>
         <message>
+            <source>Reset transform</source>
+            <translation>Сбросить преобразование</translation>
+        </message>
+        <message>
+            <source>Rotate clockwise by 90°</source>
+            <translation>Повернуть на 90° по часовой стрелке</translation>
+        </message>
+        <message>
+            <source>Rotate counterclockwise by 90°</source>
+            <translation>Повернуть на 90° против часовой стрелки</translation>
+        </message>
+        <message>
             <source>Save as file</source>
             <translation>Сохранить как файл</translation>
         </message>
         <message>
+            <source>The editing content could not be prepared for export</source>
+            <translation>Не удалось подготовить содержимое для экспорта</translation>
+        </message>
+        <message>
+            <source>The file manager is unavailable. Open it and try again</source>
+            <translation>Файловый менеджер недоступен. Откройте его и повторите попытку</translation>
+        </message>
+        <message>
+            <source>The file manager took too long to return the selected files. Please try again</source>
+            <translation>Файловый менеджер слишком долго не возвращал выбранные файлы. Повторите попытку</translation>
+        </message>
+        <message>
             <source>The image could not be loaded</source>
             <translation>Не удалось загрузить изображение</translation>
+        </message>
+        <message>
+            <source>The image edit could not be applied</source>
+            <translation>Не удалось применить изменения к изображению</translation>
         </message>
         <message>
             <source>The image is too large or there is not enough memory to load it</source>

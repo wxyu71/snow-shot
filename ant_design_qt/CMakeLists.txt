@@ -18,7 +18,8 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 include("${CMAKE_CURRENT_SOURCE_DIR}/../cmake/SnowQt.cmake")
 snow_find_qt(COMPONENTS Widgets Svg Network LinguistTools)
 if(NOT TARGET snow_image::snow_image)
-    find_package(snow_image CONFIG REQUIRED)
+    add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../snow_image"
+        "${CMAKE_CURRENT_BINARY_DIR}/snow_image" EXCLUDE_FROM_ALL)
 endif()
 include("${CMAKE_CURRENT_SOURCE_DIR}/../cmake/SnowTestCliGuard.cmake")
 
@@ -82,6 +83,7 @@ file(GLOB ADQT_THEME_SOURCES CONFIGURE_DEPENDS
 list(REMOVE_ITEM ADQT_WIDGET_SOURCES ${ADQT_THEME_SOURCES})
 add_library(ant_design_qt_theme STATIC ${ADQT_THEME_SOURCES})
 add_library(adqt::theme ALIAS ant_design_qt_theme)
+target_compile_features(ant_design_qt_theme PUBLIC cxx_std_20)
 snow_apply_release_options(ant_design_qt_theme)
 target_include_directories(ant_design_qt_theme SYSTEM PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/packages/ant_design_qt/src")
@@ -160,7 +162,7 @@ target_include_directories(ant_design_qt SYSTEM PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/packages/ant_design_qt/src"
 )
 target_link_libraries(ant_design_qt PUBLIC adqt::theme adqt::dpi_window adqt::icon_core adqt::icons
-    Qt6::Widgets Qt6::Svg Qt6::Network snow_image::snow_image_static)
+    Qt6::Widgets Qt6::Svg Qt6::Network snow_image::snow_image)
 target_precompile_headers(ant_design_qt PRIVATE
     <algorithm>
     <memory>
@@ -465,6 +467,9 @@ if(ADQT_BUILD_TESTS)
     add_executable(adqt-image-tests packages/ant_design_qt/tests/tst_image.cpp)
     set_target_properties(adqt-image-tests PROPERTIES AUTOMOC ON)
     target_link_libraries(adqt-image-tests PRIVATE adqt::widgets Qt6::Test)
+    if(TARGET Qt6::QOffscreenIntegrationPlugin)
+        qt_import_plugins(adqt-image-tests INCLUDE Qt6::QOffscreenIntegrationPlugin)
+    endif()
     add_test(NAME adqt-image-tests COMMAND adqt-image-tests)
     if(WIN32)
         set_tests_properties(adqt-image-tests PROPERTIES
@@ -623,6 +628,7 @@ if(ADQT_BUILD_TESTS)
     endif()
     add_test(NAME adqt-modal-window-tests COMMAND adqt-modal-window-tests)
     if(WIN32)
+        target_link_libraries(adqt-modal-window-tests PRIVATE Qt6::GuiPrivate)
         set_tests_properties(adqt-modal-window-tests PROPERTIES
             ENVIRONMENT
                 "QT_QPA_PLATFORM=windows;QT_QPA_PLATFORM_PLUGIN_PATH=$<TARGET_FILE_DIR:Qt6::QWindowsIntegrationPlugin>"
@@ -877,6 +883,16 @@ if(ADQT_BUILD_TESTS)
 endif()
 
 if(ADQT_BUILD_BENCHMARKS)
+    add_executable(adqt-interaction-overlay-benchmark
+        tests/interaction_overlay_performance_benchmark.cpp)
+    target_link_libraries(adqt-interaction-overlay-benchmark PRIVATE adqt::widgets Qt6::Widgets)
+    if(TARGET Qt6::QOffscreenIntegrationPlugin)
+        qt_import_plugins(adqt-interaction-overlay-benchmark INCLUDE Qt6::QOffscreenIntegrationPlugin)
+    endif()
+    add_test(NAME adqt-interaction-overlay-benchmark COMMAND adqt-interaction-overlay-benchmark
+        CONFIGURATIONS Release)
+    set_tests_properties(adqt-interaction-overlay-benchmark PROPERTIES
+        LABELS "benchmark" ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
     add_executable(adqt-context-menu-performance-benchmark
         tests/context_menu_performance_benchmark.cpp)
     target_link_libraries(adqt-context-menu-performance-benchmark PRIVATE adqt::widgets Qt6::Widgets)

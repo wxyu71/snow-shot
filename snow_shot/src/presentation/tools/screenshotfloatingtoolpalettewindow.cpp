@@ -1,6 +1,7 @@
 #include "snow_shot/presentation/screenshotfloatingtoolpalettewindow.h"
 
 #include "screenshotfloatingtoolpalettenative.h"
+#include "snow_shot/platform/windowpresentation.h"
 #include "snow_shot/presentation/screenshotgeometry.h"
 #include "snow_shot/presentation/screenshottoolpalettehost.h"
 #include "snow_shot/storage/applicationstorage.h"
@@ -298,19 +299,27 @@ void ScreenshotFloatingToolPaletteWindow::prepareForDisplay() {
     }
 }
 
-void ScreenshotFloatingToolPaletteWindow::releaseNativeSurface() {
+void ScreenshotFloatingToolPaletteWindow::hideForSurfaceRelease() {
+    m_windowPresentation.hideForRelease();
+}
+
+void ScreenshotFloatingToolPaletteWindow::prepareForSurfaceRelease() {
     endKeyboardFocusInteraction();
     cancelDrag();
-    hide();
-
-    if (internalWinId() == 0 && !testAttribute(Qt::WA_WState_Created)) {
-        return;
-    }
-
+    hideForSurfaceRelease();
     resetPhysicalSizeInvariant();
-    // Keep the palette QObject graph and all signal wiring reusable while
-    // releasing the native window, child native surfaces, and backing store.
-    destroy(true, true);
+}
+
+void ScreenshotFloatingToolPaletteWindow::releasePresentationBuffers() {
+    prepareForSurfaceRelease();
+    if (!m_windowPresentation.tryReleaseBuffers())
+        destroy(true, true);
+}
+
+void ScreenshotFloatingToolPaletteWindow::releaseNativeSurface() {
+    prepareForSurfaceRelease();
+    if (internalWinId() || testAttribute(Qt::WA_WState_Created))
+        destroy(true, true);
 }
 
 void ScreenshotFloatingToolPaletteWindow::restoreNativeSurface() {

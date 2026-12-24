@@ -1,4 +1,5 @@
 #include "close_release_native_test_support.h"
+#include "physical_key_test_support.h"
 #include "snow_shot/presentation/screenrecordingareawindow.h"
 #include "snow_shot/presentation/screenrecordingshortcutcontroller.h"
 #include "snow_shot/presentation/screenrecordingtoolbarwindow.h"
@@ -8,7 +9,7 @@
 #include "snow_shot/presentation/screenshottoolbarlayoutmodel.h"
 #include "snow_shot/storage/applicationstorage.h"
 #include "snow_shot/storage/settingsadapters.h"
-#include "snow_shot/shortcuts/shortcutdisplayservice.h"
+#include "snow_shot/presentation/shortcutdisplaytext.h"
 #include "snow_draw_qt/snow_canvas_widget.h"
 #include "snow_draw_qt/snow_canvas_runtime.h"
 #include "../src/presentation/recording/screenrecordingselection.h"
@@ -102,18 +103,10 @@ void require(bool condition, const char* message) {
     }
 }
 
-QKeyEvent keyEvent(QEvent::Type type, Qt::Key key, Qt::KeyboardModifiers modifiers = Qt::NoModifier,
-                   bool autoRepeat = false) {
-#ifdef Q_OS_MACOS
-    // Cocoa identifies physical shortcuts by the native virtual key, including
-    // key code zero (A). Synthetic events must carry the same identity.
-    const auto identity = snow_shot::shortcuts::effectiveIdentity(
-        {QKeySequence(key).toString(QKeySequence::PortableText)});
-    const quint32 nativeKey = identity.physicalKey.value_or(0);
-    return QKeyEvent(type, key, modifiers, nativeKey, nativeKey, 0, QString(), autoRepeat);
-#else
-    return QKeyEvent(type, key, modifiers, QString(), autoRepeat);
-#endif
+PhysicalKeyEvent keyEvent(QEvent::Type type, Qt::Key key,
+                          Qt::KeyboardModifiers modifiers = Qt::NoModifier,
+                          bool autoRepeat = false) {
+    return PhysicalKeyEvent(type, key, modifiers, QString(), autoRepeat);
 }
 
 void press(QWidget& receiver, Qt::Key key, Qt::KeyboardModifiers modifiers = Qt::NoModifier,
@@ -553,7 +546,7 @@ void recordingControlShortcutsFollowButtonsAndSettings() {
         return static_cast<adqt::widgets::AdButton*>(nullptr);
     };
     auto* exportButton = findButton(QStringLiteral("Stop recording"));
-    const QString originalExportDisplay = snow_shot::shortcuts::formatShortcutDisplayText(
+    const QString originalExportDisplay = snow_shot::presentation::formatShortcutDisplayText(
         snow_shot::shortcuts::bindingFromPortableText(QStringLiteral("Ctrl+E")));
     require(exportButton != nullptr && exportButton->toolTip().contains(originalExportDisplay),
             "export tooltip must show its configured shortcut");

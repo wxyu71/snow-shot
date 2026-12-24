@@ -25,7 +25,7 @@ class AdModal;
 class AdFormItem;
 class AdLineEdit;
 class AdInputNumber;
-class AdComboBox;
+class AdSelect;
 } // namespace adqt::widgets
 
 class TextTranslationSettingsWidget final : public SettingsCustomWidget {
@@ -70,7 +70,7 @@ class TextTranslationSettingsWidget final : public SettingsCustomWidget {
     std::array<adqt::widgets::AdLineEdit*, 4> m_inputs{};
     std::array<adqt::widgets::AdFormItem*, 6> m_fields{};
     std::array<snow_shot::presentation::components::form_fields::FormField*, 6> m_formFields{};
-    adqt::widgets::AdComboBox* m_provider = nullptr;
+    adqt::widgets::AdSelect* m_provider = nullptr;
     adqt::widgets::AdInputNumber* m_concurrency = nullptr;
     QString m_editId;
     QString m_deleteId;

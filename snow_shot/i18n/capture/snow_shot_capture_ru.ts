@@ -34,12 +34,24 @@
             <translation>Разрешите Snow Shot доступ к Finder в разделе «Системные настройки &gt; Конфиденциальность и безопасность &gt; Автоматизация» и повторите попытку</translation>
         </message>
         <message>
+            <source>Barcode content copied to clipboard</source>
+            <translation>Содержимое штрихкода скопировано в буфер обмена</translation>
+        </message>
+        <message>
             <source>Cancel</source>
             <translation>Отмена</translation>
         </message>
         <message>
             <source>Capture UI during scrolling screenshots</source>
             <translation>Захватывать интерфейс при скриншоте с прокруткой</translation>
+        </message>
+        <message>
+            <source>Copy and end screenshot</source>
+            <translation>Копировать и завершить скриншот</translation>
+        </message>
+        <message>
+            <source>Copy recognized text and end screenshot</source>
+            <translation>Копировать распознанный текст и завершить скриншот</translation>
         </message>
         <message>
             <source>Could not insert the annotation template</source>
@@ -52,6 +64,10 @@
         <message>
             <source>Could not recapture the screen</source>
             <translation>Не удалось повторно захватить экран</translation>
+        </message>
+        <message>
+            <source>Document copied to clipboard</source>
+            <translation>Документ скопирован в буфер обмена</translation>
         </message>
         <message>
             <source>Exit</source>
@@ -70,6 +86,10 @@
             <translation>Finder слишком долго не возвращал выбранные файлы. Повторите попытку</translation>
         </message>
         <message>
+            <source>HTML copied to clipboard</source>
+            <translation>HTML скопирован в буфер обмена</translation>
+        </message>
+        <message>
             <source>Hide interface</source>
             <translation>Скрыть интерфейс</translation>
         </message>
@@ -82,16 +102,52 @@
             <translation>Я использую удалённый рабочий стол</translation>
         </message>
         <message>
+            <source>LaTeX formula copied to clipboard</source>
+            <translation>Формула LaTeX скопирована в буфер обмена</translation>
+        </message>
+        <message>
             <source>Live window display could not be initialized</source>
             <translation>Не удалось инициализировать показ окна в реальном времени</translation>
+        </message>
+        <message>
+            <source>Markdown copied to clipboard</source>
+            <translation>Markdown скопирован в буфер обмена</translation>
+        </message>
+        <message>
+            <source>No HTML content recognized</source>
+            <translation>Содержимое HTML не распознано</translation>
+        </message>
+        <message>
+            <source>No LaTeX formula recognized</source>
+            <translation>Формула LaTeX не распознана</translation>
+        </message>
+        <message>
+            <source>No Markdown content recognized</source>
+            <translation>Содержимое Markdown не распознано</translation>
+        </message>
+        <message>
+            <source>No barcode recognized</source>
+            <translation>Штрихкод не распознан</translation>
         </message>
         <message>
             <source>No capturable window was found in the selection</source>
             <translation>В выделенной области не найдено окно для захвата</translation>
         </message>
         <message>
+            <source>No document recognized</source>
+            <translation>Документ не распознан</translation>
+        </message>
+        <message>
             <source>No recognition result is available to copy</source>
             <translation>Нет результата распознавания для копирования</translation>
+        </message>
+        <message>
+            <source>No table recognized</source>
+            <translation>Таблица не распознана</translation>
+        </message>
+        <message>
+            <source>No text recognized</source>
+            <translation>Текст не распознан</translation>
         </message>
         <message>
             <source>Preparing cloud upload...</source>
@@ -128,6 +184,10 @@
         <message>
             <source>Smart selection is using window mode. Enable Accessibility access in screenshot settings to select window elements</source>
             <translation>Умное выделение сейчас работает в режиме окна. Включите доступ «Универсальный доступ» в настройках скриншотов, чтобы выбирать элементы окна</translation>
+        </message>
+        <message>
+            <source>Table copied to clipboard</source>
+            <translation>Таблица скопирована в буфер обмена</translation>
         </message>
         <message>
             <source>Text copied to clipboard</source>
@@ -202,10 +262,6 @@
             <translation>Не удалось скопировать снимок в буфер обмена</translation>
         </message>
         <message>
-            <source>The screenshot could not be copied: %1</source>
-            <translation>Не удалось скопировать скриншот: %1</translation>
-        </message>
-        <message>
             <source>The screenshot could not be opened in Image editing</source>
             <translation>Не удалось открыть снимок экрана в редакторе изображений</translation>
         </message>
@@ -246,12 +302,20 @@
             <translation>Этот скриншот нельзя закрепить на экране</translation>
         </message>
         <message>
+            <source>Translation results copied to clipboard</source>
+            <translation>Результаты перевода скопированы в буфер обмена</translation>
+        </message>
+        <message>
             <source>Unable to save scrolling screenshot settings</source>
             <translation>Не удалось сохранить настройки скриншота с прокруткой</translation>
         </message>
         <message>
             <source>Uploading to cloud... %1%</source>
             <translation>Загрузка в облако… %1%</translation>
+        </message>
+        <message>
+            <source>With this option enabled, starting text recognition in the screenshot window will immediately end the current screenshot session. Once recognition is complete, the recognized text will be copied to the clipboard. You can change this behavior later under “Auto execute after text recognition” in the screenshot settings.</source>
+            <translation>Если включить эту опцию, запуск распознавания текста в окне скриншота сразу завершит текущий сеанс съёмки. После распознавания текст будет скопирован в буфер обмена. Вы можете изменить это поведение позже в настройках скриншота в разделе «Автоматически выполнять после распознавания текста».</translation>
         </message>
         <message>
             <source>Your current screenshot will be discarded</source>
@@ -345,6 +409,14 @@
             <translation>Граница</translation>
         </message>
         <message>
+            <source>Border X-axis offset</source>
+            <translation>Смещение границы по X</translation>
+        </message>
+        <message>
+            <source>Border Y-axis offset</source>
+            <translation>Смещение границы по Y</translation>
+        </message>
+        <message>
             <source>Border color</source>
             <translation>Цвет границы</translation>
         </message>
@@ -389,6 +461,10 @@
             <translation>Высота (в точках)</translation>
         </message>
         <message>
+            <source>Last selection</source>
+            <translation>Последнее выделение</translation>
+        </message>
+        <message>
             <source>Lock aspect ratio</source>
             <translation>Зафиксировать пропорции</translation>
         </message>
@@ -405,10 +481,6 @@
             <translation>Имя пресета</translation>
         </message>
         <message>
-            <source>Previous selection</source>
-            <translation>Предыдущее выделение</translation>
-        </message>
-        <message>
             <source>Quick set</source>
             <translation>Быстрая настройка</translation>
         </message>
@@ -419,6 +491,14 @@
         <message>
             <source>Shadow</source>
             <translation>Тень</translation>
+        </message>
+        <message>
+            <source>Shadow X-axis offset</source>
+            <translation>Смещение тени по X</translation>
+        </message>
+        <message>
+            <source>Shadow Y-axis offset</source>
+            <translation>Смещение тени по Y</translation>
         </message>
         <message>
             <source>Shadow color</source>
@@ -462,6 +542,14 @@
     </context>
     <context>
         <name>ScreenshotSelectionToolbarWidget</name>
+        <message>
+            <source>10:16</source>
+            <translation>10:16</translation>
+        </message>
+        <message>
+            <source>16:10</source>
+            <translation>16:10</translation>
+        </message>
         <message>
             <source>16:9</source>
             <translation>16:9</translation>
@@ -515,6 +603,10 @@
             <translation>Высота</translation>
         </message>
         <message>
+            <source>Last selection</source>
+            <translation>Последнее выделение</translation>
+        </message>
+        <message>
             <source>Lock selection aspect ratio</source>
             <translation>Зафиксировать пропорции выделения</translation>
         </message>
@@ -525,10 +617,6 @@
         <message>
             <source>Pixels</source>
             <translation>Пиксели</translation>
-        </message>
-        <message>
-            <source>Previous selection</source>
-            <translation>Предыдущее выделение</translation>
         </message>
         <message>
             <source>Selection aspect ratio</source>
@@ -582,8 +670,16 @@
             <translation>Удалить выбранные элементы</translation>
         </message>
         <message>
+            <source>Draw from center</source>
+            <translation>Рисовать от центра</translation>
+        </message>
+        <message>
             <source>Draw straight line</source>
             <translation>Нарисовать прямую линию</translation>
+        </message>
+        <message>
+            <source>Duplicate latest region</source>
+            <translation>Дублировать последнюю область</translation>
         </message>
         <message>
             <source>Endpoint snapping</source>
@@ -608,10 +704,6 @@
         <message>
             <source>Scale from center</source>
             <translation>Масштабирование от центра</translation>
-        </message>
-        <message>
-            <source>Selection aspect ratio snap</source>
-            <translation>Привязка к пропорциям выделения</translation>
         </message>
         <message>
             <source>Switch color format</source>

@@ -37,27 +37,21 @@
 namespace {
 using namespace snow_shot::ocr::protocol;
 
-QImage renderFilteredImage(QImage source, const QRectF& canvasRect,
-                           const std::shared_ptr<ScreenshotOcrPresentation>& presentation,
-                           const QColor& backgroundColor, SnowCanvasRegionFilterScratch* scratch,
-                           QRectF* filteredImageCanvasRect) {
-    if (filteredImageCanvasRect != nullptr)
-        *filteredImageCanvasRect = {};
+void renderFilteredImage(QImage source, const QRectF& canvasRect,
+                         const std::shared_ptr<ScreenshotOcrPresentation>& presentation,
+                         const QColor& backgroundColor, SnowCanvasRegionFilterScratch* scratch,
+                         ScreenshotOcrRecognitionResult& result) {
     if (source.isNull() || presentation == nullptr || !canvasRect.isValid() || canvasRect.isEmpty())
-        return {};
+        return;
     if (source.devicePixelRatio() != 1.0 && !snowCanvasDetachImage(source))
-        return {};
+        return;
     source.setDevicePixelRatio(1.0);
-    const QRectF normalized = canvasRect.normalized();
-    QRect filteredPixels;
-    QImage filtered = renderScreenshotOcrFilteredImage(
-        source, normalized, *presentation, backgroundColor,
-        std::max<qreal>(1.0, source.width() / normalized.width()), &filteredPixels, scratch);
-    if (filteredImageCanvasRect != nullptr) {
-        *filteredImageCanvasRect =
-            screenshotOcrFilteredImageCanvasRect(normalized, source.size(), filteredPixels);
-    }
-    return filtered;
+    auto background =
+        renderScreenshotOcrBackground(source, canvasRect, *presentation, backgroundColor, scratch);
+    if (result.presentation && !background.applyContrast(*result.presentation))
+        return;
+    result.filteredImage = std::move(background.image);
+    result.filteredImageCanvasRect = background.canvasRect;
 }
 using snow_shot::ocr::ScreenshotOcrTransport;
 
@@ -272,11 +266,11 @@ class ScreenshotOcrRecognitionService::Impl final {
                     if (request.presentation != colors.presentation)
                         request.presentation->applyPreparedColors(*colors.presentation);
                 }
-                if (request.renderFilteredImage && !job->cancelled.load(std::memory_order_acquire))
-                    result.filteredImage = renderFilteredImage(
-                        std::move(request.image), request.canvasRect, request.presentation,
-                        request.backgroundColor, &scratch, &result.filteredImageCanvasRect);
-                if (request.renderFilteredImage && result.filteredImage.isNull()) {
+                if (request.rendersBackground() && !job->cancelled.load(std::memory_order_acquire))
+                    renderFilteredImage(std::move(request.image), request.canvasRect,
+                                        request.presentation, request.backgroundColor, &scratch,
+                                        result);
+                if (request.rendersBackground() && result.filteredImage.isNull()) {
                     result.error = QCoreApplication::translate("ScreenshotOcrController",
                                                                "Text recognition failed");
                 }
@@ -344,15 +338,16 @@ class ScreenshotOcrRecognitionService::Impl final {
         return true;
     }
 
-    bool setRenderFilteredImage(RequestToken token, bool enabled, const QColor& backgroundColor,
-                                bool backgroundFill) {
+    bool setRendering(RequestToken token, ScreenshotOcrRendering rendering,
+                      const QColor& backgroundColor, bool backgroundFill) {
         auto it = m_jobs.find(token);
         if (it == m_jobs.end() || it.value()->request.renderOnly || it.value()->localRendering ||
             it.value()->cancelled.load())
             return false;
-        it.value()->request.renderFilteredImage = enabled;
-        it.value()->request.backgroundColor = enabled ? backgroundColor : QColor();
-        it.value()->request.backgroundFill = enabled && backgroundFill;
+        auto& request = it.value()->request;
+        request.rendering = rendering;
+        request.backgroundColor = request.rendersBackground() ? backgroundColor : QColor();
+        request.backgroundFill = request.rendersBackground() && backgroundFill;
         return true;
     }
 
@@ -1135,11 +1130,11 @@ class ScreenshotOcrRecognitionService::Impl final {
             job->running = false;
             job->processSubmitted = false;
             --m_runningCount;
-            const bool prepareColors =
+            const bool prepareLines =
                 !job->cancelled.load() && result.error.isEmpty() &&
                 result.presentation != nullptr &&
-                (!result.presentation->lines.isEmpty() || job->request.renderFilteredImage);
-            if (prepareColors) {
+                (!result.presentation->lines.isEmpty() || job->request.rendersBackground());
+            if (prepareLines) {
                 job->localRendering = true;
                 ++m_localRenderingCount;
                 if (job->request.retainProcessThroughCompletion) {
@@ -1152,32 +1147,34 @@ class ScreenshotOcrRecognitionService::Impl final {
             const QImage source = job->request.image;
             const QRectF canvasRect = job->request.canvasRect;
             const QColor background = job->request.backgroundColor;
-            const bool renderFiltered = job->request.renderFilteredImage;
+            const auto rendering = job->request.rendering;
             const bool backgroundFill = job->request.backgroundFill;
             const QPointer<ScreenshotOcrRecognitionService> service(m_owner);
             const auto alive = m_alive;
             m_localPool->start(
                 QRunnable::create([service, job, alive, beforeRender = m_beforeLocalRender,
                                    result = std::move(result), source, canvasRect, background,
-                                   renderFiltered, backgroundFill]() mutable {
+                                   rendering, backgroundFill]() mutable {
                     snow_shot::platform::applyApplicationQoSToCurrentThread();
                     if (alive->load(std::memory_order_acquire) &&
                         !job->cancelled.load(std::memory_order_acquire) && beforeRender)
                         beforeRender();
-                    SnowCanvasRegionFilterScratch scratch;
                     if (alive->load(std::memory_order_acquire) && !job->cancelled.load()) {
                         snow_shot::ocr::prepareDetectedLineGeometry(result.presentation->lines,
                                                                     source.size(), canvasRect);
-                        result.presentation->prepareForRendering();
-                        prepareScreenshotOcrTextColors(*result.presentation, source, canvasRect,
-                                                       &job->cancelled);
-                        if (renderFiltered && !job->cancelled.load()) {
+                        if (rendering != ScreenshotOcrRendering::None) {
+                            result.presentation->prepareForRendering();
+                            prepareScreenshotOcrTextColors(*result.presentation, source, canvasRect,
+                                                           &job->cancelled);
+                        }
+                        if (rendering == ScreenshotOcrRendering::TextAndBackground &&
+                            !job->cancelled.load()) {
+                            SnowCanvasRegionFilterScratch scratch;
                             prepareScreenshotOcrFillColors(*result.presentation, source, canvasRect,
                                                            backgroundFill, &job->cancelled);
                             if (!job->cancelled.load())
-                                result.filteredImage = renderFilteredImage(
-                                    source, canvasRect, result.presentation, background, &scratch,
-                                    &result.filteredImageCanvasRect);
+                                renderFilteredImage(source, canvasRect, result.presentation,
+                                                    background, &scratch, result);
                         }
                     }
                     QMetaObject::invokeMethod(
@@ -1534,17 +1531,18 @@ ScreenshotOcrRecognitionService::render(ScreenshotOcrRequest request, QObject* r
         return 0;
     request.renderOnly = true;
     if (!request.prepareVisualColors)
-        request.renderFilteredImage = true;
+        request.rendering = ScreenshotOcrRendering::TextAndBackground;
     do {
         ++m_nextToken;
     } while (m_nextToken == 0);
     return m_impl->render(m_nextToken, std::move(request), receiver, std::move(completion));
 }
-bool ScreenshotOcrRecognitionService::setRenderFilteredImage(RequestToken token, bool enabled,
-                                                             const QColor& backgroundColor,
-                                                             bool backgroundFill) {
+bool ScreenshotOcrRecognitionService::setRendering(RequestToken token,
+                                                   ScreenshotOcrRendering rendering,
+                                                   const QColor& backgroundColor,
+                                                   bool backgroundFill) {
     return m_impl != nullptr && token != 0 &&
-           m_impl->setRenderFilteredImage(token, enabled, backgroundColor, backgroundFill);
+           m_impl->setRendering(token, rendering, backgroundColor, backgroundFill);
 }
 void ScreenshotOcrRecognitionService::cancel(RequestToken token) {
     if (m_impl != nullptr && token != 0)

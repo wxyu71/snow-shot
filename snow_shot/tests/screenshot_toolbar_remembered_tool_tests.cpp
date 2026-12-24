@@ -75,6 +75,9 @@ class RecordingToolbarCommands : public ScreenshotToolbarCommandSink {
         case SnowCanvasTool::RectangleEraser:
             ++rectangleEraserCount;
             break;
+        case SnowCanvasTool::SmartEraser:
+            ++smartEraserCount;
+            break;
         case SnowCanvasTool::BrushEraser:
             ++brushEraserCount;
             break;
@@ -116,6 +119,10 @@ class RecordingToolbarCommands : public ScreenshotToolbarCommandSink {
         interval = milliseconds;
         ++intervalChanges;
     }
+    void setScrollingScreenshotAutoScrollReversed(bool reversed) override {
+        directionChanges.append(reversed);
+    }
+    QList<bool> directionChanges;
     int interval = 0;
     int scrollingRequests = 0;
     int scrollingImageSplits = 0;
@@ -128,6 +135,7 @@ class RecordingToolbarCommands : public ScreenshotToolbarCommandSink {
     int elementEraserCount = 0;
     int rectangleEraserCount = 0;
     int brushEraserCount = 0;
+    int smartEraserCount = 0;
     int recaptureCount = 0;
 };
 
@@ -426,6 +434,11 @@ void eraserSubtoolsReachToolbarCommands() {
         group->button(static_cast<int>(tool))->click();
     };
     commands.toolbar = nullptr;
+    switchMode(Tool::SmartEraser);
+    require(commands.smartEraserCount == 1 && palette->activeTool() == Tool::Eraser &&
+                eraserGroup()->checkedId() == static_cast<int>(Tool::Eraser) &&
+                settings.lastEraserTool() == QStringLiteral("eraser"),
+            "a rejected Smart erase request preserves the checked and remembered mode");
     switchMode(Tool::RectangleEraser);
     require(commands.rectangleEraserCount == 1 && palette->activeTool() == Tool::Eraser &&
                 eraserGroup()->checkedId() == static_cast<int>(Tool::Eraser) &&
@@ -442,6 +455,13 @@ void eraserSubtoolsReachToolbarCommands() {
     require(window.activateDrawingShortcut(QStringLiteral("eraser")) &&
                 commands.brushEraserCount == 2 && palette->activeTool() == Tool::BrushEraser,
             "a new capture restores the remembered brush command");
+    switchMode(Tool::SmartEraser);
+    require(commands.smartEraserCount == 2 && palette->activeTool() == Tool::SmartEraser,
+            "a confirmed Smart erase request activates once");
+    window.resetForNewCapture();
+    require(window.activateDrawingShortcut(QStringLiteral("eraser")) &&
+                commands.smartEraserCount == 3 && palette->activeTool() == Tool::SmartEraser,
+            "a new capture restores Smart erase");
 }
 
 void scrollingIntervalRestoresAndReachesCommands() {
@@ -464,6 +484,11 @@ void scrollingIntervalRestoresAndReachesCommands() {
         require(palette->scrollingAutoScrollIntervalMs() == 470,
                 "new captures must retain the selected interval");
         palette->setScrollingScreenshotMode(true);
+        emit palette->scrollingAutoScrollReversedChanged(true);
+        emit palette->scrollingAutoScrollReversedChanged(false);
+        require(commands.directionChanges == QList<bool>{true, false} &&
+                    commands.intervalChanges == 1,
+                "reverse direction changes must reach capture once without editing the interval");
         auto* splitButton = palette->findChild<QAbstractButton*>(
             QStringLiteral("screenshotScrollingImageSplittingButton"));
         require(splitButton != nullptr, "scrolling toolbar must expose Image Splitting");

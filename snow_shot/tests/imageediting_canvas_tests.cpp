@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "snow_shot/presentation/imageeditingcanvas.h"
 #include "canvas_text_editing_preferences_test_support.h"
+#include "physical_key_test_support.h"
 
 #include <QApplication>
 #include <QEnterEvent>
@@ -747,6 +748,23 @@ void cropGuidesFollowPointerAndModeChanges() {
     verifyAtPointer();
 }
 
+void panReleasesTheCursorWhenMouseCaptureEnds() {
+    Fixture fixture;
+    auto& canvas = fixture.canvas;
+    const auto point = fixture.view({120, 80});
+    mouse(canvas, QEvent::MouseButtonPress, point, Qt::MiddleButton, Qt::MiddleButton);
+    canvas.setCursorForLayer(SnowCanvasCursorLayer::CanvasTool, Qt::IBeamCursor);
+    require(canvas.cursor().shape() == Qt::ClosedHandCursor,
+            "tool cursor updates cannot displace the active pan cursor");
+    QEvent ungrab(QEvent::UngrabMouse);
+    QApplication::sendEvent(&canvas, &ungrab);
+    require(canvas.cursor().shape() == Qt::IBeamCursor,
+            "losing mouse capture returns cursor control to the active drawing tool");
+    const auto center = canvas.center();
+    mouse(canvas, QEvent::MouseMove, point + QPointF(30, 16));
+    require(canvas.center() == center, "hovering after a lost mouse grab cannot pan the image");
+}
+
 void cropPreviewsRepaintOnlyTheirDamageAndCancelCleanly() {
     for (const auto mode :
          {ImageEditingCanvas::Mode::CropRows, ImageEditingCanvas::Mode::CropColumns}) {
@@ -778,7 +796,7 @@ void cropPreviewsRepaintOnlyTheirDamageAndCancelCleanly() {
         const auto dragging = renderWidget(fixture.canvas, 1);
         requireBlueStripGuide(dragging, guideAt(20));
         requireBlueStripGuide(dragging, guideAt(26));
-        QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+        PhysicalKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
         QApplication::sendEvent(&fixture.canvas, &escape);
         QApplication::processEvents();
         require(fixture.canvas.grab().toImage() == before && !fixture.document.dirty(),
@@ -887,7 +905,7 @@ void expansionPreviewFollowsTheDrag() {
             }
         }
         require(white > 10, "a thin expansion preview keeps the pixel distance visible");
-        QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+        PhysicalKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
         QApplication::sendEvent(&fixture.canvas, &escape);
         mouse(fixture.canvas, QEvent::MouseButtonRelease, thinLast, Qt::LeftButton);
         require(releases == 1 && !fixture.canvas.stripDragActive() && !fixture.document.dirty(),
@@ -908,6 +926,7 @@ void runImageEditingCanvasTests() {
     cropGuidesTrackRoundedImagePixels();
     cropGuidesRemainVisibleAtImageEdges();
     cropGuidesFollowPointerAndModeChanges();
+    panReleasesTheCursorWhenMouseCaptureEnds();
     cropPreviewsRepaintOnlyTheirDamageAndCancelCleanly();
     expansionPreviewFollowsTheDrag();
 }

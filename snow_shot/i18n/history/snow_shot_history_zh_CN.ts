@@ -110,6 +110,10 @@
             <translation>图像编辑</translation>
         </message>
         <message>
+            <source>Last screenshot selection</source>
+            <translation>上一次截图选区</translation>
+        </message>
+        <message>
             <source>Loading preview…</source>
             <translation>正在加载预览…</translation>
         </message>
@@ -226,49 +230,6 @@
         <message>
             <source>View mode</source>
             <translation>视图模式</translation>
-        </message>
-    </context>
-    <context>
-        <name>ImageEditingWindow</name>
-        <message>
-            <source>%1 px</source>
-            <translation>%1 像素</translation>
-        </message>
-        <message>
-            <source>Allow Snow Shot to access Finder in System Settings &gt; Privacy &amp; Security &gt; Automation, then try again</source>
-            <translation>请在“系统设置 &gt; 隐私与安全性 &gt; 自动化”中允许 Snow Shot 访问访达，然后重试</translation>
-        </message>
-        <message>
-            <source>Choose a strip that does not cross a brush mosaic or a rotated mosaic</source>
-            <translation>请选择与画笔马赛克或旋转后的马赛克不相交的条带</translation>
-        </message>
-        <message>
-            <source>Could not read the selected image files. Please try again</source>
-            <translation>无法读取选中的图像文件，请重试</translation>
-        </message>
-        <message>
-            <source>The editing content could not be prepared for export</source>
-            <translation>无法准备要导出的编辑内容</translation>
-        </message>
-        <message>
-            <source>The file manager is unavailable. Open it and try again</source>
-            <translation>文件管理器不可用，请打开后重试</translation>
-        </message>
-        <message>
-            <source>The file manager took too long to return the selected files. Please try again</source>
-            <translation>文件管理器返回选中文件的时间过长，请重试</translation>
-        </message>
-        <message>
-            <source>The image could not be loaded</source>
-            <translation>无法加载图像</translation>
-        </message>
-        <message>
-            <source>The image is too large or there is not enough memory to load it</source>
-            <translation>图像过大，或内存不足，无法加载</translation>
-        </message>
-        <message>
-            <source>The strip edit could not be applied</source>
-            <translation>无法应用条带编辑</translation>
         </message>
     </context>
     <context>
@@ -800,6 +761,10 @@
             <translation>绿色</translation>
         </message>
         <message>
+            <source>Grid</source>
+            <translation>网格</translation>
+        </message>
+        <message>
             <source>Horizontal</source>
             <translation>水平</translation>
         </message>
@@ -844,6 +809,18 @@
             <translation>布局方向</translation>
         </message>
         <message>
+            <source>Layout style</source>
+            <translation>布局样式</translation>
+        </message>
+        <message>
+            <source>Layout type</source>
+            <translation>布局类型</translation>
+        </message>
+        <message>
+            <source>Masonry</source>
+            <translation>瀑布流</translation>
+        </message>
+        <message>
             <source>Original size</source>
             <translation>原始尺寸</translation>
         </message>
@@ -872,6 +849,10 @@
             <translation>百分比</translation>
         </message>
         <message>
+            <source>Percentage of the column width</source>
+            <translation>列宽的百分比</translation>
+        </message>
+        <message>
             <source>Percentage of the first image’s original height after rotation</source>
             <translation>第一张图像旋转后原始高度的百分比</translation>
         </message>
@@ -880,8 +861,8 @@
             <translation>所有图像旋转后最大原始高度的百分比</translation>
         </message>
         <message>
-            <source>Percentage of the grid cell width</source>
-            <translation>网格单元宽度的百分比</translation>
+            <source>Percentage of the row height</source>
+            <translation>行高的百分比</translation>
         </message>
         <message>
             <source>Percentage of the tallest image after sizing</source>
@@ -890,6 +871,10 @@
         <message>
             <source>Percentage of the widest image after sizing</source>
             <translation>调整尺寸后最宽图像宽度的百分比</translation>
+        </message>
+        <message>
+            <source>Pick color from preview</source>
+            <translation>从预览中拾取颜色</translation>
         </message>
         <message>
             <source>Pixels</source>
@@ -1953,6 +1938,10 @@ Files:
             <translation>图像编辑</translation>
         </message>
         <message>
+            <source>Last screenshot selection</source>
+            <translation>上一次截图选区</translation>
+        </message>
+        <message>
             <source>No matching screenshots</source>
             <translation>没有匹配的截图</translation>
         </message>
@@ -2186,6 +2175,10 @@ Files:
             <translation>确定销毁此固定到屏幕窗口吗？此操作无法撤销</translation>
         </message>
         <message>
+            <source>Disable dragging to select text in a rectangle</source>
+            <translation>关闭拖动以框选文本</translation>
+        </message>
+        <message>
             <source>Disable hide at top</source>
             <translation>禁用顶部隐藏</translation>
         </message>
@@ -2194,8 +2187,20 @@ Files:
             <translation>禁用锁定模式</translation>
         </message>
         <message>
+            <source>Disable rectangular text selection</source>
+            <translation>关闭拖动框选文本</translation>
+        </message>
+        <message>
             <source>Disable thumbnail mode</source>
             <translation>禁用缩略图模式</translation>
+        </message>
+        <message>
+            <source>Drag to move the window</source>
+            <translation>拖动以移动窗口</translation>
+        </message>
+        <message>
+            <source>Drag to select text in a rectangle</source>
+            <translation>拖动以框选文本</translation>
         </message>
         <message>
             <source>Enable annotation mode</source>
@@ -2268,6 +2273,10 @@ Files:
         <message>
             <source>Increase speed</source>
             <translation>提高速度</translation>
+        </message>
+        <message>
+            <source>Keep rectangular text selection</source>
+            <translation>保留拖动框选文本</translation>
         </message>
         <message>
             <source>Keep transparent</source>
@@ -2440,6 +2449,10 @@ Files:
             <translation>无法捕获窗口的当前内容</translation>
         </message>
         <message>
+            <source>The image could not be loaded</source>
+            <translation>无法加载图像</translation>
+        </message>
+        <message>
             <source>The new content could not be loaded</source>
             <translation>无法加载新内容</translation>
         </message>
@@ -2511,6 +2524,22 @@ Files:
             <source>Window management</source>
             <translation>窗口管理</translation>
         </message>
+        <message>
+            <source>You can use %1 to force the window to move</source>
+            <translation>可以使用 %1 强制移动窗口</translation>
+        </message>
+        <message>
+            <source>“Show text” is active. Turn off rectangular text selection to use your configured mouse actions in blank areas?</source>
+            <translation>已开启“显示文本”。是否关闭矩形文本选择，以便在空白区域使用你设置的鼠标操作？</translation>
+        </message>
+        <message>
+            <source>“Show text” is currently active. By default, dragging from a blank area selects text within a rectangle. Would you prefer to move the window by dragging from a blank area instead?</source>
+            <translation>已开启“显示文本”。默认情况下，从空白区域拖动可框选文本。是否改为从空白区域拖动以移动窗口？</translation>
+        </message>
+        <message>
+            <source>“Show text” is currently active. By default, dragging from a blank area selects text within a rectangle. You can use %1 to force the window to move. Would you prefer to move the window by dragging from a blank area instead?</source>
+            <translation>已开启“显示文本”。默认情况下，从空白区域拖动可框选文本。使用 %1 可强制移动窗口。是否改为从空白区域拖动以移动窗口？</translation>
+        </message>
     </context>
     <context>
         <name>WindowGroupSwitcher</name>
@@ -2542,6 +2571,10 @@ Files:
     <context>
         <name>snow_shot::presentation::ImageEditingWindow</name>
         <message>
+            <source>%1 px</source>
+            <translation>%1 像素</translation>
+        </message>
+        <message>
             <source>Add images</source>
             <translation>添加图像</translation>
         </message>
@@ -2550,12 +2583,24 @@ Files:
             <translation>添加图像以开始图像编辑</translation>
         </message>
         <message>
+            <source>Allow Snow Shot to access Finder in System Settings &gt; Privacy &amp; Security &gt; Automation, then try again</source>
+            <translation>请在“系统设置 &gt; 隐私与安全性 &gt; 自动化”中允许 Snow Shot 访问访达，然后重试</translation>
+        </message>
+        <message>
+            <source>Choose a strip that does not cross a brush mosaic or a rotated mosaic</source>
+            <translation>请选择与画笔马赛克或旋转后的马赛克不相交的条带</translation>
+        </message>
+        <message>
             <source>Configure cloud upload before uploading an image</source>
             <translation>上传图像前请先配置云上传</translation>
         </message>
         <message>
             <source>Continue editing</source>
             <translation>继续编辑</translation>
+        </message>
+        <message>
+            <source>Could not read the selected image files. Please try again</source>
+            <translation>无法读取选中的图像文件，请重试</translation>
         </message>
         <message>
             <source>Discard changes</source>
@@ -2590,6 +2635,14 @@ Files:
             <translation>适应窗口</translation>
         </message>
         <message>
+            <source>Flip horizontally</source>
+            <translation>水平翻转</translation>
+        </message>
+        <message>
+            <source>Flip vertically</source>
+            <translation>垂直翻转</translation>
+        </message>
+        <message>
             <source>Image editing</source>
             <translation>图像编辑</translation>
         </message>
@@ -2614,12 +2667,40 @@ Files:
             <translation>打印功能不可用</translation>
         </message>
         <message>
+            <source>Reset transform</source>
+            <translation>重置变换</translation>
+        </message>
+        <message>
+            <source>Rotate clockwise by 90°</source>
+            <translation>顺时针旋转 90°</translation>
+        </message>
+        <message>
+            <source>Rotate counterclockwise by 90°</source>
+            <translation>逆时针旋转 90°</translation>
+        </message>
+        <message>
             <source>Save as file</source>
             <translation>保存为文件</translation>
         </message>
         <message>
+            <source>The editing content could not be prepared for export</source>
+            <translation>无法准备要导出的编辑内容</translation>
+        </message>
+        <message>
+            <source>The file manager is unavailable. Open it and try again</source>
+            <translation>文件管理器不可用，请打开后重试</translation>
+        </message>
+        <message>
+            <source>The file manager took too long to return the selected files. Please try again</source>
+            <translation>文件管理器返回选中文件的时间过长，请重试</translation>
+        </message>
+        <message>
             <source>The image could not be loaded</source>
             <translation>无法加载图像</translation>
+        </message>
+        <message>
+            <source>The image edit could not be applied</source>
+            <translation>无法应用图像编辑</translation>
         </message>
         <message>
             <source>The image is too large or there is not enough memory to load it</source>

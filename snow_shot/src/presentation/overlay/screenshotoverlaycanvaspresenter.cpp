@@ -42,7 +42,9 @@ void ScreenshotOverlayCanvasPresenter::clearOverlayCanvas(ScreenshotOverlayWindo
         m_selectionGridGuideOwner.clear();
     }
     overlay->canvas()->cancelActiveTextEditing();
-    overlay->canvas()->clearRenderState();
+    // Leaving scrolling mode can restore the previous interaction and background flags.
+    overlay->canvas()->setInteractionEnabled(false);
+    overlay->setCanvasClearBackgroundEnabled(false);
     overlay->canvas()->clearCursorForLayer(SnowCanvasCursorLayer::Host);
 }
 
@@ -354,6 +356,9 @@ void updateOverlayStateForDisplaySession(const ScreenshotDisplaySession& display
     const bool hasSelection = selection.isValid() && !selection.isEmpty();
     const ScreenshotHalfOpenRect selectionRect =
         hasSelection ? ScreenshotHalfOpenRect::fromRectF(selection) : ScreenshotHalfOpenRect();
+    const auto visibleRect = selectionState.showsEffectsPreview()
+                                 ? ScreenshotHalfOpenRect::fromRectF(selectionState.previewBounds())
+                                 : selectionRect;
     const auto renderSpec =
         screenshotSelectionRenderSpec(displaySession, selectionRect.toAlignedQRect());
     const qreal pixelScale = renderSpec.isValid() ? renderSpec.scale : 1.0;
@@ -364,21 +369,31 @@ void updateOverlayStateForDisplaySession(const ScreenshotDisplaySession& display
             return;
         }
         static_cast<void>(canvas->setDistanceCreationPixelScale(QSizeF(pixelScale, pixelScale)));
-        const ScreenshotHalfOpenRect displayRect =
-            ScreenshotHalfOpenRect::fromRectF(ScreenshotGeometryMapper::displayCanvasRect(display));
-        const bool selectionIntersectsDisplay =
-            hasSelection && selectionRect.intersects(displayRect);
+        const QRectF displayRect = ScreenshotGeometryMapper::displayCanvasRect(display);
         overlay->setScreenshotMaskVisible(!displaySession.minimalMode);
-        if (selectionIntersectsDisplay) {
+        if (hasSelection &&
+            visibleRect.intersects(ScreenshotHalfOpenRect::fromRectF(displayRect))) {
             overlay->setScreenshotSelectionState(selectionState);
-        } else {
-            ScreenshotSelectionVisualState draftOnly;
-            draftOnly.draftPath = selectionState.draftPath;
-            draftOnly.draftVertices = selectionState.draftVertices;
-            draftOnly.subtracting = selectionState.subtracting;
-            draftOnly.dangerColor = selectionState.dangerColor;
-            overlay->setScreenshotSelectionState(draftOnly);
+            return;
         }
+        if (hasSelection && selectionState.isCaptureViewport() && selectionState.borderVisible) {
+            // The outer border can reach another display without extending the center guides.
+            const qreal margin = ScreenshotSelectionVisualState::captureBorderWidth /
+                                 ScreenshotGeometryMapper::canvasToLogicalScale(display);
+            if (displayRect.adjusted(-margin, -margin, margin, margin).intersects(selection)) {
+                auto border = selectionState;
+                border.presentation =
+                    ScreenshotSelectionVisualState::Presentation::CaptureBorderOnly;
+                overlay->setScreenshotSelectionState(border);
+                return;
+            }
+        }
+        ScreenshotSelectionVisualState draftOnly;
+        draftOnly.draftPath = selectionState.draftPath;
+        draftOnly.draftVertices = selectionState.draftVertices;
+        draftOnly.subtracting = selectionState.subtracting;
+        draftOnly.dangerColor = selectionState.dangerColor;
+        overlay->setScreenshotSelectionState(draftOnly);
     });
     if (updateCursors) {
         updateOverlayCursorsForDisplaySession(
@@ -465,24 +480,22 @@ void ScreenshotOverlayCanvasPresenter::updateGuideLines(
             return;
         }
         SnowCanvasSnapGuideTargets targets;
+        const auto guide = overlay->selectionGuideCenter();
         const bool ownsMonitorGuide = monitorGuideVisible && overlay == nextOwner;
-        if (selectionGuideVisible || ownsMonitorGuide) {
+        if (guide || ownsMonitorGuide) {
             const QTransform canvasToView = canvas->canvasToViewTransform();
             if (!canvasToView.isInvertible()) {
                 canvas->setCanvasSnapGuideTargets({});
                 return;
             }
             const QRectF viewport(canvas->rect());
-            if (selectionGuideVisible) {
-                const QRectF selection = overlay->screenshotSelection();
-                if (selection.isValid() && !selection.isEmpty()) {
-                    const QPointF center = canvasToView.map(selection.center());
-                    if (center.x() >= viewport.left() && center.x() < viewport.right()) {
-                        targets.verticalXs.append(selection.center().x());
-                    }
-                    if (center.y() >= viewport.top() && center.y() < viewport.bottom()) {
-                        targets.horizontalYs.append(selection.center().y());
-                    }
+            if (guide) {
+                const QPointF center = canvasToView.map(*guide);
+                if (center.x() >= viewport.left() && center.x() < viewport.right()) {
+                    targets.verticalXs.append(guide->x());
+                }
+                if (center.y() >= viewport.top() && center.y() < viewport.bottom()) {
+                    targets.horizontalYs.append(guide->y());
                 }
             }
             if (ownsMonitorGuide) {

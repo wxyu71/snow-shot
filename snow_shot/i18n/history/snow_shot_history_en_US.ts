@@ -110,6 +110,10 @@
             <translation>Image editing</translation>
         </message>
         <message>
+            <source>Last screenshot selection</source>
+            <translation>Last screenshot selection</translation>
+        </message>
+        <message>
             <source>Loading preview…</source>
             <translation>Loading preview…</translation>
         </message>
@@ -226,49 +230,6 @@
         <message>
             <source>View mode</source>
             <translation>View mode</translation>
-        </message>
-    </context>
-    <context>
-        <name>ImageEditingWindow</name>
-        <message>
-            <source>%1 px</source>
-            <translation>%1 px</translation>
-        </message>
-        <message>
-            <source>Allow Snow Shot to access Finder in System Settings &gt; Privacy &amp; Security &gt; Automation, then try again</source>
-            <translation>Allow Snow Shot to access Finder in System Settings &gt; Privacy &amp; Security &gt; Automation, then try again</translation>
-        </message>
-        <message>
-            <source>Choose a strip that does not cross a brush mosaic or a rotated mosaic</source>
-            <translation>Choose a strip that does not cross a brush mosaic or a rotated mosaic</translation>
-        </message>
-        <message>
-            <source>Could not read the selected image files. Please try again</source>
-            <translation>Could not read the selected image files. Please try again</translation>
-        </message>
-        <message>
-            <source>The editing content could not be prepared for export</source>
-            <translation>The editing content could not be prepared for export</translation>
-        </message>
-        <message>
-            <source>The file manager is unavailable. Open it and try again</source>
-            <translation>The file manager is unavailable. Open it and try again</translation>
-        </message>
-        <message>
-            <source>The file manager took too long to return the selected files. Please try again</source>
-            <translation>The file manager took too long to return the selected files. Please try again</translation>
-        </message>
-        <message>
-            <source>The image could not be loaded</source>
-            <translation>The image could not be loaded</translation>
-        </message>
-        <message>
-            <source>The image is too large or there is not enough memory to load it</source>
-            <translation>The image is too large or there is not enough memory to load it</translation>
-        </message>
-        <message>
-            <source>The strip edit could not be applied</source>
-            <translation>The strip edit could not be applied</translation>
         </message>
     </context>
     <context>
@@ -800,6 +761,10 @@
             <translation>Green</translation>
         </message>
         <message>
+            <source>Grid</source>
+            <translation>Grid</translation>
+        </message>
+        <message>
             <source>Horizontal</source>
             <translation>Horizontal</translation>
         </message>
@@ -844,6 +809,18 @@
             <translation>Layout direction</translation>
         </message>
         <message>
+            <source>Layout style</source>
+            <translation>Layout style</translation>
+        </message>
+        <message>
+            <source>Layout type</source>
+            <translation>Layout type</translation>
+        </message>
+        <message>
+            <source>Masonry</source>
+            <translation>Masonry</translation>
+        </message>
+        <message>
             <source>Original size</source>
             <translation>Original size</translation>
         </message>
@@ -872,6 +849,10 @@
             <translation>Percentage</translation>
         </message>
         <message>
+            <source>Percentage of the column width</source>
+            <translation>Percentage of the column width</translation>
+        </message>
+        <message>
             <source>Percentage of the first image’s original height after rotation</source>
             <translation>Percentage of the first image’s original height after rotation</translation>
         </message>
@@ -880,8 +861,8 @@
             <translation>Percentage of the greatest original image height after rotation</translation>
         </message>
         <message>
-            <source>Percentage of the grid cell width</source>
-            <translation>Percentage of the grid cell width</translation>
+            <source>Percentage of the row height</source>
+            <translation>Percentage of the row height</translation>
         </message>
         <message>
             <source>Percentage of the tallest image after sizing</source>
@@ -890,6 +871,10 @@
         <message>
             <source>Percentage of the widest image after sizing</source>
             <translation>Percentage of the widest image after sizing</translation>
+        </message>
+        <message>
+            <source>Pick color from preview</source>
+            <translation>Pick color from preview</translation>
         </message>
         <message>
             <source>Pixels</source>
@@ -1958,6 +1943,10 @@ Files:
             <translation>Image editing</translation>
         </message>
         <message>
+            <source>Last screenshot selection</source>
+            <translation>Last screenshot selection</translation>
+        </message>
+        <message>
             <source>No matching screenshots</source>
             <translation>No matching screenshots</translation>
         </message>
@@ -2196,6 +2185,10 @@ Files:
             <translation>Destroy this pinned window? This action cannot be undone</translation>
         </message>
         <message>
+            <source>Disable dragging to select text in a rectangle</source>
+            <translation>Disable dragging to select text in a rectangle</translation>
+        </message>
+        <message>
             <source>Disable hide at top</source>
             <translation>Disable hide at top</translation>
         </message>
@@ -2204,8 +2197,20 @@ Files:
             <translation>Disable lock mode</translation>
         </message>
         <message>
+            <source>Disable rectangular text selection</source>
+            <translation>Disable rectangular text selection</translation>
+        </message>
+        <message>
             <source>Disable thumbnail mode</source>
             <translation>Disable thumbnail mode</translation>
+        </message>
+        <message>
+            <source>Drag to move the window</source>
+            <translation>Drag to move the window</translation>
+        </message>
+        <message>
+            <source>Drag to select text in a rectangle</source>
+            <translation>Drag to select text in a rectangle</translation>
         </message>
         <message>
             <source>Enable annotation mode</source>
@@ -2278,6 +2283,10 @@ Files:
         <message>
             <source>Increase speed</source>
             <translation>Increase speed</translation>
+        </message>
+        <message>
+            <source>Keep rectangular text selection</source>
+            <translation>Keep rectangular text selection</translation>
         </message>
         <message>
             <source>Keep transparent</source>
@@ -2451,6 +2460,10 @@ Files:
             <translation>The current window content cannot be captured</translation>
         </message>
         <message>
+            <source>The image could not be loaded</source>
+            <translation>The image could not be loaded</translation>
+        </message>
+        <message>
             <source>The new content could not be loaded</source>
             <translation>The new content could not be loaded</translation>
         </message>
@@ -2522,6 +2535,22 @@ Files:
             <source>Window management</source>
             <translation>Window management</translation>
         </message>
+        <message>
+            <source>You can use %1 to force the window to move</source>
+            <translation>You can use %1 to force the window to move</translation>
+        </message>
+        <message>
+            <source>“Show text” is active. Turn off rectangular text selection to use your configured mouse actions in blank areas?</source>
+            <translation>“Show text” is active. Turn off rectangular text selection to use your configured mouse actions in blank areas?</translation>
+        </message>
+        <message>
+            <source>“Show text” is currently active. By default, dragging from a blank area selects text within a rectangle. Would you prefer to move the window by dragging from a blank area instead?</source>
+            <translation>“Show text” is currently active. By default, dragging from a blank area selects text within a rectangle. Would you prefer to move the window by dragging from a blank area instead?</translation>
+        </message>
+        <message>
+            <source>“Show text” is currently active. By default, dragging from a blank area selects text within a rectangle. You can use %1 to force the window to move. Would you prefer to move the window by dragging from a blank area instead?</source>
+            <translation>“Show text” is currently active. By default, dragging from a blank area selects text within a rectangle. You can use %1 to force the window to move. Would you prefer to move the window by dragging from a blank area instead?</translation>
+        </message>
     </context>
     <context>
         <name>WindowGroupSwitcher</name>
@@ -2553,6 +2582,10 @@ Files:
     <context>
         <name>snow_shot::presentation::ImageEditingWindow</name>
         <message>
+            <source>%1 px</source>
+            <translation>%1 px</translation>
+        </message>
+        <message>
             <source>Add images</source>
             <translation>Add images</translation>
         </message>
@@ -2561,12 +2594,24 @@ Files:
             <translation>Add images to start image editing</translation>
         </message>
         <message>
+            <source>Allow Snow Shot to access Finder in System Settings &gt; Privacy &amp; Security &gt; Automation, then try again</source>
+            <translation>Allow Snow Shot to access Finder in System Settings &gt; Privacy &amp; Security &gt; Automation, then try again</translation>
+        </message>
+        <message>
+            <source>Choose a strip that does not cross a brush mosaic or a rotated mosaic</source>
+            <translation>Choose a strip that does not cross a brush mosaic or a rotated mosaic</translation>
+        </message>
+        <message>
             <source>Configure cloud upload before uploading an image</source>
             <translation>Configure cloud upload before uploading an image</translation>
         </message>
         <message>
             <source>Continue editing</source>
             <translation>Continue editing</translation>
+        </message>
+        <message>
+            <source>Could not read the selected image files. Please try again</source>
+            <translation>Could not read the selected image files. Please try again</translation>
         </message>
         <message>
             <source>Discard changes</source>
@@ -2601,6 +2646,14 @@ Files:
             <translation>Fit image to window</translation>
         </message>
         <message>
+            <source>Flip horizontally</source>
+            <translation>Flip horizontally</translation>
+        </message>
+        <message>
+            <source>Flip vertically</source>
+            <translation>Flip vertically</translation>
+        </message>
+        <message>
             <source>Image editing</source>
             <translation>Image editing</translation>
         </message>
@@ -2625,12 +2678,40 @@ Files:
             <translation>Printing is unavailable</translation>
         </message>
         <message>
+            <source>Reset transform</source>
+            <translation>Reset transform</translation>
+        </message>
+        <message>
+            <source>Rotate clockwise by 90°</source>
+            <translation>Rotate clockwise by 90°</translation>
+        </message>
+        <message>
+            <source>Rotate counterclockwise by 90°</source>
+            <translation>Rotate counterclockwise by 90°</translation>
+        </message>
+        <message>
             <source>Save as file</source>
             <translation>Save as file</translation>
         </message>
         <message>
+            <source>The editing content could not be prepared for export</source>
+            <translation>The editing content could not be prepared for export</translation>
+        </message>
+        <message>
+            <source>The file manager is unavailable. Open it and try again</source>
+            <translation>The file manager is unavailable. Open it and try again</translation>
+        </message>
+        <message>
+            <source>The file manager took too long to return the selected files. Please try again</source>
+            <translation>The file manager took too long to return the selected files. Please try again</translation>
+        </message>
+        <message>
             <source>The image could not be loaded</source>
             <translation>The image could not be loaded</translation>
+        </message>
+        <message>
+            <source>The image edit could not be applied</source>
+            <translation>The image edit could not be applied</translation>
         </message>
         <message>
             <source>The image is too large or there is not enough memory to load it</source>

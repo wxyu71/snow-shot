@@ -367,6 +367,10 @@
             <translation>轉換為 Markdown</translation>
         </message>
         <message>
+            <source>Copy immediately after recognition</source>
+            <translation>辨識後立即複製</translation>
+        </message>
+        <message>
             <source>Copy recording</source>
             <translation>複製錄製內容</translation>
         </message>
@@ -907,6 +911,10 @@
             <translation>滑鼠點擊顏色 透明</translation>
         </message>
         <message>
+            <source>Mouse effects frame rate</source>
+            <translation>滑鼠效果影格率</translation>
+        </message>
+        <message>
             <source>Mouse highlight</source>
             <translation>滑鼠醒目提示</translation>
         </message>
@@ -1183,6 +1191,10 @@
             <translation>繼續錄製</translation>
         </message>
         <message>
+            <source>Reverse scroll direction</source>
+            <translation>反轉捲動方向</translation>
+        </message>
+        <message>
             <source>Roman numerals</source>
             <translation>羅馬數字</translation>
         </message>
@@ -1275,6 +1287,10 @@
             <translation>序號類型</translation>
         </message>
         <message>
+            <source>Set how often mouse positions are sampled for effects such as trails. Sampling runs at least as fast as video</source>
+            <translation>設定滑鼠軌跡等效果的位置取樣頻率。取樣頻率不會低於影片影格率</translation>
+        </message>
+        <message>
             <source>Settings</source>
             <translation>設定</translation>
         </message>
@@ -1337,6 +1353,14 @@
         <message>
             <source>Solid fill</source>
             <translation>純色填滿</translation>
+        </message>
+        <message>
+            <source>Solid fill color</source>
+            <translation>填滿顏色</translation>
+        </message>
+        <message>
+            <source>Solid fill color %1</source>
+            <translation>填滿顏色 %1</translation>
         </message>
         <message>
             <source>Solid sequence number background</source>
@@ -1703,6 +1727,10 @@
             <translation>浮水印文字</translation>
         </message>
         <message>
+            <source>Webcam frame rate</source>
+            <translation>攝影機影格率</translation>
+        </message>
+        <message>
             <source>Webcam size</source>
             <translation>攝影機大小</translation>
         </message>
@@ -1721,6 +1749,10 @@
         <message>
             <source>cm</source>
             <translation>cm</translation>
+        </message>
+        <message>
+            <source>fps</source>
+            <translation>影格/秒</translation>
         </message>
         <message>
             <source>ft</source>

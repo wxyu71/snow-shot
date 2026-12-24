@@ -1,4 +1,4 @@
-#include "snow_shot/shortcuts/shortcutbinding.h"
+#include "snow_shot/shortcuts/shortcutresolver.h"
 #include "snow_shot/presentation/windowcloseshortcut.h"
 #include "snow_shot/presentation/screenrecordingareawindow.h"
 #include "snow_shot/presentation/canvastexteditingpreferences.h"
@@ -142,10 +142,6 @@ ScreenRecordingAreaWindow::ScreenRecordingAreaWindow(QWidget* parent)
       m_canvas(new SnowCanvasWidget(*m_canvasRuntime, this)) {
     snow_shot::presentation::configureCanvasCrosshairCursor(*m_canvas);
     snow_shot::presentation::bindCanvasTextEditingPreferences(*m_canvas);
-#ifdef Q_OS_MACOS
-    m_canvas->setCommandKeyResolver(
-        [](const QKeyEvent& event) { return snow_shot::shortcuts::commandKey(event); });
-#endif
     snow_shot::presentation::installWindowCloseShortcut(this, [this] { close(); });
     setAttribute(Qt::WA_TranslucentBackground, true);
     setAttribute(Qt::WA_NoSystemBackground, true);
@@ -156,7 +152,6 @@ ScreenRecordingAreaWindow::ScreenRecordingAreaWindow(QWidget* parent)
     m_canvas->setAttribute(Qt::WA_NoSystemBackground, true);
     m_canvas->setAttribute(Qt::WA_OpaquePaintEvent, false);
     m_canvas->setClearBackgroundEnabled(false);
-    m_canvas->setWheelZoomEnabled(false);
     m_canvas->setCanvasContentVisible(true);
     static_cast<void>(m_canvas->setCanvasTool(SnowCanvasTool::Select));
     m_canvas->installEventFilter(this);

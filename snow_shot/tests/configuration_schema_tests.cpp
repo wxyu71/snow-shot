@@ -18,6 +18,7 @@
 
 #include <cstdlib>
 #include <iostream>
+#include <limits>
 #include <thread>
 #include <utility>
 
@@ -73,6 +74,26 @@ QJsonArray metadata() {
     return result;
 }
 
+const QStringList& selectionOffsetKeys() {
+    static const QStringList keys{QStringLiteral("screenshot_selection/shadow_offset_x"),
+                                  QStringLiteral("screenshot_selection/shadow_offset_y"),
+                                  QStringLiteral("screenshot_selection/border_offset_x"),
+                                  QStringLiteral("screenshot_selection/border_offset_y")};
+    return keys;
+}
+
+void selectionOffsetsAreSignedIntegers() {
+    for (const auto& key : selectionOffsetKeys()) {
+        require(ConfigurationSchema::defaultValue(key) == 0 &&
+                    ConfigurationSchema::normalize(key, -64).valid &&
+                    ConfigurationSchema::normalize(key, 64).valid &&
+                    !ConfigurationSchema::normalize(key, -65).valid &&
+                    !ConfigurationSchema::normalize(key, 65).valid &&
+                    !ConfigurationSchema::normalize(key, 1.5).valid,
+                "offsets default to zero and require signed integers in range");
+    }
+}
+
 const QStringList& historyViewModeKeys() {
     static const QStringList keys{QStringLiteral("interface/screenshot_history_view_mode"),
                                   QStringLiteral("interface/pinned_window_management_view_mode")};
@@ -80,9 +101,32 @@ const QStringList& historyViewModeKeys() {
 }
 
 
+void customLayoutSettingsAreValidated() {
+    const auto style = QStringLiteral("collage/custom_style");
+    const auto direction = QStringLiteral("collage/custom_direction");
+    const auto count = QStringLiteral("collage/custom_count");
+    require(ConfigurationSchema::defaultValue(style) == QStringLiteral("grid") &&
+                ConfigurationSchema::defaultValue(direction) == QStringLiteral("vertical") &&
+                ConfigurationSchema::defaultValue(count).toInt(-1) == 0,
+            "Custom defaults to a vertical grid with a pending count");
+    require(ConfigurationSchema::normalize(style, QStringLiteral("masonry")).valid &&
+                ConfigurationSchema::normalize(direction, QStringLiteral("horizontal")).valid &&
+                !ConfigurationSchema::normalize(style, QStringLiteral("horizontal")).valid &&
+                !ConfigurationSchema::normalize(direction, QStringLiteral("free")).valid &&
+                ConfigurationSchema::normalize(count, 1).valid &&
+                ConfigurationSchema::normalize(count, std::numeric_limits<int>::max()).valid &&
+                !ConfigurationSchema::normalize(count, -1).valid &&
+                !ConfigurationSchema::normalize(count, 1.5).valid,
+            "Custom layout has separate style, direction and integral count domains");
+    for (const auto* field : {"rows", "columns", "custom_grid_initialized"})
+        require(
+            !ConfigurationSchema::contains(QStringLiteral("collage/") + QString::fromLatin1(field)),
+            "obsolete independent grid dimensions are no longer stored");
+}
+
 #ifdef Q_OS_WIN
 // The original author baseline is intentionally immutable. Only the five
-// reviewed Community-disabled toolbar actions may disappear from three
+// reviewed Community-disabled toolbar actions may disappear from four
 // affected Full-edition layouts. Compare all remaining data exactly.
 QJsonObject communityToolbarBaseline(QJsonObject entry) {
     if (snow_shot::app::edition::isMini)
@@ -92,7 +136,8 @@ QJsonObject communityToolbarBaseline(QJsonObject entry) {
     const QString floating = QStringLiteral("floating_toolbar/layout");
     const QString pinned = QStringLiteral("pin_to_screen/action_tools_layout");
     const QString screenshot = QStringLiteral("screenshot_toolbar/action_tools_layout");
-    if (key != floating && key != pinned && key != screenshot)
+    const QString imageEditing = QStringLiteral("image_editing/action_tools_layout");
+    if (key != floating && key != pinned && key != screenshot && key != imageEditing)
         return entry;
 
     const QSet<QString> unavailable{
@@ -130,6 +175,11 @@ QJsonObject communityToolbarBaseline(QJsonObject entry) {
                   withoutUnavailable(layout.value(QStringLiteral("hidden")).toArray()));
     require(removed == expectedRemoved,
             "frozen toolbar baseline must retain exactly the reviewed disabled Community actions");
+    const auto migrated =
+        ConfigurationSchema::normalize(key, entry.value(QStringLiteral("defaultValue")));
+    require(migrated.valid && migrated.changed && migrated.value == layout &&
+                !ConfigurationSchema::normalize(key, migrated.value).changed,
+            "legacy toolbar migration removes only the disabled actions and preserves group order");
     entry.insert(QStringLiteral("defaultValue"), layout);
     return entry;
 }
@@ -165,8 +215,17 @@ void publicMetadataMatchesOriginal(const QJsonArray& allActual, [[maybe_unused]]
     require(fixture.value(QStringLiteral("edition")).toString() ==
                 (snow_shot::app::edition::isMini ? QStringLiteral("mini") : QStringLiteral("full")),
             "the reference must match the linked storage edition");
-    const auto includeEntry = [exportTasksOnly](QStringView key) {
-        return !exportTasksOnly || key.startsWith(u"export_tasks/");
+    // The frozen original grid keys were superseded upstream by three
+    // independent custom layout preferences, checked in
+    // customLayoutSettingsAreValidated() for both editions.
+    const auto isReplacedLayoutKey = [](QStringView key) {
+        return key == u"collage/rows" || key == u"collage/columns" ||
+               key == u"collage/custom_grid_initialized" || key == u"collage/custom_style" ||
+               key == u"collage/custom_direction" || key == u"collage/custom_count";
+    };
+    const auto includeEntry = [exportTasksOnly, &isReplacedLayoutKey](QStringView key) {
+        return !isReplacedLayoutKey(key) &&
+               (!exportTasksOnly || key.startsWith(u"export_tasks/"));
     };
     QJsonArray expected;
     for (const auto& entry : fixture.value(QStringLiteral("entries")).toArray()) {
@@ -191,7 +250,11 @@ void publicMetadataMatchesOriginal(const QJsonArray& allActual, [[maybe_unused]]
         if (key == snow_shot::storage::TranslationPageSettings::textFontSizeKey)
             continue;
 #endif
-        if (!historyViewModeKeys().contains(key) && !key.startsWith(u"silent_execution/"))
+        // New wheel size and selection offsets have independent exact
+        // validation in desktopToolLayouts() and selectionOffsetsAreSignedIntegers().
+        if (!isReplacedLayoutKey(key) && key != snow_shot::storage::radialMenuButtonSizeKey() &&
+            !historyViewModeKeys().contains(key) && !selectionOffsetKeys().contains(key) &&
+            !key.startsWith(u"silent_execution/"))
             actual.append(value);
     }
     require(priorityEntries == (snow_shot::app::edition::isMini ? 0 : 1),
@@ -470,6 +533,39 @@ void committedStyleKeysAreBatched() {
             "snapshot replacement emits one batch with committed reset values");
 }
 
+void suspendedConfigurationResumesPendingPreferencesOnce() {
+    QTemporaryDir temporary;
+    require(temporary.isValid(), "resume test needs isolated storage");
+    snow_shot::storage::ConfigurationStore store(temporary.filePath(QStringLiteral("config.json")),
+                                      true, true, 60000);
+    const auto key = QStringLiteral("pin_to_screen/rectangular_text_selection_when_displayed");
+    const bool original = store.value(key).toBool();
+    int resumed = 0;
+    QObject::connect(&store, &snow_shot::storage::ConfigurationStore::writesResumed, &store, [&] {
+        require(!store.writesSuspended(), "resume observers must see writable storage");
+        ++resumed;
+        require(store.setValue(key, !store.value(key).toBool()),
+                "a pending preference can be written from the resume observer");
+    });
+    store.suspendWrites(false);
+    require(resumed == 0, "an already writable store must not emit a resume event");
+    store.suspendWrites(true);
+    store.suspendWrites(true);
+    require(resumed == 0 && store.writesSuspended() && !store.setValue(key, !original) &&
+                store.value(key).toBool() == original,
+            "suspending writes blocks the pending preference without emitting resume");
+    store.suspendWrites(false);
+    require(resumed == 1 && store.value(key).toBool() != original,
+            "resuming writes retries the pending preference exactly once");
+    store.suspendWrites(false);
+    require(resumed == 1, "duplicate resume does not retry an accepted preference");
+    store.suspendWrites(true);
+    store.suspendWrites(false);
+    require(resumed == 2 && store.value(key).toBool() == original &&
+                store.flushNow().success,
+            "a subsequent storage move resumes once and preserves normal persistence");
+}
+
 void pendingWorkerChangesPrecedeObserverTransition() {
     using snow_shot::storage::ConfigurationStore;
     QTemporaryDir directory;
@@ -592,6 +688,15 @@ void desktopToolLayouts() {
                 "each existing toolbar-only action keeps its edition support");
     }
 
+    const auto sizeKey = radialMenuButtonSizeKey();
+    require(ConfigurationSchema::defaultValue(sizeKey) == QStringLiteral("medium") &&
+                ConfigurationSchema::normalize(sizeKey, QStringLiteral("small")).valid &&
+                ConfigurationSchema::normalize(sizeKey, QStringLiteral("medium")).valid &&
+                ConfigurationSchema::normalize(sizeKey, QStringLiteral("large")).valid &&
+                !ConfigurationSchema::normalize(sizeKey, QStringLiteral("unknown")).valid &&
+                !ConfigurationSchema::normalize(sizeKey, 1).valid,
+            "wheel buttons default to medium and accept only the three named sizes");
+
     const auto key = radialMenuLayoutKey();
     const auto defaults = ConfigurationSchema::defaultValue(key).toArray();
     require(defaults.size() == 16 &&
@@ -675,6 +780,8 @@ int main(int argc, char** argv) {
 #endif
     publicMetadataMatchesOriginal(before);
     historyViewModesAreValidatedAndPersisted();
+    customLayoutSettingsAreValidated();
+    selectionOffsetsAreSignedIntegers();
 #if SNOW_SHOT_ENABLE_TEXT_TRANSLATION
     translationTextSizeIsValidatedAndPersisted();
 #endif
@@ -682,6 +789,7 @@ int main(int argc, char** argv) {
     entryReferencesAndCopiesRemainIndependent();
     desktopToolLayouts();
     committedStyleKeysAreBatched();
+    suspendedConfigurationResumesPendingPreferencesOnce();
     pendingWorkerChangesPrecedeObserverTransition();
     boundStylesMigrateOnceAndSurviveRestart();
     require(metadata() == before, "copy mutation must not change any public schema field");

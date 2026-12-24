@@ -46,6 +46,7 @@ ScreenshotToolPalette::Options screenshotToolbarOptions() {
     options.showTextTool = true;
     options.showSequenceNumberTool = true;
     options.showOcrTool = true;
+    options.showCopyAfterRecognition = true;
     options.showTextTranslationTool = true;
     options.showTableTool = true;
     options.showQrTool = true;
@@ -60,6 +61,15 @@ ScreenshotToolPalette::Options screenshotToolbarOptions() {
                       ScreenshotToolPalette::CopyAction;
     options.styleDefaults = snow_shot::presentation::screenshotCanvasStyleDefaults();
     return options;
+}
+
+Qt::CheckState copyAfterRecognitionState() {
+    const auto action = snow_shot::storage::ScreenshotSettings().autoExecuteAfterTextRecognition();
+    if (action == QStringLiteral("copy_text_and_end_screenshot"))
+        return Qt::Checked;
+    if (action == QStringLiteral("quick_copy_text_and_end_screenshot"))
+        return Qt::PartiallyChecked;
+    return Qt::Unchecked;
 }
 } // namespace
 ScreenshotToolbarWindow::ScreenshotToolbarWindow(ScreenshotToolbarCommandSink& commands,
@@ -85,6 +95,10 @@ ScreenshotToolbarWindow::ScreenshotToolbarWindow(ScreenshotToolbarCommandSink& c
             [this](const QString& key, const QJsonValue& value) {
                 if (key == QStringLiteral("screenshot_ui/toolbar_size")) {
                     setToolbarSize(snow_shot::storage::ScreenshotUiSettings().toolbarSize());
+                } else if (key ==
+                           QStringLiteral("screenshot/auto_execute_after_text_recognition")) {
+                    if (auto* toolPalette = palette())
+                        toolPalette->setCopyAfterRecognitionState(copyAfterRecognitionState());
                 } else if (key == QStringLiteral("screenshot/capture_ui_in_scrolling_screenshot")) {
                     if (auto* toolPalette = palette())
                         toolPalette->setScrollingCaptureInterface(value.toBool());
@@ -156,7 +170,11 @@ void ScreenshotToolbarWindow::initializePalette() {
 
     toolPalette->setMoveOptionsToolbarVisible(
         snow_shot::storage::ScreenshotUiSettings().showEditSelectionToolbar());
+    toolPalette->setCopyAfterRecognitionState(copyAfterRecognitionState());
     resetForNewCapture();
+    // Pooled toolbars receive current settings alongside the canvases at capture start.
+    // A lazily constructed toolbar missed that refresh.
+    host->setCreationStyleDefaults(snow_shot::presentation::screenshotCanvasToolStyleDefaults());
     synchronizeCursorState();
 
     connect(toolPalette, &ScreenshotToolPalette::undoRequested, this,
@@ -264,6 +282,18 @@ void ScreenshotToolbarWindow::connectToolCommands(ScreenshotToolPalette& toolPal
     connect(&toolPalette, &ScreenshotToolPalette::jumpToTranslationPageRequested, this,
             [this]() { m_commands.jumpToTranslationPage(); });
 #endif
+    connect(&toolPalette, &Palette::copyAfterRecognitionClicked, this,
+            [this, &toolPalette](bool checked) {
+                if (checked) {
+                    // Preserve the saved state, including shortcut-only, until confirmation.
+                    toolPalette.setCopyAfterRecognitionState(copyAfterRecognitionState());
+                    m_commands.enableCopyAfterRecognitionFromToolbar();
+                    return;
+                }
+                const snow_shot::storage::ScreenshotSettings settings;
+                if (!settings.setAutoExecuteAfterTextRecognition(QStringLiteral("no_action")))
+                    toolPalette.setCopyAfterRecognitionState(copyAfterRecognitionState());
+            });
     connect(&toolPalette, &ScreenshotToolPalette::textResetRequested, this,
             [this]() { m_commands.resetTextEditing(); });
 #if SNOW_SHOT_ENABLE_TEXT_TRANSLATION
@@ -455,6 +485,9 @@ void ScreenshotToolbarWindow::connectScrollingScreenshotCommands(
             [this]() { m_commands.endScrollingSelectionMove(); });
     connect(&toolPalette, &ScreenshotToolPalette::scrollingAutoScrollChanged, this,
             [this](bool enabled) { m_commands.setScrollingScreenshotAutoScroll(enabled); });
+    connect(
+        &toolPalette, &ScreenshotToolPalette::scrollingAutoScrollReversedChanged, this,
+        [this](bool reversed) { m_commands.setScrollingScreenshotAutoScrollReversed(reversed); });
     connect(&toolPalette, &ScreenshotToolPalette::scrollingRecognitionModeChanged, this,
             [this](ScreenshotScrollingRecognitionMode mode) {
                 m_commands.setScrollingScreenshotRecognitionMode(mode);
@@ -474,14 +507,15 @@ void ScreenshotToolbarWindow::resetForNewCapture() {
         setStyleToolbarAboveMain(false);
         host->setStyleToolbarVisible(false);
         host->resetStyleState();
-        host->setCreationStyleDefaults(
-            snow_shot::presentation::screenshotCanvasToolStyleDefaults());
         host->setScrollingScreenshotMode(false);
         host->setActiveTool(ScreenshotToolPalette::Tool::Move);
     }
     setHistoryState(SnowCanvasHistoryState{});
     m_rememberedDrawingToolRestorePending = true;
     if (ScreenshotToolPalette* toolPalette = palette()) {
+        // A detached copy or an inactive recognition view can finish without
+        // publishing its final state to this reused toolbar.
+        toolPalette->resetRecognitionState();
         toolPalette->setSelectionToolbarHidden(
             snow_shot::storage::ScreenshotUiSettings().selectionToolbarHidden());
         toolPalette->setQrCodeState(false, true);
@@ -599,100 +633,11 @@ void ScreenshotToolbarWindow::setSpotlightConfig(const SnowCanvasSpotlightConfig
     }
 }
 
-void ScreenshotToolbarWindow::setOcrBusy(bool busy) {
-    if (ScreenshotToolPalette* toolPalette = palette()) {
-        toolPalette->setOcrBusy(busy);
-    }
-}
-
-void ScreenshotToolbarWindow::setTableBusy(bool busy) {
-    if (ScreenshotToolPalette* toolPalette = palette()) {
-        toolPalette->setTableBusy(busy);
-    }
-}
-
-void ScreenshotToolbarWindow::setTableEditingState(bool available, bool canUndo, bool canRedo,
-                                                   bool canMerge, bool canSplit, bool canReset) {
-    if (ScreenshotToolPalette* toolPalette = palette()) {
-        toolPalette->setTableEditingState(available, canUndo, canRedo, canMerge, canSplit,
-                                          canReset);
-    }
-}
-
-void ScreenshotToolbarWindow::setShowOriginalImage(bool show) {
-    if (auto* toolPalette = palette()) {
-        toolPalette->setShowOriginalImage(show);
-    }
-}
-
-void ScreenshotToolbarWindow::setTextEditingState(bool available, bool editing, bool canUndo,
-                                                  bool canRedo) {
-    if (ScreenshotToolPalette* toolPalette = palette()) {
-        toolPalette->setTextEditingState(available, editing, canUndo, canRedo);
-    }
-}
-
-void ScreenshotToolbarWindow::setTextTranslationState(bool available, bool translating,
-                                                      bool streaming, bool canUndo, bool canRedo,
-                                                      bool canReset, bool originalImage) {
-    if (ScreenshotToolPalette* toolPalette = palette()) {
-        toolPalette->setTextTranslationState(available, translating, streaming, canUndo, canRedo,
-                                             canReset, originalImage);
-    }
-}
-
-void ScreenshotToolbarWindow::setTextTransformSelections(const QString& formatting,
-                                                         const QString& punctuation) {
-    if (ScreenshotToolPalette* toolPalette = palette()) {
-        toolPalette->setTextTransformSelections(formatting, punctuation);
-    }
-}
-
-void ScreenshotToolbarWindow::setTextTargetLanguage(const QString& language) {
-    if (auto* toolPalette = palette())
-        toolPalette->setTextTargetLanguage(language);
-}
-
-void ScreenshotToolbarWindow::setQrBusy(bool busy) {
-    if (ScreenshotToolPalette* toolPalette = palette()) {
-        toolPalette->setQrBusy(busy);
-    }
-}
-
-void ScreenshotToolbarWindow::setImageConversionBusy(bool markdownBusy, bool htmlBusy) {
-    if (auto* toolPalette = palette()) {
-        toolPalette->setImageConversionBusy(markdownBusy, htmlBusy);
-    }
-}
-
-void ScreenshotToolbarWindow::setRecognitionModelState(
-    ScreenshotToolPalette::Tool tool, const ScreenshotRecognitionModelState& state) {
-    if (auto* toolPalette = palette()) {
-        toolPalette->setRecognitionModelState(tool, state);
-    }
-}
-
 void ScreenshotToolbarWindow::setRecognitionEnabled(bool enabled) {
-    setOcrEnabled(enabled);
-    setTableEnabled(enabled);
-    setQrEnabled(enabled);
-}
-
-void ScreenshotToolbarWindow::setOcrEnabled(bool enabled) {
-    if (ScreenshotToolPalette* toolPalette = palette()) {
-        toolPalette->setOcrEnabled(enabled);
-    }
-}
-
-void ScreenshotToolbarWindow::setTableEnabled(bool enabled) {
-    if (ScreenshotToolPalette* toolPalette = palette()) {
-        toolPalette->setTableEnabled(enabled);
-    }
-}
-
-void ScreenshotToolbarWindow::setQrEnabled(bool enabled) {
-    if (ScreenshotToolPalette* toolPalette = palette()) {
-        toolPalette->setQrEnabled(enabled);
+    if (auto* tools = palette()) {
+        tools->setOcrEnabled(enabled);
+        tools->setTableEnabled(enabled);
+        tools->setQrEnabled(enabled);
     }
 }
 

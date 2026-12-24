@@ -10,7 +10,7 @@
 #include "snow_shot/storage/configurationschema.h"
 #include "snow_shot/storage/settingsadapters.h"
 #include "snow_shot/platform/windows/packagedcontextmenupreference.h"
-#include "widgets/multi_select.h"
+#include "widgets/select.h"
 
 #include <QApplication>
 #include <QDir>
@@ -190,28 +190,28 @@ void settingsTransactions(const QString& directory) {
                     registry.keys == state && shell.preferences(config.snapshot()) == updated,
                 "a failed batch keeps both settings and the native menu unchanged");
     }
-    QMap<QString, storage::ConfigurationWriteOrigin> origins;
+    QSet<QString> committedKeys;
     const auto connection = QObject::connect(
-        &config, &storage::ConfigurationStore::valuesCommitted, &backend,
-        [&](storage::ConfigurationWriteOrigin origin, const auto&, const auto& values) {
-            for (auto it = values.constBegin(); it != values.constEnd(); ++it)
-                origins.insert(it.key(), origin);
+        &config, &storage::ConfigurationStore::committedKeysChanged, &backend,
+        [&](const QStringList& keys) {
+            for (const auto& key : keys)
+                committedKeys.insert(key);
         });
     auto imported = config.snapshot();
     imported.insert(kOptions, QJsonArray{QStringLiteral("compress_images")});
     imported.remove(editKey);
-    const QSet<QString> explicitlySupplied{kOptions};
     require(backend.importConfigurationSnapshot(imported,
                                                 storage::ConfigurationSchema::currentVersion(),
-                                                nullptr, &explicitlySupplied) &&
-                origins.value(kOptions) == storage::ConfigurationWriteOrigin::Import &&
-                origins.value(editKey) == storage::ConfigurationWriteOrigin::ImportDefaults &&
+                                                nullptr) &&
+                committedKeys.contains(kOptions) && committedKeys.contains(editKey) &&
+                config.value(editKey) == config.defaultValue(editKey) &&
                 shell.preferences(config.snapshot()).actions[5] == '.' &&
                 backend.switchValue(merge) && !shell.preferences(config.snapshot()).grouped(),
-            "imports publish the selected actions and preserve the origin of omitted shortcuts");
+            "imports publish the selected actions and restore defaults for omitted shortcuts");
     require(backend.resetSection(settings::SettingsSectionReset::WindowsContextMenuShortcuts) &&
-                origins.value(editKey) == storage::ConfigurationWriteOrigin::Reset,
-            "resetting the shortcut section records an explicit reset for the access keys");
+                config.value(editKey) == config.defaultValue(editKey) &&
+                config.value(splitKey) == config.defaultValue(splitKey),
+            "resetting the shortcut section restores default access keys");
     QObject::disconnect(connection);
     require(backend.applySelectValue(kBinding, before.toVariant()), "restore fixture scope");
 
@@ -221,14 +221,15 @@ void settingsTransactions(const QString& directory) {
     QWidget owner;
     auto* field = settings::SettingsFormField::create(
         *catalog.field(QStringLiteral("system.context-menu-options")), session, {.parent = &owner});
-    auto* select = qobject_cast<adqt::widgets::AdMultiSelect*>(field->editor());
-    require(select != nullptr, "context menu options use a multi-select");
+    auto* select = qobject_cast<adqt::widgets::AdSelect*>(field->editor());
+    require(select != nullptr && select->mode() == adqt::widgets::AdSelect::Mode::Multiple,
+            "context menu options use a multi-select");
     auto* placeholder = select->findChild<QLabel*>(QStringLiteral("adselect-placeholder"));
-    select->setSelectedValues({});
+    select->setCurrentValues({});
     require(placeholder && !placeholder->isHidden() &&
                 placeholder->text() == QStringLiteral("选择操作"),
             "clearing the selection shows the action placeholder");
-    select->setSelectedValues({QStringLiteral("pin_to_screen")});
+    select->setCurrentValues({QStringLiteral("pin_to_screen")});
     require(placeholder->isHidden(), "selecting an action hides the placeholder");
 }
 } // namespace

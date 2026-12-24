@@ -128,6 +128,7 @@ enum class SettingsSelectBinding {
     ToolbarSkinPosition,
     TrayMenuSkinPosition,
     FullscreenWindowFilter,
+    RadialMenuButtonSize,
 };
 
 struct SettingsSelectDefinition {
@@ -151,7 +152,6 @@ enum class SettingsSwitchBinding {
     TrayUseSystemIconColor,
     FloatingToolbarEnabled,
     ScreenshotQuickSelectionModification,
-    ScreenshotShowCursor,
     ScreenshotCaptureUiInScrollingScreenshot,
     ScreenshotPlayShutterSoundOnExport,
     SilentExecutionMinimalMode,
@@ -165,6 +165,7 @@ enum class SettingsSwitchBinding {
     ShowOriginalImagePreview,
     ShowTextHighlighting,
     PinAutomaticTextRecognition,
+    PinRectangularTextSelectionWhenDisplayed,
     PinQuickAnnotationForSelectedText,
     PinAutoResizeWindow,
     PinShowWindowButtons,
@@ -214,7 +215,6 @@ enum class SettingsIntegerBinding {
     PinnedHistoryMaxDiskMiB,
     ScreenshotDelaySeconds,
     TranslationLanguageDetectionConfidenceThreshold,
-    ScreenRecordingMouseEffectsFrameRate,
 };
 
 enum class SettingsMultiSelectBinding {
@@ -223,6 +223,7 @@ enum class SettingsMultiSelectBinding {
     TrayMenuOptions,
     ContextMenuOptions,
     FullscreenDisableScope,
+    ScreenshotShowCursor,
     ScreenshotShutterSoundNotification,
     SilentExecutionScenarios,
     SilentExecutionExcludedActions,
@@ -468,6 +469,7 @@ enum class SettingsCustomRenderer {
     ScreenshotToolbarEditor,
     RecordingToolbarEditor,
     PinnedToolbarEditor,
+    ImageEditingToolbarEditor,
     FloatingToolbarEditor,
     RadialMenuEditor,
     TrayMenuOptions,
@@ -593,6 +595,7 @@ enum class SettingsSectionReset {
     ScreenRecordingEncoding,
     Language,
     PinToScreenToolbar,
+    ImageEditingActionToolbar,
     ScreenshotActionToolbar,
     ScreenRecordingActionToolbar,
     ScreenRecordingInteraction,

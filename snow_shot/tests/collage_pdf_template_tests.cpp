@@ -257,10 +257,10 @@ void solidCellBordersAtEveryDpi() {
     canvas.setExportBusy(true);
     for (const auto scheme : {adqt::theme::ThemeScheme::Light, adqt::theme::ThemeScheme::Dark}) {
         themes.setPreset(scheme);
-        auto seed = themes.seed();
+        auto seed = themes.config();
         seed.primary =
             scheme == adqt::theme::ThemeScheme::Light ? QColor("#c41d7f") : QColor("#13c2c2");
-        themes.setSeed(seed);
+        themes.setConfig(seed);
         const QColor stroke(QStringLiteral("#F0F0F0"));
         for (const auto type :
              {ImageStitchingPdfTemplateType::TwoImages, ImageStitchingPdfTemplateType::IdCard,
@@ -381,6 +381,11 @@ void emptyPreviewMatchesPageBasedStitching() {
     require(!empty->isVisible() && strip->isVisible() && pageNumber->isVisible() &&
                 toolbar->isVisible() && !widget.canvas()->pageViewportRect().isEmpty(),
             "adding an image must restore the template preview, navigation, and actions");
+    auto* fit = button(widget, "collagePdfTemplateFitToCanvas");
+    require(toolbar->size() == QSize(146, 40) && fit->size() == QSize(32, 32) &&
+                fit->iconSize() == QSize(18, 18) &&
+                widget.canvas()->height() - toolbar->geometry().bottom() - 1 == 12,
+            "template actions match the static preview toolbar size and bottom inset");
     document.clear();
     pump();
     require(empty->isVisible() && !strip->isVisible() && !pageNumber->isVisible() &&

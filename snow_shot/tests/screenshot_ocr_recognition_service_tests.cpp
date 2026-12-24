@@ -456,7 +456,7 @@ void renderOnlyWorkRunsOnTheOcrWorkerWithoutAnEngine(qreal scale = 1, bool fill 
         request.colorSource = ScreenshotOcrColorSource{
             source, canvasRect, std::make_shared<ScreenshotOcrPresentation>(*display)};
         request.prepareVisualColors = true;
-        request.renderFilteredImage = true;
+        request.rendering = ScreenshotOcrRendering::TextAndBackground;
         request.backgroundFill = true;
     }
 
@@ -493,6 +493,34 @@ void renderOnlyWorkRunsOnTheOcrWorkerWithoutAnEngine(qreal scale = 1, bool fill 
             "the filtered image should be sized to match its canvas rect at source resolution");
     require(waitUntil([&]() { return service.liveWorkerCount() == 0; }, 1'000),
             "the render-only OCR worker should retire after its queue drains");
+}
+
+void transformedBlurUsesDisplayPixelsAndPublishesSourceGeometry() {
+    ScreenshotOcrRecognitionService service;
+    QObject receiver;
+    ScreenshotOcrRequest request;
+    request.image = QImage(160, 80, QImage::Format_RGB32);
+    request.image.fill(Qt::white);
+    request.canvasRect = QRectF(200, 100, 160, 80);
+    request.presentation = filterPresentation(request.canvasRect.toRect());
+    request.backgroundColor = Qt::white;
+    request.prepareVisualColors = true;
+    request.rendering = ScreenshotOcrRendering::TextAndBackground;
+    QImage original(80, 160, QImage::Format_RGB32);
+    original.fill(Qt::black);
+    const auto source = filterPresentation(original.rect());
+    request.colorSource = ScreenshotOcrColorSource{original, original.rect(), source};
+    const auto sourceQuad = source->lines.at(0).quad;
+    bool completed = false;
+    const auto token = service.render(std::move(request), &receiver, [&](auto result) {
+        require(result.presentation && result.presentation->lines.at(0).quad == sourceQuad &&
+                    result.presentation->lines.at(0).blurredBackground.contrastingTextColor(
+                        Qt::white) == Qt::black,
+                "blur contrast must sample the transformed display and return source coordinates");
+        completed = true;
+    });
+    require(token && waitUntil([&] { return completed; }, kRecognitionTimeoutMs),
+            "transformed blur preparation must complete");
 }
 
 void destructionStaysBoundedWhileRendersAreInFlight() {
@@ -546,7 +574,8 @@ void recognitionRenderIntentCanChangeWhileQueued() {
                                                      promotedCompleted = true;
                                                  });
     require(promotedToken != 0 &&
-                service.setRenderFilteredImage(promotedToken, true, QColor(Qt::white)),
+                service.setRendering(promotedToken, ScreenshotOcrRendering::TextAndBackground,
+                                     QColor(Qt::white)),
             "a queued prefetch should accept interactive render promotion");
     require(
         waitUntil([&]() { return blockerCompleted && promotedCompleted; }, kRecognitionTimeoutMs),
@@ -558,7 +587,7 @@ void recognitionRenderIntentCanChangeWhileQueued() {
     ScreenshotOcrRequest suppressedRequest;
     suppressedRequest.image = promotedImage;
     suppressedRequest.canvasRect = QRectF(QPointF(), QSizeF(promotedImage.size()));
-    suppressedRequest.renderFilteredImage = true;
+    suppressedRequest.rendering = ScreenshotOcrRendering::TextAndBackground;
     bool suppressedCompleted = false;
     ScreenshotOcrRecognitionResult suppressedOutput;
     const auto suppressedToken = service.recognize(std::move(suppressedRequest), &receiver,
@@ -566,7 +595,8 @@ void recognitionRenderIntentCanChangeWhileQueued() {
                                                        suppressedOutput = std::move(result);
                                                        suppressedCompleted = true;
                                                    });
-    require(suppressedToken != 0 && service.setRenderFilteredImage(suppressedToken, false),
+    require(suppressedToken != 0 &&
+                service.setRendering(suppressedToken, ScreenshotOcrRendering::None),
             "an abandoned recognition should accept render suppression");
     require(waitUntil([&]() { return suppressedCompleted; }, kRecognitionTimeoutMs),
             "render-suppressed recognition should still complete and remain cacheable");
@@ -1175,6 +1205,7 @@ int main(int argc, char** argv) {
     renderOnlyWorkRunsOnTheOcrWorkerWithoutAnEngine();
     renderOnlyWorkRunsOnTheOcrWorkerWithoutAnEngine(2);
     renderOnlyWorkRunsOnTheOcrWorkerWithoutAnEngine(1, true);
+    transformedBlurUsesDisplayPixelsAndPublishesSourceGeometry();
     destructionStaysBoundedWhileRendersAreInFlight();
     diskBackedEngineCompletesThroughTheQtWorker();
     residentRuntimeRebuildsWarmSessions();

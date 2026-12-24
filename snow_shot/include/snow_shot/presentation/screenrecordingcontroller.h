@@ -12,6 +12,9 @@
 #include <functional>
 
 class RecordingEffectsSource;
+namespace snow_shot::platform {
+struct FileManagerLauncher;
+}
 namespace snow_shot::presentation {
 struct AppPermissionSnapshot;
 }
@@ -44,7 +47,6 @@ class ScreenRecordingController final : public QObject {
     void openRecordingFolder();
     // Terminal session shutdown: preserve media without dialogs or an event loop.
     void prepareForSessionEnd(int timeoutMs);
-    void offerRecordingRecovery(const QStringList& markers);
     // The same recording lifecycle as the UI, with per-session options that do not
     // overwrite user preferences. Errors are reported in state instead of modal dialogs.
     [[nodiscard]] QJsonObject automationState() const;
@@ -54,11 +56,16 @@ class ScreenRecordingController final : public QObject {
                                          QString* error);
     bool controlExportTask(const QString& taskId, const QString& action);
     void detachAutomation(const QString& recordingId = {});
+#if defined(SNOW_SHOT_TEST_HOOKS) || defined(SNOW_SHOT_CONTROLLER_LIFETIME_TESTS)
+    void setFileManagerForTests(snow_shot::platform::FileManagerLauncher launcher);
+#endif
+#ifdef SNOW_SHOT_CONTROLLER_LIFETIME_TESTS
+    void completeRecordingForTests(const QString& path);
+#endif
 #ifdef SNOW_SHOT_TEST_HOOKS
     void setCaptureExclusionSetterForTests(std::function<bool(QWidget*, bool)> setter);
     void setFollowClockForTests(std::function<std::chrono::steady_clock::time_point()> clock);
     void pollCaptureViewportForTests();
-    void setRecoveryDirectoryForTests(const QString& directory);
 #endif
 
   signals:

@@ -2,7 +2,7 @@
 #include "snow_shot/presentation/screenshotcanvasoperations.h"
 #include "snow_shot/presentation/screenshotcanvastools.h"
 #include "snow_shot/presentation/canvashistoryshortcuts.h"
-#include "snow_shot/shortcuts/shortcutbinding.h"
+#include "snow_shot/shortcuts/shortcutresolver.h"
 #include "snow_shot/presentation/pinnedgeometry.h"
 #include "snow_shot/presentation/screenshotautofiltercontroller.h"
 #include "snow_shot/presentation/screenshotpinnededitcontroller.h"
@@ -564,7 +564,7 @@ void ScreenshotPinnedEditController::applyEditMode(bool enabled) {
     }
     destroyToolbar();
     resetAutoFilterSession();
-    m_pinnedWindow.m_runtime.clearRenderState();
+    m_pinnedWindow.m_runtime.clearRenderState(SnowCanvasRenderCacheScope::RuntimeAndThread);
     emit editModeChanged(false);
 }
 

@@ -1,7 +1,7 @@
 #include "snow_shot/presentation/recordinginputs.h"
 #include "snow_shot/presentation/screenshotcapturecommands.h"
 #include "snow_shot/presentation/screenshotcanvastools.h"
-#include "snow_shot/shortcuts/shortcutbinding.h"
+#include "snow_shot/shortcuts/shortcutresolver.h"
 #include "snow_shot/presentation/components/windowconfirmation.h"
 #include "snow_shot/shortcuts/annotationoptionshortcut.h"
 #include "snow_shot/presentation/screenshottoolpalette.h"
@@ -133,6 +133,8 @@ class RecordingEffectSettingsScrollArea final : public QScrollArea {
 
 // Match the color picker triggers in the selection-area editor.
 constexpr int kRecordingSettingsColorPickerWidth = 154;
+constexpr int kMouseEffectsFrameRateMinimum = 30;
+constexpr int kMouseEffectsFrameRateMaximum = 120;
 [[maybe_unused]] constexpr const char* kScreenshotToolPaletteTranslations[] = {
     QT_TRANSLATE_NOOP("ScreenshotToolPalette", "Print"),
     QT_TRANSLATE_NOOP("ScreenshotToolPalette", "Pin window to screen"),
@@ -152,6 +154,9 @@ constexpr int kRecordingSettingsColorPickerWidth = 154;
     QT_TRANSLATE_NOOP("ScreenshotToolPalette", "Emboss"),
     QT_TRANSLATE_NOOP("ScreenshotToolPalette", "Brightness"),
     QT_TRANSLATE_NOOP("ScreenshotToolPalette", "Smart erase"),
+    QT_TRANSLATE_NOOP("ScreenshotToolPalette", "Solid fill"),
+    QT_TRANSLATE_NOOP("ScreenshotToolPalette", "Solid fill color"),
+    QT_TRANSLATE_NOOP("ScreenshotToolPalette", "Solid fill color %1"),
     QT_TRANSLATE_NOOP("ScreenshotToolPalette", "Mosaic intensity"),
     QT_TRANSLATE_NOOP("ScreenshotToolPalette", "Adjust mosaic intensity"),
     QT_TRANSLATE_NOOP("ScreenshotToolPalette", "Opacity"),
@@ -168,23 +173,6 @@ namespace outlined_icons = adqt::icons::antd::outlined;
 namespace custom_outlined_icons = snow_shot::presentation::icons::custom::outlined;
 
 using snow_shot::presentation::ImageEditingMode;
-struct ImageEditingStripButton {
-    ImageEditingMode mode;
-    const char* text;
-    QString objectName;
-    adqt::icons::IconRef (*icon)(const adqt::icons::IconColors&);
-};
-const ImageEditingStripButton kImageEditingStripButtons[]{
-    {ImageEditingMode::CropRows, QT_TRANSLATE_NOOP("ScreenshotToolPalette", "Vertical crop"),
-     QStringLiteral("imageEditingCropRows"), &custom_outlined_icons::CropVertical},
-    {ImageEditingMode::CropColumns, QT_TRANSLATE_NOOP("ScreenshotToolPalette", "Horizontal crop"),
-     QStringLiteral("imageEditingCropColumns"), &custom_outlined_icons::CropHorizontal},
-    {ImageEditingMode::ExpandRows, QT_TRANSLATE_NOOP("ScreenshotToolPalette", "Vertical expansion"),
-     QStringLiteral("imageEditingExpandRows"), &custom_outlined_icons::ExpandVertical},
-    {ImageEditingMode::ExpandColumns,
-     QT_TRANSLATE_NOOP("ScreenshotToolPalette", "Horizontal expansion"),
-     QStringLiteral("imageEditingExpandColumns"), &custom_outlined_icons::ExpandHorizontal},
-};
 namespace toolbar_layout = snow_shot::presentation::toolbar_layout;
 
 constexpr int TOOLBAR_ITEM_SPACING = 8;
@@ -301,12 +289,61 @@ adqt::icons::IconRef primaryIcon(const adqt::icons::IconRef& iconRef) {
     return snow_shot::presentation::icons::withPrimaryColor(iconRef, scheme.map.colorPrimary);
 }
 
+adqt::icons::IconRef autoScrollIntervalIcon(ScreenshotScrollingRecognitionMode mode,
+                                            bool reversed) {
+    if (mode == ScreenshotScrollingRecognitionMode::Horizontal) {
+        return reversed ? custom_outlined_icons::AutoScrollIntervalLeft()
+                        : custom_outlined_icons::AutoScrollIntervalRight();
+    }
+    return reversed ? custom_outlined_icons::AutoScrollIntervalUp()
+                    : custom_outlined_icons::AutoScrollIntervalDown();
+}
+
 QFrame* createPanel(QWidget* parent, const QString& objectName) {
     auto* panel = new ScreenshotToolbarPanel(parent);
     panel->setObjectName(objectName);
     panel->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
 
     return panel;
+}
+
+QWidget* createRecordingOptionsContent(const QString& objectName = {}) {
+    // Only the trigger follows the toolbar size. Qt handles the popup's screen DPI.
+    auto* content = new QWidget;
+    content->setObjectName(objectName);
+    new adqt::widgets::AdControlScaleScope(content, content);
+    QFont font = content->font();
+    font.setPixelSize(14);
+    content->setFont(font);
+    auto* layout = new QVBoxLayout(content);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(8);
+    return content;
+}
+
+adqt::widgets::AdCheckbox* addRecordingCheckbox(QWidget* content, const QString& objectName) {
+    auto* checkbox = new adqt::widgets::AdCheckbox(content);
+    checkbox->setObjectName(objectName);
+    adqt::widgets::AdCheckbox::ComponentTokens tokens;
+    tokens.metrics.checkboxSize = 16;
+    tokens.metrics.labelPaddingInlineStart = 8;
+    tokens.metrics.textLineHeight = 22;
+    checkbox->setComponentTokens(tokens);
+    content->layout()->addWidget(checkbox);
+    return checkbox;
+}
+
+adqt::widgets::AdRadio* addRecordingRadio(QWidget* content, const QString& objectName) {
+    auto* radio = new adqt::widgets::AdRadio(content);
+    radio->setObjectName(objectName);
+    adqt::widgets::AdRadio::ComponentTokens tokens;
+    tokens.metrics.radioSize = 16;
+    tokens.metrics.dotSize = 8;
+    tokens.metrics.labelPaddingInlineStart = 8;
+    tokens.metrics.textLineHeight = 22;
+    radio->setComponentTokens(tokens);
+    content->layout()->addWidget(radio);
+    return radio;
 }
 
 int wheelVerticalDelta(const QWheelEvent* event) {
@@ -351,6 +388,12 @@ bool hasSelectedCanvasElements(const SnowCanvasStyleToolbarState& state) {
            state.source == SnowCanvasStyleToolbarSource::SelectedPenFilter ||
            state.source == SnowCanvasStyleToolbarSource::SelectedText ||
            state.source == SnowCanvasStyleToolbarSource::SelectedSerialNumber;
+}
+
+QVariant mosaicTypeValue(const SnowCanvasFilterStyle& style) {
+    if (style.solidFill)
+        return kSolidFillMosaicValue;
+    return static_cast<int>(style.type);
 }
 
 bool filterTypeSupportsIntensity(SnowCanvasFilterType type) {
@@ -416,6 +459,7 @@ bool toolUsesStandardStyleToolbar(ScreenshotToolPalette::Tool tool) {
     case ScreenshotToolPalette::Tool::Eraser:
     case ScreenshotToolPalette::Tool::RectangleEraser:
     case ScreenshotToolPalette::Tool::BrushEraser:
+    case ScreenshotToolPalette::Tool::SmartEraser:
     case ScreenshotToolPalette::Tool::Watermark:
     case ScreenshotToolPalette::Tool::Text:
     case ScreenshotToolPalette::Tool::SequenceNumber:
@@ -474,6 +518,8 @@ ScreenshotToolPalette::Tool eraserToolFromSetting(const QString& value) {
         return ScreenshotToolPalette::Tool::RectangleEraser;
     if (value == QStringLiteral("brush-eraser"))
         return ScreenshotToolPalette::Tool::BrushEraser;
+    if (value == QStringLiteral("smart-eraser"))
+        return ScreenshotToolPalette::Tool::SmartEraser;
     return ScreenshotToolPalette::Tool::Eraser;
 }
 
@@ -482,6 +528,8 @@ QString eraserToolSetting(ScreenshotToolPalette::Tool tool) {
         return QStringLiteral("rectangle-eraser");
     if (tool == ScreenshotToolPalette::Tool::BrushEraser)
         return QStringLiteral("brush-eraser");
+    if (tool == ScreenshotToolPalette::Tool::SmartEraser)
+        return QStringLiteral("smart-eraser");
     return QStringLiteral("eraser");
 }
 
@@ -699,6 +747,7 @@ QString drawingToolItemId(ScreenshotToolPalette::Tool tool) {
     case ScreenshotToolPalette::Tool::Eraser:
     case ScreenshotToolPalette::Tool::RectangleEraser:
     case ScreenshotToolPalette::Tool::BrushEraser:
+    case ScreenshotToolPalette::Tool::SmartEraser:
         return QStringLiteral("eraser");
     case ScreenshotToolPalette::Tool::Watermark:
         return QStringLiteral("watermark");
@@ -1129,11 +1178,6 @@ ScreenshotToolPalette::ScreenshotToolPalette(const Options& options, QWidget* pa
                 [this](const SnowCanvasWatermarkConfig& config) {
                     emit watermarkPreviewChanged(config);
                 },
-                [this]() {
-                    applyCumulativeStyleLayoutMetrics(m_activeStyleControlsWidget);
-                    updateToolbarGeometry();
-                    emit visibleContentChanged();
-                },
                 [this](adqt::widgets::AdColorPicker* picker) {
                     emit canvasColorSamplingRequested(picker);
                 },
@@ -1196,8 +1240,6 @@ ScreenshotToolPalette::ScreenshotToolPalette(const Options& options, QWidget* pa
                     }
                 }
                 refreshThemeDependentIcons();
-                refreshFilterEditorMetrics(m_filterEditor);
-                refreshFilterEditorMetrics(m_brushFilterEditor);
                 ScreenshotToolPaletteSliderEditor spotlightEditor;
                 spotlightEditor.icon = m_spotlightOpacityIcon;
                 spotlightEditor.slider = m_spotlightOpacitySlider;
@@ -1263,7 +1305,7 @@ ScreenshotToolPalette::ScreenshotToolPalette(const Options& options, QWidget* pa
 }
 
 ScreenshotToolPalette::~ScreenshotToolPalette() {
-    cancelNumericSliderEdits();
+    cancelStylePreviews();
     finishScrollingSelectionMove();
     m_destroying = true;
     m_styleControls->closeWatermarkTextEditor(false);
@@ -1420,7 +1462,7 @@ void ScreenshotToolPalette::commitControlScale(
         applyScaledToolbarMetrics();
     }
 
-    // Popovers use their own screen's DPI and share the toolbar's size setting.
+    // Tool groups use their own screen's DPI and share the toolbar's size setting.
     if (qFuzzyCompare(m_toolGroupPopoverScale, context.contentScale))
         return;
     m_toolGroupPopoverScale = context.contentScale;
@@ -1473,16 +1515,14 @@ void ScreenshotToolPalette::setActionToolsLayout(
 void ScreenshotToolPalette::resetStyleState() {
     m_watermarkContentRestorePending = true;
     m_styleControls->reset();
-    refreshFilterEditorState(m_filterEditor, false);
-    refreshFilterEditorState(m_brushFilterEditor, true);
+    refreshFilterEditors();
     setSpotlightConfig(m_styleDefaults.spotlight);
     updateSelectionActionAvailability(false, 0, false);
 }
 
 void ScreenshotToolPalette::setCreationStyleDefaults(const SnowCanvasStyleDefaults& defaults) {
     m_styleControls->setCreationStyleDefaults(defaults);
-    refreshFilterEditorState(m_filterEditor, false);
-    refreshFilterEditorState(m_brushFilterEditor, true);
+    refreshFilterEditors();
 }
 
 void ScreenshotToolPalette::setSharedCreationColor(const std::optional<QColor>& color) {
@@ -1502,7 +1542,12 @@ void ScreenshotToolPalette::setStylePreviewHandlers(
     m_cancelStylePreview = std::move(cancel);
 }
 
-void ScreenshotToolPalette::cancelNumericSliderEdits() {
+void ScreenshotToolPalette::cancelStylePreviews() {
+    if (auto picker = std::exchange(m_filterColorPreviewPicker, {})) {
+        picker->closePopupWithoutCommit();
+        if (m_cancelStylePreview)
+            m_cancelStylePreview();
+    }
     cancelScreenshotToolPaletteNumericSliders(this);
 }
 
@@ -1601,16 +1646,20 @@ void ScreenshotToolPalette::rememberStyleEdit(const SnowCanvasStyleEdit& edit) {
     m_styleControls->rememberStyleEdit(edit);
 }
 
-void ScreenshotToolPalette::notifyFilterStyleChanged(const SnowCanvasFilterStyle& style,
-                                                     quint32 properties) {
+SnowCanvasFilterEdit ScreenshotToolPalette::filterStyleEdit(const SnowCanvasFilterStyle& style,
+                                                            quint32 properties) const {
     const auto source = m_styleControls->styleState().filterStyleSource;
     const bool pen = source == SnowCanvasStyleToolbarSource::SelectedPenFilter ||
                      source == SnowCanvasStyleToolbarSource::DefaultPenFilter ||
                      (!source.has_value() && m_activeTool == Tool::BrushFilter);
     const bool bothFamilies = (m_styleControls->styleState().filterStyleMixed &
                                SnowCanvasFilterStyleMixedContainsBothFamilies) != 0;
-    if (!submitStyleEdit(SnowCanvasFilterEdit{style, properties, pen, bothFamilies}))
-        return;
+    return {style, properties, pen, bothFamilies};
+}
+
+void ScreenshotToolPalette::notifyFilterStyleChanged(const SnowCanvasFilterStyle& style,
+                                                     quint32 properties) {
+    static_cast<void>(submitStyleEdit(filterStyleEdit(style, properties)));
 }
 
 SnowCanvasStyleDefaults ScreenshotToolPalette::creationStyleDefaults() const {
@@ -1727,7 +1776,7 @@ bool ScreenshotToolPalette::stepBrushEraserStrokeWidth(int direction) {
 }
 
 void ScreenshotToolPalette::setBrushEraserStrokeWidth(double width) {
-    if (!std::isfinite(width))
+    if (m_activeTool != Tool::BrushEraser || !std::isfinite(width))
         return;
     auto& state = m_styleControls->styleState();
     const SnowCanvasBrushEraserStyle style{std::clamp(width, 1.0, 72.0)};
@@ -1803,6 +1852,7 @@ bool ScreenshotToolPalette::setSecondaryToolbarVisibility(bool actionToolbarVisi
     }
 
     const bool ocrVisible = m_activeTool == Tool::Ocr || m_activeTool == Tool::TextTranslation;
+    const bool copyAfterRecognitionVisible = m_activeTool == Tool::Ocr;
     const bool targetLanguageVisible = m_activeTool == Tool::TextTranslation;
     const bool documentVisible = m_activeTool == Tool::Document;
     const bool tableVisible = m_activeTool == Tool::Table;
@@ -1820,6 +1870,8 @@ bool ScreenshotToolPalette::setSecondaryToolbarVisibility(bool actionToolbarVisi
          m_showOriginalImageButton->isHidden() == !originalVisible) &&
         (m_moveActionControls == nullptr || m_moveActionControls->isHidden() == !moveVisible) &&
         (m_textEditButton == nullptr || m_textEditButton->isHidden() == !ocrVisible) &&
+        (m_copyAfterRecognitionCheckbox == nullptr ||
+         m_copyAfterRecognitionCheckbox->isHidden() == !copyAfterRecognitionVisible) &&
         (m_textTargetLanguageSelect == nullptr ||
          m_textTargetLanguageSelect->isHidden() == !targetLanguageVisible) &&
         (m_textTranslationServiceSelect == nullptr ||
@@ -1866,6 +1918,10 @@ bool ScreenshotToolPalette::setSecondaryToolbarVisibility(bool actionToolbarVisi
     }
     setStyleToolbarSpacingVisible(m_jumpToTranslationPageLeadingSpacer,
                                   ocrVisible && m_jumpToTranslationPageVisible);
+    if (m_copyAfterRecognitionCheckbox) {
+        m_copyAfterRecognitionCheckbox->setVisible(copyAfterRecognitionVisible);
+        setStyleToolbarSpacingVisible(m_copyAfterRecognitionSpacer, copyAfterRecognitionVisible);
+    }
     if (m_textResetButton != nullptr) {
         m_textResetButton->setVisible(ocrVisible);
     }
@@ -1930,7 +1986,6 @@ bool ScreenshotToolPalette::setSecondaryToolbarVisibility(bool actionToolbarVisi
     if (m_selectActionLayout != nullptr) {
         m_selectActionLayout->invalidate();
         m_selectActionPanel->updateGeometry();
-        applyCumulativeStyleLayoutMetrics(m_scrollingRecognitionControls);
         applyCumulativeStyleLayoutMetrics(m_selectActionPanel);
     }
     // Visibility changes which secondary row participates in the root layout.
@@ -2031,6 +2086,7 @@ void ScreenshotToolPalette::refreshThemeDependentIcons() {
     updateSelectionOpacityIcon();
     updateFilterIntensityIcon(m_filterEditor);
     updateFilterIntensityIcon(m_brushFilterEditor);
+    updateFilterIntensityIcon(m_autoFilterEditor);
     m_styleControls->refreshThemeIcons(styleButtonMetrics(m_physicalScale));
 
     const auto scheme = snow_shot::presentation::styles::generateThemeColorScheme();
@@ -2098,10 +2154,8 @@ bool ScreenshotToolPalette::prepareStyleControlsForActivation(Tool destinationTo
             sourceControls->findChild<QWidget*>(QStringLiteral("screenshotHighlightModeSelector")));
     }
 
-    const auto eraserVariant = [](Tool tool) {
-        return tool == Tool::Eraser || tool == Tool::RectangleEraser || tool == Tool::BrushEraser;
-    };
-    if (eraserVariant(sourceTool) && eraserVariant(destinationTool) && sourceControls != nullptr) {
+    if (isEraserVariant(sourceTool) && isEraserVariant(destinationTool) &&
+        sourceControls != nullptr) {
         m_styleControls->stageExternalStyleEditorWidget(
             sourceControls->findChild<QWidget*>(QStringLiteral("screenshotEraserModeSelector")));
     }
@@ -2114,10 +2168,9 @@ bool ScreenshotToolPalette::prepareStyleControlsForActivation(Tool destinationTo
     if (filterPair && sourceControls != nullptr) {
         m_styleControls->stageExternalStyleEditorWidget(
             sourceControls->findChild<QWidget*>(QStringLiteral("screenshotFilterModeSelector")));
-        FilterEditor& sourceEditor = sourceTool == Tool::BrushFilter  ? m_brushFilterEditor
-                                     : sourceTool == Tool::AutoFilter ? m_autoFilterEditor
-                                                                      : m_filterEditor;
+        FilterEditor& sourceEditor = filterEditorForTool(sourceTool);
         m_styleControls->stageExternalStyleEditorWidget(sourceEditor.typeSelect);
+        m_styleControls->stageExternalStyleEditorWidget(sourceEditor.fillRegionsSelect);
         m_styleControls->stageExternalStyleEditorWidget(
             sourceEditor.intensitySlider != nullptr ? sourceEditor.intensitySlider->parentWidget()
                                                     : nullptr);
@@ -2241,7 +2294,6 @@ void ScreenshotToolPalette::setActiveTool(Tool tool) {
     m_activeTool = tool;
     refreshRecognitionModelSelect();
     setActiveToolButton(toolEntryButton(tool));
-    updateTextRecognitionBusy();
     updateHistoryActionAvailability();
     const bool styleControlsChanged = setStyleControlsActive(tool);
     secondaryContentsEvicted = finishStyleControlsActivation(tool) || secondaryContentsEvicted;
@@ -2268,8 +2320,8 @@ void ScreenshotToolPalette::setTableQrEntryTool(Tool tool) {
     if (tool != Tool::Table && tool != Tool::Qr) {
         return;
     }
-    if (m_options.actionToolsLayoutKind ==
-        snow_shot::storage::ScreenshotToolbarLayoutKind::PinnedActionTools) {
+    if (m_options.actionToolsLayoutKind !=
+        snow_shot::storage::ScreenshotToolbarLayoutKind::ActionTools) {
         selectActionToolGroupEntry(actionToolItemId(tool));
         return;
     }
@@ -2319,18 +2371,36 @@ void ScreenshotToolPalette::selectDynamicEntryTool(Tool tool) {
     }
 }
 
-void ScreenshotToolPalette::updateTableQrBusy() {
-    if (m_tableOptionButton != nullptr) {
-        m_tableOptionButton->setBusy(m_tableBusy);
+void ScreenshotToolPalette::refreshRecognitionProgress() {
+    const auto& progress = m_recognition.progress;
+    updateTextRecognitionBusy();
+    if (m_tableButton && !m_tableQrPopover)
+        m_tableButton->setBusy(m_tableQrEntryTool == Tool::Qr ? progress.qr : progress.table);
+    if (m_latexButton)
+        m_latexButton->setBusy(progress.latex);
+    if (m_markdownButton)
+        m_markdownButton->setBusy(progress.markdown);
+    if (m_htmlButton)
+        m_htmlButton->setBusy(progress.html);
+    if (m_documentButton)
+        m_documentButton->setBusy(progress.document);
+    if (m_activeTool == Tool::Document && m_recognitionModelSelect)
+        m_recognitionModelSelect->setLoading(progress.document);
+    refreshTableEditingControls();
+
+    // The entry and open options already have their identities. Progress changes
+    // do not require recomputing group membership, icons, shortcuts or tooltips.
+    const auto mirrorProgress = [this](adqt::widgets::AdButton* button) {
+        if (button)
+            button->setBusy(
+                actionToolState(button->property("screenshotToolbarItemId").toString()).busy);
+    };
+    for (const auto& group : std::as_const(m_actionToolGroups)) {
+        if (group.ownsTrigger || group.trigger == m_tableButton)
+            mirrorProgress(group.trigger);
+        for (auto* option : group.optionButtons)
+            mirrorProgress(option);
     }
-    if (m_qrButton != nullptr) {
-        m_qrButton->setBusy(m_qrBusy);
-    }
-    if (m_tableButton != nullptr) {
-        const bool currentBusy = m_tableQrEntryTool == Tool::Qr ? m_qrBusy : m_tableBusy;
-        m_tableButton->setBusy(m_tableQrPopover != nullptr ? m_tableBusy || m_qrBusy : currentBusy);
-    }
-    refreshActionToolGroups();
 }
 
 void ScreenshotToolPalette::updateTableQrEnabled() {
@@ -2393,7 +2463,7 @@ std::optional<ScreenshotToolPalette::Tool> ScreenshotToolPalette::activeTool() c
 void ScreenshotToolPalette::setScrollingScreenshotMode(bool enabled) {
     if (!enabled) {
         finishScrollingSelectionMove();
-        setScrollingFileOnly(false);
+        setImageAvailability(ScreenshotImageAvailability::Interactive);
     }
     if (m_scrollingScreenshotMode == enabled) {
         return;
@@ -2406,9 +2476,8 @@ void ScreenshotToolPalette::setScrollingScreenshotMode(bool enabled) {
         emit scrollingAutoScrollChanged(false);
     }
     if (enabled) {
+        m_scrollingAutoScrollReversed = false;
         setScrollingRecognitionMode(ScreenshotScrollingRecognitionMode::Vertical);
-    }
-    if (enabled) {
         setStyleToolbarVisible(false);
         setActiveTool(Tool::ScrollingScreenshot);
     } else if (m_activeTool == Tool::ScrollingScreenshot) {
@@ -2418,16 +2487,20 @@ void ScreenshotToolPalette::setScrollingScreenshotMode(bool enabled) {
     }
 }
 
-void ScreenshotToolPalette::setScrollingFileOnly(bool fileOnly) {
-    if (m_scrollingFileOnly == fileOnly)
+void ScreenshotToolPalette::setImageAvailability(ScreenshotImageAvailability availability) {
+    if (m_imageAvailability == availability)
         return;
-    m_scrollingFileOnly = fileOnly;
+    const bool layoutChanged = (m_imageAvailability == ScreenshotImageAvailability::FileOnly) !=
+                               (availability == ScreenshotImageAvailability::FileOnly);
+    m_imageAvailability = availability;
+    if (m_copyButton)
+        m_copyButton->setBusy(availability == ScreenshotImageAvailability::Preparing);
     for (const auto& command : snow_shot::presentation::screenshotCaptureCommands) {
-        if (!command.requiresInteractiveImage)
+        if (command.image == snow_shot::presentation::ImageRequirement::None)
             continue;
         if (auto* button = actionToolSourceButton(QString(command.item));
             button && button != m_cloudUploadButton)
-            button->setEnabled(!fileOnly);
+            button->setEnabled(command.availableWith(availability));
     }
     setCloudUploadBusy(m_cloudUploadBusy);
     updateScrollingRecognitionButtons();
@@ -2435,7 +2508,7 @@ void ScreenshotToolPalette::setScrollingFileOnly(bool fileOnly) {
         std::ranges::any_of(m_actionToolsLayout.positions, [](const auto& items) {
             return items.contains(QStringLiteral("save-as-file"));
         });
-    if (m_saveButton && !saveInLayout)
+    if (layoutChanged && m_saveButton && !saveInLayout)
         applyMainToolbarLayout(true);
     else
         refreshActionToolGroups();
@@ -2578,6 +2651,19 @@ int ScreenshotToolPalette::recordingMouseTrailDurationMs() const {
     return m_recordingMouseTrailDurationMs;
 }
 
+void ScreenshotToolPalette::setRecordingMouseEffectsFrameRate(int fps) {
+    m_recordingMouseEffectsFrameRate =
+        std::clamp(fps, kMouseEffectsFrameRateMinimum, kMouseEffectsFrameRateMaximum);
+    if (m_recordMouseEffectsFrameRateInput) {
+        const QSignalBlocker blocker(m_recordMouseEffectsFrameRateInput);
+        m_recordMouseEffectsFrameRateInput->setValue(m_recordingMouseEffectsFrameRate);
+    }
+}
+
+int ScreenshotToolPalette::recordingMouseEffectsFrameRate() const {
+    return m_recordingMouseEffectsFrameRate;
+}
+
 void ScreenshotToolPalette::setRecordingStartDelaySeconds(int seconds) {
     seconds = std::clamp(seconds, 0, 10);
     m_recordingStartDelaySeconds = seconds;
@@ -2680,6 +2766,16 @@ void ScreenshotToolPalette::setRecordingWebcamSize(int size) {
 }
 int ScreenshotToolPalette::recordingWebcamSize() const {
     return m_recordingWebcamSize;
+}
+void ScreenshotToolPalette::setRecordingWebcamFrameRate(int fps) {
+    m_recordingWebcamFrameRate = std::clamp(fps, 1, 30);
+    if (m_recordWebcamFrameRateInput) {
+        const QSignalBlocker blocker(m_recordWebcamFrameRateInput);
+        m_recordWebcamFrameRateInput->setValue(m_recordingWebcamFrameRate);
+    }
+}
+int ScreenshotToolPalette::recordingWebcamFrameRate() const {
+    return m_recordingWebcamFrameRate;
 }
 void ScreenshotToolPalette::setRecordingWebcamShape(const QString& shape) {
     m_recordingWebcamShape = shape == QStringLiteral("circle") ? shape : QStringLiteral("square");
@@ -2916,20 +3012,6 @@ void ScreenshotToolPalette::refreshRecordingMouseOptions() {
     m_recordHighlightCheckbox->setChecked(m_recordingMouseHighlightEnabled);
     m_recordClicksCheckbox->setChecked(m_recordingRecordMouseClicks);
     m_recordScrollingCheckbox->setChecked(m_recordingRecordMouseScrolling);
-    for (auto* checkbox : {m_recordHighlightCheckbox.data(), m_recordClicksCheckbox.data(),
-                           m_recordScrollingCheckbox.data()}) {
-        auto tokens = adqt::widgets::AdCheckbox::ComponentTokens{};
-        tokens.metrics.checkboxSize = scaledMetric(16);
-        tokens.metrics.labelPaddingInlineStart = scaledMetric(8);
-        tokens.metrics.textLineHeight = scaledMetric(22);
-        checkbox->setComponentTokens(tokens);
-        QFont textFont = font();
-        textFont.setPixelSize(scaledMetric(14));
-        checkbox->setFont(textFont);
-    }
-    if (auto* content = m_recordCursorPopover->contentWidget()) {
-        content->layout()->setSpacing(scaledMetric(8));
-    }
 }
 
 void ScreenshotToolPalette::refreshRecordingKeyboardOptions() {
@@ -2954,17 +3036,6 @@ void ScreenshotToolPalette::refreshRecordingKeyboardOptions() {
          {m_recordNumberKeysCheckbox.data(), m_recordLettersAndSymbolsCheckbox.data(),
           m_recordControlKeysCheckbox.data(), m_recordPreserveKeyboardShortcutsCheckbox.data()}) {
         checkbox->setAccessibleName(checkbox->text());
-        auto tokens = adqt::widgets::AdCheckbox::ComponentTokens{};
-        tokens.metrics.checkboxSize = scaledMetric(16);
-        tokens.metrics.labelPaddingInlineStart = scaledMetric(8);
-        tokens.metrics.textLineHeight = scaledMetric(22);
-        checkbox->setComponentTokens(tokens);
-        QFont textFont = font();
-        textFont.setPixelSize(scaledMetric(14));
-        checkbox->setFont(textFont);
-    }
-    if (auto* content = m_recordKeyboardPopover->contentWidget()) {
-        content->layout()->setSpacing(scaledMetric(8));
     }
 }
 
@@ -2973,22 +3044,14 @@ void ScreenshotToolPalette::refreshRecordingFollowMouseOptions() {
         !m_recordFollowMouseOptimizeFullScreenCheckbox) {
         return;
     }
-    const auto updateCheckbox = [this](adqt::widgets::AdCheckbox* checkbox, const QString& label,
-                                       const QString& description, bool checked) {
+    const auto updateCheckbox = [](adqt::widgets::AdCheckbox* checkbox, const QString& label,
+                                   const QString& description, bool checked) {
         const QSignalBlocker blocker(checkbox);
         checkbox->setText(label);
         checkbox->setAccessibleName(label);
         checkbox->setToolTip(description);
         checkbox->setAccessibleDescription(description);
         checkbox->setChecked(checked);
-        auto tokens = adqt::widgets::AdCheckbox::ComponentTokens{};
-        tokens.metrics.checkboxSize = scaledMetric(16);
-        tokens.metrics.labelPaddingInlineStart = scaledMetric(8);
-        tokens.metrics.textLineHeight = scaledMetric(22);
-        checkbox->setComponentTokens(tokens);
-        QFont textFont = font();
-        textFont.setPixelSize(scaledMetric(14));
-        checkbox->setFont(textFont);
     };
     updateCheckbox(m_recordFollowMouseSmoothMovementCheckbox, tr("Smooth movement"),
                    tr("Animate the recording area as it follows the cursor."),
@@ -3002,24 +3065,12 @@ void ScreenshotToolPalette::refreshRecordingFollowMouseOptions() {
         m_recordFollowMouseOptimizeFullScreenCheckbox, tr("Optimize full-screen recording"),
         tr("When recording a full monitor, capture the entire monitor under the cursor."),
         m_recordingFollowMouseOptimizeFullScreen);
-    if (auto* content = m_recordFollowMousePopover->contentWidget()) {
-        content->layout()->setSpacing(scaledMetric(8));
-    }
 }
 
 void ScreenshotToolPalette::refreshRecordingOptionRadio(adqt::widgets::AdRadio* radio,
                                                         const QString& label) {
     radio->setText(label);
     radio->setAccessibleName(label);
-    auto tokens = adqt::widgets::AdRadio::ComponentTokens{};
-    tokens.metrics.radioSize = scaledMetric(16);
-    tokens.metrics.dotSize = scaledMetric(8);
-    tokens.metrics.labelPaddingInlineStart = scaledMetric(8);
-    tokens.metrics.textLineHeight = scaledMetric(22);
-    radio->setComponentTokens(tokens);
-    QFont textFont = font();
-    textFont.setPixelSize(scaledMetric(14));
-    radio->setFont(textFont);
 }
 
 void ScreenshotToolPalette::refreshRecordingWebcamOptions() {
@@ -3028,7 +3079,6 @@ void ScreenshotToolPalette::refreshRecordingWebcamOptions() {
     }
     refreshRecordingOptionRadio(m_recordWebcamSquareRadio, tr("Square"));
     refreshRecordingOptionRadio(m_recordWebcamCircleRadio, tr("Circle"));
-    m_recordWebcamSquareRadio->parentWidget()->layout()->setSpacing(scaledMetric(8));
 }
 
 void ScreenshotToolPalette::refreshRecordingPostProcessingOptions() {
@@ -3041,9 +3091,6 @@ void ScreenshotToolPalette::refreshRecordingPostProcessingOptions() {
     refreshRecordingOptionRadio(m_recordPlaybackTimeRadio, tr("Show playback time"));
     m_recordProgressBarRadio->setChecked(!m_recordPlaybackTimeSelected);
     m_recordPlaybackTimeRadio->setChecked(m_recordPlaybackTimeSelected);
-    if (auto* content = m_recordPostProcessingPopover->contentWidget()) {
-        content->layout()->setSpacing(scaledMetric(8));
-    }
 }
 
 void ScreenshotToolPalette::refreshRecordingHighlightSwatch() {
@@ -3251,9 +3298,26 @@ bool ScreenshotToolPalette::recaptureBusy() const {
     return m_recaptureBusy;
 }
 
-void ScreenshotToolPalette::setOcrBusy(bool busy) {
-    m_ocrBusy = busy;
-    updateTextRecognitionBusy();
+void ScreenshotToolPalette::resetRecognitionState() {
+    for (auto* model :
+         {&m_tableRecognitionModelState, &m_latexRecognitionModelState, &m_conversionModelState})
+        model->clearSession();
+    if (m_recognition != RecognitionState{}) {
+        m_recognition = {};
+        refreshRecognitionProgress();
+        refreshTextEditingControls();
+        refreshTextTranslationServiceSelect();
+        setShowOriginalImage(false);
+        updateHistoryActionAvailability();
+    }
+    refreshRecognitionModelSelect();
+}
+
+void ScreenshotToolPalette::setRecognitionProgress(const ScreenshotRecognitionProgress& progress) {
+    if (m_recognition.progress == progress)
+        return;
+    m_recognition.progress = progress;
+    refreshRecognitionProgress();
 }
 
 void ScreenshotToolPalette::setOcrEnabled(bool enabled) {
@@ -3285,11 +3349,27 @@ ScreenshotScrollingRecognitionMode ScreenshotToolPalette::scrollingRecognitionMo
     return m_scrollingRecognitionMode;
 }
 
+void ScreenshotToolPalette::updateScrollingAutoScrollDirection() {
+    if (m_scrollingAutoScrollIntervalEditor) {
+        m_scrollingAutoScrollIntervalEditor->setIconRef(
+            autoScrollIntervalIcon(m_scrollingRecognitionMode, m_scrollingAutoScrollReversed));
+    }
+    if (m_scrollingReverseDirectionCheckbox) {
+        const QString label = tr("Reverse scroll direction");
+        m_scrollingReverseDirectionCheckbox->setText(label);
+        m_scrollingReverseDirectionCheckbox->setAccessibleName(label);
+        m_scrollingReverseDirectionCheckbox->setChecked(m_scrollingAutoScrollReversed);
+    }
+}
+
 void ScreenshotToolPalette::updateScrollingRecognitionButtons() {
+    updateScrollingAutoScrollDirection();
     if (m_scrollingSplitButton)
-        m_scrollingSplitButton->setEnabled(!m_scrollingFileOnly);
+        m_scrollingSplitButton->setEnabled(m_imageAvailability ==
+                                           ScreenshotImageAvailability::Interactive);
     if (m_scrollingEditButton)
-        m_scrollingEditButton->setEnabled(!m_scrollingFileOnly);
+        m_scrollingEditButton->setEnabled(m_imageAvailability ==
+                                          ScreenshotImageAvailability::Interactive);
     if (m_scrollingMoveHorizontalButton)
         m_scrollingMoveHorizontalButton->setEnabled(
             m_scrollingScreenshotMode &&
@@ -3310,17 +3390,6 @@ void ScreenshotToolPalette::updateScrollingRecognitionButtons() {
     updateButton(m_scrollingHorizontalButton, ScreenshotScrollingRecognitionMode::Horizontal);
 }
 
-void ScreenshotToolPalette::setTableBusy(bool busy) {
-#if SNOW_SHOT_ENABLE_TABLE_RECOGNITION
-    m_tableBusy = busy;
-    if (m_openSpreadsheetFileButton != nullptr)
-        m_openSpreadsheetFileButton->setEnabled(m_tableEditingAvailable && !busy);
-    updateTableQrBusy();
-#else
-    Q_UNUSED(busy);
-#endif
-}
-
 void ScreenshotToolPalette::setTableEnabled(bool enabled) {
 #if SNOW_SHOT_ENABLE_TABLE_RECOGNITION
     if (m_tableEnabled == enabled) {
@@ -3330,15 +3399,6 @@ void ScreenshotToolPalette::setTableEnabled(bool enabled) {
     updateTableQrEnabled();
 #else
     Q_UNUSED(enabled);
-#endif
-}
-
-void ScreenshotToolPalette::setQrBusy(bool busy) {
-#if SNOW_SHOT_ENABLE_QR_RECOGNITION
-    m_qrBusy = busy;
-    updateTableQrBusy();
-#else
-    Q_UNUSED(busy);
 #endif
 }
 
@@ -3354,129 +3414,90 @@ void ScreenshotToolPalette::setQrEnabled(bool enabled) {
 #endif
 }
 
-void ScreenshotToolPalette::setTableEditingState(bool available, bool canUndo, bool canRedo,
-                                                 bool canMerge, bool canSplit, bool canReset) {
-#if SNOW_SHOT_ENABLE_TABLE_RECOGNITION
-    m_tableEditingAvailable = available;
-    m_tableCanUndo = canUndo;
-    m_tableCanRedo = canRedo;
-    m_tableCanMerge = canMerge;
-    m_tableCanSplit = canSplit;
-    m_tableCanReset = canReset;
-    if (m_openSpreadsheetFileButton != nullptr)
-        m_openSpreadsheetFileButton->setEnabled(available && !m_tableBusy);
-    if (m_tableMergeButton != nullptr) {
-        m_tableMergeButton->setEnabled(available && canMerge);
-    }
-    if (m_tableSplitButton != nullptr) {
-        m_tableSplitButton->setEnabled(available && canSplit);
-    }
-    if (m_tableResetButton != nullptr) {
-        m_tableResetButton->setEnabled(available && canReset);
-    }
-    updateHistoryActionAvailability();
-#else
-    Q_UNUSED(available);
-    Q_UNUSED(canUndo);
-    Q_UNUSED(canRedo);
-    Q_UNUSED(canMerge);
-    Q_UNUSED(canSplit);
-    Q_UNUSED(canReset);
-#endif
-}
-
-void ScreenshotToolPalette::setTextEditingState(bool available, bool editing, bool canUndo,
-                                                bool canRedo) {
-    m_textResultAvailable = available;
-    m_textEditing = editing;
-    m_textEditingAvailable = available && editing;
-    m_textCanUndo = canUndo;
-    m_textCanRedo = canRedo;
-    if (m_textEditButton != nullptr) {
-        m_textEditButton->setEnabled(available);
-        setScreenshotToolPaletteButtonActive(m_textEditButton, editing);
-    }
-    if (m_textTranslateButton != nullptr) {
-        m_textTranslateButton->setEnabled(available);
-    }
-    if (m_jumpToTranslationPageButton != nullptr) {
-        m_jumpToTranslationPageButton->setEnabled(available);
-    }
-    if (m_textFormattingSelect != nullptr) {
-        m_textFormattingSelect->setEnabled(available && !m_textTranslating);
-    }
-    if (m_textPunctuationSelect != nullptr) {
-        m_textPunctuationSelect->setEnabled(available && !m_textTranslating);
-    }
-    if (m_textResetButton != nullptr) {
-        m_textResetButton->setEnabled(available &&
-                                      (editing || (m_textTranslating && m_textCanReset)) &&
-                                      !(m_textTranslating && m_textTranslationStreaming));
-    }
+void ScreenshotToolPalette::setTableEditingState(const ScreenshotRecognitionTableState& state) {
+    if (m_recognition.table == state)
+        return;
+    m_recognition.table = state;
+    refreshTableEditingControls();
     updateHistoryActionAvailability();
 }
 
-void ScreenshotToolPalette::setLatexEditingState(bool available, bool canUndo, bool canRedo) {
-    m_latexEditingAvailable = available;
-    m_latexCanUndo = canUndo;
-    m_latexCanRedo = canRedo;
+void ScreenshotToolPalette::refreshTableEditingControls() {
+    const auto& table = m_recognition.table;
+    const auto& progress = m_recognition.progress;
+    if (m_openDocumentFileButton)
+        m_openDocumentFileButton->setEnabled(progress.documentAvailable && !progress.document);
+    if (m_openSpreadsheetFileButton)
+        m_openSpreadsheetFileButton->setEnabled(table.available && !progress.table);
+    if (m_tableMergeButton)
+        m_tableMergeButton->setEnabled(table.available && table.canMerge);
+    if (m_tableSplitButton)
+        m_tableSplitButton->setEnabled(table.available && table.canSplit);
+    if (m_tableResetButton)
+        m_tableResetButton->setEnabled(table.available && table.canReset);
+}
+
+void ScreenshotToolPalette::setLatexEditingState(const ScreenshotRecognitionLatexState& state) {
+    if (m_recognition.latex == state)
+        return;
+    m_recognition.latex = state;
     updateHistoryActionAvailability();
 }
 
-void ScreenshotToolPalette::setTextTranslationState(bool available, bool translating,
-                                                    bool streaming, bool canUndo, bool canRedo,
-                                                    bool canReset, bool originalImage) {
-#if SNOW_SHOT_ENABLE_TEXT_TRANSLATION
-    m_textResultAvailable = available;
-    m_textTranslating = translating;
-    m_textTranslationStreaming = streaming;
-    m_textTranslationInImage = translating && originalImage;
-    const bool editingLocked = m_textTranslationInImage || (translating && streaming);
-    const bool editorActive = translating ? !originalImage : m_textEditing;
-    m_textEditingAvailable = available && editorActive;
-    if (translating) {
-        m_textCanUndo = canUndo;
-        m_textCanRedo = canRedo;
-    }
-    m_textCanReset = canReset;
-    if (m_textTranslateButton != nullptr) {
-        m_textTranslateButton->setEnabled(available);
-        setScreenshotToolPaletteButtonActive(m_textTranslateButton, translating);
-    }
-    if (m_jumpToTranslationPageButton != nullptr) {
-        m_jumpToTranslationPageButton->setEnabled(available);
-    }
-    if (m_textEditButton != nullptr) {
-        setScreenshotToolPaletteButtonActive(m_textEditButton, available && editorActive);
-    }
-    if (m_textFormattingSelect != nullptr) {
-        m_textFormattingSelect->setEnabled(available && !editingLocked);
-    }
-    if (m_textPunctuationSelect != nullptr) {
-        m_textPunctuationSelect->setEnabled(available && !editingLocked);
-    }
-    if (m_textResetButton != nullptr) {
-        m_textResetButton->setEnabled(available && !editingLocked &&
-                                      (translating ? canReset : m_textEditing));
-    }
-    if (m_textSettingsButton != nullptr) {
-        m_textSettingsButton->setEnabled(available);
-    }
-    if (!m_options.hostSelectsTool && translating && m_activeTool == Tool::Ocr) {
+void ScreenshotToolPalette::setRecognitionTextState(const ScreenshotRecognitionTextState& state) {
+    if (m_recognition.text == state)
+        return;
+    const bool streamingChanged = m_recognition.text.streaming != state.streaming;
+    m_recognition.text = state;
+    refreshTextEditingControls();
+    updateHistoryActionAvailability();
+    if (!m_options.hostSelectsTool && state.translating() && m_activeTool == Tool::Ocr &&
+        snow_shot::app::edition::textTranslation) {
         setActiveTool(Tool::TextTranslation);
-    } else {
-        updateTextRecognitionBusy();
+    } else if (streamingChanged) {
+        refreshRecognitionProgress();
     }
-    updateHistoryActionAvailability();
-#else
-    Q_UNUSED(available);
-    Q_UNUSED(translating);
-    Q_UNUSED(streaming);
-    Q_UNUSED(canUndo);
-    Q_UNUSED(canRedo);
-    Q_UNUSED(canReset);
-    Q_UNUSED(originalImage);
-#endif
+}
+
+void ScreenshotToolPalette::refreshTextEditingControls() {
+    const auto& text = m_recognition.text;
+    const bool locked = text.translating() && (!text.editing() || text.streaming);
+    if (m_textEditButton) {
+        m_textEditButton->setEnabled(text.available);
+        setScreenshotToolPaletteButtonActive(m_textEditButton, text.available && text.editing());
+    }
+    if (m_textTranslateButton) {
+        m_textTranslateButton->setEnabled(text.available);
+        setScreenshotToolPaletteButtonActive(m_textTranslateButton, text.translating());
+    }
+    if (m_jumpToTranslationPageButton)
+        m_jumpToTranslationPageButton->setEnabled(text.available);
+    if (m_textSettingsButton)
+        m_textSettingsButton->setEnabled(text.available);
+    if (m_textRecognitionModelSelect)
+        m_textRecognitionModelSelect->setEnabled(text.canChangeModel);
+    if (m_textResetButton)
+        m_textResetButton->setEnabled(text.available && !locked &&
+                                      (text.translating() ? text.canReset : text.editing()));
+    const auto syncTransform = [enabled = text.available && !locked](
+                                   adqt::widgets::AdSelect* select, const QString& value) {
+        if (!select)
+            return;
+        select->setEnabled(enabled);
+        const QSignalBlocker blocker(select);
+        select->setCurrentValue(value.isEmpty() ? QVariant{} : QVariant{value});
+    };
+    syncTransform(m_textFormattingSelect, text.formatting);
+    syncTransform(m_textPunctuationSelect, text.punctuation);
+}
+
+void ScreenshotToolPalette::setCopyAfterRecognitionState(Qt::CheckState state) {
+    m_copyAfterRecognitionState = state;
+    if (m_copyAfterRecognitionCheckbox) {
+        // Only the global setting can produce a dash. An empty box must check in one click.
+        m_copyAfterRecognitionCheckbox->setTristate(state == Qt::PartiallyChecked);
+        m_copyAfterRecognitionCheckbox->setCheckState(state);
+    }
 }
 
 void ScreenshotToolPalette::setJumpToTranslationPageVisible(bool visible) {
@@ -3496,22 +3517,6 @@ void ScreenshotToolPalette::setJumpToTranslationPageVisible(bool visible) {
 #else
     Q_UNUSED(visible);
 #endif
-}
-
-void ScreenshotToolPalette::setTextTransformSelections(const QString& formatting,
-                                                       const QString& punctuation) {
-    m_textFormattingSelection = formatting;
-    m_textPunctuationSelection = punctuation;
-    if (m_textFormattingSelect != nullptr) {
-        const QSignalBlocker blocker(m_textFormattingSelect);
-        m_textFormattingSelect->setCurrentValue(formatting.isEmpty() ? QVariant{}
-                                                                     : QVariant{formatting});
-    }
-    if (m_textPunctuationSelect != nullptr) {
-        const QSignalBlocker blocker(m_textPunctuationSelect);
-        m_textPunctuationSelect->setCurrentValue(punctuation.isEmpty() ? QVariant{}
-                                                                       : QVariant{punctuation});
-    }
 }
 
 bool ScreenshotToolPalette::scrollingScreenshotMode() const {
@@ -3576,9 +3581,7 @@ void ScreenshotToolPalette::setStyleToolbarState(const SnowCanvasStyleToolbarSta
         const Tool filterTool = brushFilterSource                  ? Tool::BrushFilter
                                 : m_activeTool == Tool::AutoFilter ? Tool::AutoFilter
                                                                    : Tool::RectangleFilter;
-        FilterEditor& activeFilterEditor = filterTool == Tool::AutoFilter ? m_autoFilterEditor
-                                           : brushFilterSource            ? m_brushFilterEditor
-                                                                          : m_filterEditor;
+        FilterEditor& activeFilterEditor = filterEditorForTool(filterTool);
         if (styleToolbarActive) {
             static_cast<void>(prepareStyleControlsForActivation(filterTool));
             static_cast<void>(ensureStyleFamily(filterTool));
@@ -3591,8 +3594,14 @@ void ScreenshotToolPalette::setStyleToolbarState(const SnowCanvasStyleToolbarSta
         const bool sourceChanged = m_styleControls->styleState().filterStyleSource != state.source;
         const quint32 mixedChanged =
             m_styleControls->styleState().filterStyleMixed ^ state.filterStyleMixed;
-        const bool typeChanged = sourceChanged || currentStyle.type != state.filterStyle.type ||
-                                 (mixedChanged & SnowCanvasFilterStylePropertyType) != 0;
+        const bool typeChanged =
+            sourceChanged || mosaicTypeValue(currentStyle) != mosaicTypeValue(state.filterStyle) ||
+            (mixedChanged &
+             (SnowCanvasFilterStylePropertyType | SnowCanvasFilterStyleMixedContainsSolidFill |
+              SnowCanvasFilterStyleMixedContainsSmartErase)) != 0;
+        const bool colorChanged = sourceChanged ||
+                                  currentStyle.solidFillColor != state.filterStyle.solidFillColor ||
+                                  (mixedChanged & SnowCanvasFilterStylePropertyColor) != 0;
         const bool strengthChanged =
             sourceChanged ||
             !snowCanvasExactDoubleEqual(currentStyle.strength, state.filterStyle.strength) ||
@@ -3606,15 +3615,8 @@ void ScreenshotToolPalette::setStyleToolbarState(const SnowCanvasStyleToolbarSta
             !snowCanvasExactDoubleEqual(currentStyle.strokeWidth, state.filterStyle.strokeWidth) ||
             (mixedChanged & SnowCanvasFilterStylePropertyStrokeWidth) != 0;
         const bool mixedType = (state.filterStyleMixed & SnowCanvasFilterStylePropertyType) != 0;
-        if (intensitySlider != nullptr) {
-            intensitySlider->setEnabled(
-                (state.filterStyleMixed & SnowCanvasFilterStyleMixedContainsSmartErase) == 0 &&
-                (mixedType || filterTypeSupportsIntensity(state.filterStyle.type)));
-        }
-        FilterEditor& editor = activeFilterEditor;
-        updateFilterIntensityIcon(editor);
-        if (!typeChanged && !strengthChanged && !opacityChanged && !strokeWidthChanged &&
-            m_activeStyleTool == filterTool) {
+        if (!typeChanged && !colorChanged && !strengthChanged && !opacityChanged &&
+            !strokeWidthChanged && m_activeStyleTool == filterTool) {
 #if defined(SNOW_SHOT_TEST_HOOKS)
             ++m_styleStateNoopCount;
 #endif
@@ -3630,12 +3632,18 @@ void ScreenshotToolPalette::setStyleToolbarState(const SnowCanvasStyleToolbarSta
         }
         if (state.source == SnowCanvasStyleToolbarSource::DefaultPenFilter ||
             state.source == SnowCanvasStyleToolbarSource::DefaultRectangleFilter) {
+            m_styleControls->styleState().creationRectangleFilterStyle.solidFillColor =
+                state.filterStyle.solidFillColor;
+            m_styleControls->styleState().creationBrushFilterStyle.solidFillColor =
+                state.filterStyle.solidFillColor;
             m_styleControls->styleState().creationRectangleFilterStyle.strength =
                 state.filterStyle.strength;
             m_styleControls->styleState().creationBrushFilterStyle.strength =
                 state.filterStyle.strength;
         }
         m_styleControls->styleState().filterStyleMixed = state.filterStyleMixed;
+        if (typeChanged || colorChanged)
+            updateFilterValueEditor(activeFilterEditor);
         if ((state.source == SnowCanvasStyleToolbarSource::SelectedRectangleFilter ||
              state.source == SnowCanvasStyleToolbarSource::SelectedPenFilter) &&
             m_activeTool == Tool::Select && opacityChanged) {
@@ -3652,7 +3660,7 @@ void ScreenshotToolPalette::setStyleToolbarState(const SnowCanvasStyleToolbarSta
             if (mixedType) {
                 typeSelect->setCurrentIndex(-1);
             } else {
-                typeSelect->setCurrentData(static_cast<int>(state.filterStyle.type),
+                typeSelect->setCurrentData(mosaicTypeValue(state.filterStyle),
                                            adqt::widgets::AdSelect::DefaultValueRole);
             }
         }
@@ -3683,7 +3691,7 @@ void ScreenshotToolPalette::setStyleToolbarState(const SnowCanvasStyleToolbarSta
         }
         const bool styleControlsChanged = setStyleControlsActive(filterTool);
         const bool reconciled = finishStyleControlsActivation(filterTool);
-        if (styleControlsChanged || reconciled) {
+        if (styleControlsChanged || reconciled || typeChanged) {
             updateToolbarGeometry();
             update();
             emit visibleContentChanged();
@@ -4025,16 +4033,8 @@ QSize ScreenshotToolPalette::maximumSecondaryToolbarSizeHint() const {
     }
 
     QSize controlsSize;
-    const QWidget* controlGroups[] = {
-        m_rectangleStyleControlsWidget,      m_speechBubbleStyleControlsWidget,
-        m_arrowStyleControlsWidget,          m_distanceStyleControlsWidget,
-        m_angleStyleControlsWidget,          m_magnifierStyleControlsWidget,
-        m_bracketStyleControlsWidget,        m_highlightStyleControlsWidget,
-        m_brushHighlightStyleControlsWidget, m_spotlightStyleControlsWidget,
-        m_textStyleControlsWidget,           m_sequenceNumberStyleControlsWidget,
-        m_watermarkStyleControlsWidget,
-    };
-    for (const QWidget* group : controlGroups) {
+    for (const StyleEditorBinding& binding : m_styleEditorBindings) {
+        const QWidget* group = binding.controls;
         if (group == nullptr) {
             continue;
         }
@@ -4098,7 +4098,8 @@ void ScreenshotToolPalette::addMainToolbarSeparator() {
     }
 }
 
-QSpacerItem* ScreenshotToolPalette::addStyleToolbarSpacing(QBoxLayout* layout, int baseSpacing) {
+QSpacerItem* ScreenshotToolPalette::addStyleToolbarSpacing(QBoxLayout* layout, int baseSpacing,
+                                                           QWidget* separator) {
     if (layout == nullptr) {
         return nullptr;
     }
@@ -4106,21 +4107,17 @@ QSpacerItem* ScreenshotToolPalette::addStyleToolbarSpacing(QBoxLayout* layout, i
     auto* spacer =
         new QSpacerItem(scaledMetric(baseSpacing), 0, QSizePolicy::Fixed, QSizePolicy::Minimum);
     layout->addSpacerItem(spacer);
-    m_styleSpacingItems.push_back(SpacingItem{spacer, layout->parentWidget(), baseSpacing});
+    m_styleSpacingItems.push_back(
+        SpacingItem{spacer, layout->parentWidget(), baseSpacing, true, separator});
     return spacer;
 }
 
-QSpacerItem* ScreenshotToolPalette::insertStyleToolbarSpacing(QBoxLayout* layout, int index,
-                                                              int baseSpacing) {
-    if (layout == nullptr) {
-        return nullptr;
-    }
-
-    auto* spacer =
-        new QSpacerItem(scaledMetric(baseSpacing), 0, QSizePolicy::Fixed, QSizePolicy::Minimum);
-    layout->insertSpacerItem(index, spacer);
-    m_styleSpacingItems.push_back(SpacingItem{spacer, layout->parentWidget(), baseSpacing});
-    return spacer;
+QFrame* ScreenshotToolPalette::addStyleToolbarGroupSeparator(QBoxLayout* layout) {
+    auto* separator = createStyleToolbarSeparator(layout->parentWidget());
+    addStyleToolbarSpacing(layout, STYLE_GROUP_SPACING, separator);
+    layout->addWidget(separator);
+    addStyleToolbarSpacing(layout, STYLE_GROUP_SPACING, separator);
+    return separator;
 }
 
 void ScreenshotToolPalette::setStyleToolbarSpacingVisible(QSpacerItem* spacer, bool visible) {
@@ -4134,8 +4131,8 @@ void ScreenshotToolPalette::setStyleToolbarSpacingVisible(QSpacerItem* spacer, b
         }
 
         item.visible = visible;
-        spacer->changeSize(visible ? scaledMetric(item.baseSpacing) : 0, 0, QSizePolicy::Fixed,
-                           QSizePolicy::Minimum);
+        spacer->changeSize(item.isVisible() ? scaledMetric(item.baseSpacing) : 0, 0,
+                           QSizePolicy::Fixed, QSizePolicy::Minimum);
         if (m_rectangleStyleControlsWidget != nullptr) {
             if (QLayout* layout = m_rectangleStyleControlsWidget->layout()) {
                 layout->invalidate();
@@ -4280,7 +4277,6 @@ void ScreenshotToolPalette::applyScaledToolbarMetrics() {
                                                   styleButtonMetrics(m_physicalScale));
         m_recordKeyboardButton->setFocusPolicy(Qt::StrongFocus);
     }
-    refreshRecordingKeyboardOptions();
     if (m_recordPostProcessingButton != nullptr) {
         configureScreenshotToolPaletteStyleButton(m_recordPostProcessingButton, nullptr,
                                                   styleButtonMetrics(m_physicalScale));
@@ -4290,14 +4286,11 @@ void ScreenshotToolPalette::applyScaledToolbarMetrics() {
                                                   styleButtonMetrics(m_physicalScale));
         m_recordFollowMouseButton->setFocusPolicy(Qt::StrongFocus);
     }
-    refreshRecordingFollowMouseOptions();
     if (m_recordWebcamButton) {
         configureScreenshotToolPaletteStyleButton(m_recordWebcamButton, nullptr,
                                                   styleButtonMetrics(m_physicalScale));
         m_recordWebcamButton->setFocusPolicy(Qt::StrongFocus);
     }
-    refreshRecordingWebcamOptions();
-    refreshRecordingPostProcessingOptions();
     if (m_recordPreferencesButton != nullptr) {
         configureScreenshotToolPaletteStyleButton(m_recordPreferencesButton,
                                                   "Screen recording settings",
@@ -4315,7 +4308,6 @@ void ScreenshotToolPalette::applyScaledToolbarMetrics() {
         configureScreenshotToolPaletteScrollingIntervalEditor(m_scrollingAutoScrollIntervalEditor,
                                                               actionButtonMetrics(m_physicalScale));
     }
-    updateScrollingCaptureInterfaceMetrics();
     if (m_recordDelayButton != nullptr) {
         configureScreenshotToolPaletteRecordingDelayEditor(m_recordDelayButton,
                                                            styleButtonMetrics(m_physicalScale));
@@ -4343,11 +4335,11 @@ void ScreenshotToolPalette::applyScaledToolbarMetrics() {
         const bool exportSettingsSpacing =
             item.owner != nullptr && item.owner == m_recordExportSettingsPanel;
         if (item.item != nullptr && (selectionSpacing || exportSettingsSpacing)) {
-            item.item->changeSize(item.visible ? scaledMetric(item.baseSpacing) : 0, 0,
+            item.item->changeSize(item.isVisible() ? scaledMetric(item.baseSpacing) : 0, 0,
                                   QSizePolicy::Fixed, QSizePolicy::Minimum);
         }
     }
-    applyCumulativeStyleLayoutMetrics(m_scrollingRecognitionControls);
+    updateActionCheckboxMetrics();
     applyCumulativeStyleLayoutMetrics(m_selectActionPanel);
 
     for (QFrame* panel : m_panelFrames) {
@@ -4383,11 +4375,9 @@ void ScreenshotToolPalette::applyStyleMetricsForScope(QWidget* scope) {
         configureScreenshotToolPaletteStyleButton(reset, nullptr, metrics);
     }
 
-    if (scope == m_filterStyleControlsWidget) {
-        refreshFilterEditorMetrics(m_filterEditor);
-    }
-    if (scope == m_brushFilterStyleControlsWidget) {
-        refreshFilterEditorMetrics(m_brushFilterEditor);
+    for (auto* editor : {&m_filterEditor, &m_brushFilterEditor, &m_autoFilterEditor}) {
+        if (scope == editor->controls)
+            refreshFilterEditorMetrics(*editor);
     }
     if (scope == m_spotlightStyleControlsWidget) {
         ScreenshotToolPaletteSliderEditor spotlightEditor;
@@ -4408,7 +4398,7 @@ void ScreenshotToolPalette::applyStyleMetricsForScope(QWidget* scope) {
     for (const SpacingItem& item : std::as_const(m_styleSpacingItems)) {
         if (item.item != nullptr && item.owner != nullptr &&
             (item.owner == scope || scope->isAncestorOf(item.owner))) {
-            item.item->changeSize(item.visible ? scaledMetric(item.baseSpacing) : 0, 0,
+            item.item->changeSize(item.isVisible() ? scaledMetric(item.baseSpacing) : 0, 0,
                                   QSizePolicy::Fixed, QSizePolicy::Minimum);
         }
     }
@@ -4535,7 +4525,7 @@ void ScreenshotToolPalette::applyCumulativeStyleLayoutMetrics(QWidget* scope) {
                                  [&segment](const SpacingItem& candidate) {
                                      return candidate.item == segment.spacer;
                                  });
-                active = spacing == m_styleSpacingItems.cend() || spacing->visible;
+                active = spacing == m_styleSpacingItems.cend() || spacing->isVisible();
             }
             activeSegments.append(active && segment.referenceWidth > 0);
         }
@@ -4766,6 +4756,18 @@ bool ScreenshotToolPalette::handleToolbarWheel(QWheelEvent* event, const QWidget
         event->accept();
         return true;
     }
+    // A disabled editor still occupies its slot. Do not let its wheel events
+    // fall through to the active tool's default width or intensity adjustment.
+    if (m_activeStyleControlsWidget) {
+        const auto* layout = m_activeStyleControlsWidget->layout();
+        for (int i = 0; i < layout->count(); ++i) {
+            const QWidget* item = layout->itemAt(i)->widget();
+            if (item && !item->isEnabled() && position.isOver(item)) {
+                event->accept();
+                return true;
+            }
+        }
+    }
     if (m_activeTool == Tool::RectangleFilter || m_activeTool == Tool::AutoFilter) {
         if (!stepFilterIntensity(direction)) {
             return false;
@@ -4773,6 +4775,8 @@ bool ScreenshotToolPalette::handleToolbarWheel(QWheelEvent* event, const QWidget
         event->accept();
         return true;
     }
+    if (m_activeTool && isEraserVariant(*m_activeTool) && m_activeTool != Tool::BrushEraser)
+        return false;
     if (m_activeTool == Tool::BrushEraser) {
         static_cast<void>(stepBrushEraserStrokeWidth(direction));
         event->accept();
@@ -5017,9 +5021,8 @@ bool ScreenshotToolPalette::eventFilter(QObject* watched, QEvent* event) {
             }
         } else if (event->type() == QEvent::KeyPress || event->type() == QEvent::KeyRelease) {
             const auto* key = static_cast<QKeyEvent*>(event);
-            if (snow_shot::shortcuts::commandKey(*key) == Qt::Key_Space ||
-                snow_shot::shortcuts::commandKey(*key) == Qt::Key_Return ||
-                snow_shot::shortcuts::commandKey(*key) == Qt::Key_Enter) {
+            const auto command = snow_shot::shortcuts::commandKey(*key);
+            if (command == Qt::Key_Space || command == Qt::Key_Return) {
                 if (!key->isAutoRepeat()) {
                     const bool pressed = event->type() == QEvent::KeyPress;
                     const bool activate = !pressed && watchedButton->isDown();
@@ -5058,10 +5061,10 @@ void ScreenshotToolPalette::changeEvent(QEvent* event) {
 void ScreenshotToolPalette::retranslateUi() {
     if (m_scrollingAutoScrollIntervalEditor != nullptr) {
         m_scrollingAutoScrollIntervalEditor->setValueSuffix(tr("ms", "Auto-scroll interval unit"));
+        updateScrollingAutoScrollDirection();
     }
-    if (m_scrollingCaptureInterfaceCheckbox) {
-        updateScrollingCaptureInterfaceMetrics();
-        applyCumulativeStyleLayoutMetrics(m_scrollingRecognitionControls);
+    if (m_scrollingCaptureInterfaceCheckbox || m_copyAfterRecognitionCheckbox) {
+        updateActionCheckboxMetrics();
         applyCumulativeStyleLayoutMetrics(m_selectActionPanel);
         updateToolbarGeometry();
     }
@@ -5473,10 +5476,6 @@ ScreenshotToolPalette::Tool ScreenshotToolPalette::rememberedDrawingMode(Tool to
     const auto isHighlightVariant = [](Tool candidate) {
         return candidate == Tool::RectangleHighlight || candidate == Tool::BrushHighlight;
     };
-    const auto isEraserVariant = [](Tool candidate) {
-        return candidate == Tool::Eraser || candidate == Tool::RectangleEraser ||
-               candidate == Tool::BrushEraser;
-    };
     const auto isFilterVariant = [](Tool candidate) {
         return candidate == Tool::AutoFilter || candidate == Tool::RectangleFilter ||
                candidate == Tool::BrushFilter;
@@ -5506,9 +5505,7 @@ ScreenshotToolPalette::Tool ScreenshotToolPalette::rememberedDrawingMode(Tool to
 }
 
 void ScreenshotToolPalette::rememberDrawingMode(Tool tool) {
-    const bool eraserVariant =
-        tool == Tool::Eraser || tool == Tool::RectangleEraser || tool == Tool::BrushEraser;
-    if (eraserVariant) {
+    if (isEraserVariant(tool)) {
         if (m_lastEraserTool != tool) {
             m_lastEraserTool = tool;
             static_cast<void>(toolbar_settings::ScreenshotToolbarSettings().setLastEraserTool(
@@ -5634,16 +5631,19 @@ bool ScreenshotToolPalette::historyActionEnabled(const QString& itemId) const {
     }
     const bool undo = itemId == QStringLiteral("undo");
     if (m_activeTool == Tool::Latex)
-        return m_latexEditingAvailable && (undo ? m_latexCanUndo : m_latexCanRedo);
+        return m_recognition.latex.available &&
+               (undo ? m_recognition.latex.canUndo : m_recognition.latex.canRedo);
     if (m_activeTool == Tool::Document || m_activeTool == Tool::Qr ||
         m_activeTool == Tool::Markdown || m_activeTool == Tool::Html) {
         return false;
     }
     if (m_activeTool == Tool::Table) {
-        return m_tableEditingAvailable && (undo ? m_tableCanUndo : m_tableCanRedo);
+        return m_recognition.table.available &&
+               (undo ? m_recognition.table.canUndo : m_recognition.table.canRedo);
     }
     if (m_activeTool == Tool::Ocr || m_activeTool == Tool::TextTranslation) {
-        return m_textEditingAvailable && (undo ? m_textCanUndo : m_textCanRedo);
+        return m_recognition.text.available && m_recognition.text.editing() &&
+               (undo ? m_recognition.text.canUndo : m_recognition.text.canRedo);
     }
     return undo ? m_canvasHistoryState.canUndo : m_canvasHistoryState.canRedo;
 }
@@ -5828,6 +5828,8 @@ ScreenshotToolPalette::actionToolSourceButton(const QString& itemId) const {
     if (m_options.showRecordingControls) {
         return recordingActionSourceButton(itemId);
     }
+    if (const auto strip = toolbar_layout::imageEditingStripIndex(itemId))
+        return m_imageEditingStripButtons[*strip];
     if (itemId == QStringLiteral("document-recognition"))
         return m_documentButton;
     if (itemId == QStringLiteral("latex-recognition"))
@@ -5912,16 +5914,17 @@ bool ScreenshotToolPalette::actionToolAvailable(const QString& itemId) const {
 
 ScreenshotToolPalette::ActionToolState
 ScreenshotToolPalette::actionToolState(const QString& itemId) const {
-    if (m_scrollingFileOnly &&
-        snow_shot::presentation::captureActionRequiresInteractiveImage(itemId))
-        return {};
+    if (m_imageAvailability != ScreenshotImageAvailability::Interactive &&
+        snow_shot::presentation::captureActionBlockedByImage(itemId, m_imageAvailability))
+        return {false, m_imageAvailability == ScreenshotImageAvailability::Preparing &&
+                           itemId == QStringLiteral("copy")};
     if (itemId == QStringLiteral("document-recognition"))
-        return {m_tableEnabled, m_documentRecognitionModelState.loading};
+        return {m_tableEnabled, m_recognition.progress.document};
     if (itemId == QStringLiteral("table-recognition")) {
-        return {m_tableEnabled, m_tableBusy};
+        return {m_tableEnabled, m_recognition.progress.table};
     }
     if (itemId == QStringLiteral("barcode-recognition")) {
-        return {m_qrEnabled, m_qrBusy};
+        return {m_qrEnabled, m_recognition.progress.qr};
     }
     if (auto* source = actionToolSourceButton(itemId)) {
         // Loading/cropping can disable the entire floating toolbar. Do not turn that
@@ -5945,6 +5948,14 @@ bool ScreenshotToolPalette::activateActionTool(const QString& itemId, bool toggl
         return isEnabled() && activateToolFromToolbar(*tool, toggleVisibleButton);
     if (!canActivateActionTool(itemId))
         return false;
+    if (const auto strip = toolbar_layout::imageEditingStripIndex(itemId)) {
+        if (m_activeImageEditingStripId == itemId)
+            activateDefaultToolbarTool();
+        else
+            emit imageEditingStripToolRequested(
+                toolbar_layout::imageEditingStripTools[*strip].mode);
+        return true;
+    }
     if (itemId != QStringLiteral("image-editing")) {
         selectActionToolGroupEntry(itemId);
     }
@@ -6103,13 +6114,15 @@ void ScreenshotToolPalette::refreshActionToolGroup(int groupIndex) {
         return;
     }
     ActionToolGroup& group = m_actionToolGroups[groupIndex];
-    const QString activeItemId = m_activeTool ? actionToolItemId(*m_activeTool) : QString();
+    const QString activeItemId =
+        m_activeTool ? actionToolItemId(*m_activeTool) : m_activeImageEditingStripId;
     QString entryItemId = toolbarGroupEntryItemId(group, activeItemId);
-    if (m_scrollingFileOnly) {
+    if (m_imageAvailability == ScreenshotImageAvailability::FileOnly) {
         const QString save = QStringLiteral("save-as-file");
         if (group.itemIds.contains(save)) {
             entryItemId = save;
-        } else if (snow_shot::presentation::captureActionRequiresInteractiveImage(entryItemId)) {
+        } else if (snow_shot::presentation::captureActionBlockedByImage(entryItemId,
+                                                                        m_imageAvailability)) {
             const auto enabled = std::ranges::find_if(
                 group.itemIds, [this](const QString& id) { return actionToolState(id).enabled; });
             if (enabled != group.itemIds.end())
@@ -6287,8 +6300,8 @@ adqt::widgets::AdButton* ScreenshotToolPalette::createActionToolGroup(const QStr
     const QSet<QString> items(availableItemIds.cbegin(), availableItemIds.cend());
     const bool nativeRecognitionGroup =
         items == recognitionItems && m_tableButton != nullptr && m_tableQrPopover != nullptr &&
-        m_options.actionToolsLayoutKind !=
-            snow_shot::storage::ScreenshotToolbarLayoutKind::PinnedActionTools;
+        m_options.actionToolsLayoutKind ==
+            snow_shot::storage::ScreenshotToolbarLayoutKind::ActionTools;
     const bool recognitionNeedsIndependentTrigger =
         availableItemIds.size() == 1 &&
         (availableItemIds.constFirst() == QStringLiteral("barcode-recognition") ||
@@ -6497,6 +6510,8 @@ void ScreenshotToolPalette::applyMainToolbarLayout(bool notify) {
 
     const bool configurableResultActions =
         m_options.actionToolsLayoutKind ==
+            snow_shot::storage::ScreenshotToolbarLayoutKind::ImageEditingActionTools ||
+        m_options.actionToolsLayoutKind ==
             snow_shot::storage::ScreenshotToolbarLayoutKind::PinnedActionTools ||
         m_options.actionToolsLayoutKind ==
             snow_shot::storage::ScreenshotToolbarLayoutKind::ActionTools;
@@ -6505,8 +6520,10 @@ void ScreenshotToolPalette::applyMainToolbarLayout(bool notify) {
     const bool configurableConfirm =
         m_options.actionToolsLayoutKind ==
         snow_shot::storage::ScreenshotToolbarLayoutKind::PinnedActionTools;
-    const QVector<adqt::widgets::AdButton*> actionSources{
+    QVector<adqt::widgets::AdButton*> actionSources{
         m_tableButton,
+        m_documentButton,
+        m_cloudUploadButton,
         m_markdownButton,
         m_latexButton,
         m_htmlButton,
@@ -6525,6 +6542,8 @@ void ScreenshotToolPalette::applyMainToolbarLayout(bool notify) {
         configurableCancel ? m_cancelButton : nullptr,
         configurableConfirm ? m_confirmButton : nullptr,
     };
+    for (auto* button : m_imageEditingStripButtons)
+        actionSources.append(button);
     for (adqt::widgets::AdButton* source : actionSources) {
         if (source != nullptr) {
             source->hide();
@@ -6532,31 +6551,14 @@ void ScreenshotToolPalette::applyMainToolbarLayout(bool notify) {
         }
     }
 
-    bool stripToolsAdded = false;
-    const auto addStripTools = [&] {
-        for (auto* button : m_imageEditingStripButtons)
-            addFixedWidget(button);
-        stripToolsAdded = true;
-    };
     bool hasActionPositions = false;
     bool actionSeparatorPending = false;
     auto actionPositions = m_actionToolsLayout.positions;
     const QString save = QStringLiteral("save-as-file");
-    if (m_scrollingFileOnly && m_saveButton &&
+    if (m_imageAvailability == ScreenshotImageAvailability::FileOnly && m_saveButton &&
         std::ranges::none_of(actionPositions,
                              [&save](const auto& items) { return items.contains(save); }))
         actionPositions.push_back({save});
-    if (m_pinButton && m_options.actionToolsLayoutKind ==
-                           snow_shot::storage::ScreenshotToolbarLayoutKind::PinnedActionTools) {
-        // Image Editing shares the pinned layout, but adds its own fixed pin action.
-        const auto recognition = std::find_if(
-            actionPositions.cbegin(), actionPositions.cend(), [](const auto& position) {
-                return position.contains(QStringLiteral("text-recognition"));
-            });
-        actionPositions.insert(recognition == actionPositions.cend() ? actionPositions.cbegin()
-                                                                     : recognition,
-                               QStringList{QStringLiteral("pin-to-screen")});
-    }
     for (const QStringList& position : std::as_const(actionPositions)) {
         if (std::any_of(position.cbegin(), position.cend(), toolbar_layout::isSeparator)) {
             actionSeparatorPending = true;
@@ -6581,9 +6583,6 @@ void ScreenshotToolPalette::applyMainToolbarLayout(bool notify) {
         if (!hasActionPositions && hasContent) {
             addSeparator();
         }
-        if (!stripToolsAdded && availableItemIds.contains(QStringLiteral("table-recognition"))) {
-            addStripTools();
-        }
         if (hasContent && !separated) {
             addMainToolbarSpacing(TOOLBAR_ITEM_SPACING);
         }
@@ -6595,11 +6594,6 @@ void ScreenshotToolPalette::applyMainToolbarLayout(bool notify) {
         hasContent = true;
         separated = false;
         hasActionPositions = true;
-    }
-
-    // Keep the editor tools available even when recognition is hidden or unavailable.
-    if (!stripToolsAdded) {
-        addStripTools();
     }
 
     QVector<QWidget*> resultActions{
@@ -6633,6 +6627,8 @@ void ScreenshotToolPalette::applyMainToolbarLayout(bool notify) {
     if (m_activeTool) {
         selectDynamicEntryTool(*m_activeTool);
         setActiveToolButton(toolEntryButton(*m_activeTool));
+    } else if (!m_activeImageEditingStripId.isEmpty()) {
+        selectActionToolGroupEntry(m_activeImageEditingStripId);
     }
 
     if (m_scaleScope != nullptr)
@@ -6833,13 +6829,20 @@ void ScreenshotToolPalette::setHistoryState(const SnowCanvasHistoryState& state)
 }
 
 void ScreenshotToolPalette::setImageEditingMode(ImageEditingMode mode) {
+    m_activeImageEditingStripId.clear();
     for (std::size_t i = 0; i < m_imageEditingStripButtons.size(); ++i) {
         if (auto* button = m_imageEditingStripButtons[i]) {
-            const bool active = mode == kImageEditingStripButtons[i].mode;
+            const auto& strip = toolbar_layout::imageEditingStripTools[i];
+            const bool active = mode == strip.mode;
+            if (active)
+                m_activeImageEditingStripId = QString::fromLatin1(strip.id);
             button->setChecked(active);
             setScreenshotToolPaletteButtonActive(button, active);
         }
     }
+    if (!m_activeImageEditingStripId.isEmpty())
+        selectActionToolGroupEntry(m_activeImageEditingStripId);
+    refreshActionToolGroups();
 }
 
 void ScreenshotToolPalette::updateHistoryActionAvailability() {
@@ -6860,13 +6863,12 @@ void ScreenshotToolPalette::updateHistoryActionAvailability() {
 void ScreenshotToolPalette::updateTextRecognitionBusy() {
     const bool translationActive = m_activeTool == Tool::TextTranslation;
     if (m_ocrButton != nullptr) {
-        m_ocrButton->setBusy(m_ocrBusy && !translationActive);
+        m_ocrButton->setBusy(m_recognition.progress.ocr && !translationActive);
     }
     if (m_textTranslationButton != nullptr) {
-        m_textTranslationButton->setBusy(m_textTranslationStreaming ||
-                                         (translationActive && m_ocrBusy));
+        m_textTranslationButton->setBusy(m_recognition.text.streaming ||
+                                         (translationActive && m_recognition.progress.ocr));
     }
-    refreshActionToolGroups();
 }
 
 bool ScreenshotToolPalette::addMainHistoryButtons(const Options& options, QBoxLayout* layout) {
@@ -6909,24 +6911,20 @@ bool ScreenshotToolPalette::addMainSecondaryButtons(const Options& options, QBox
         hasButton = true;
     };
 
-    if (options.showImageEditingStripTools) {
-        static_assert(std::size(kImageEditingStripButtons) ==
+    if (options.actionToolsLayoutKind ==
+        snow_shot::storage::ScreenshotToolbarLayoutKind::ImageEditingActionTools) {
+        static_assert(std::size(toolbar_layout::imageEditingStripTools) ==
                       std::tuple_size_v<decltype(m_imageEditingStripButtons)>);
         for (std::size_t i = 0; i < m_imageEditingStripButtons.size(); ++i) {
-            const auto& definition = kImageEditingStripButtons[i];
-            auto* button = addToolButton(definition.text, definition.icon({}));
-            button->setObjectName(definition.objectName);
+            const auto& strip = toolbar_layout::imageEditingStripTools[i];
+            auto* button = addToolButton(strip.label, toolbar_layout::icon(strip.icon));
+            button->setObjectName(QString::fromLatin1(strip.objectName));
             button->setCheckable(true);
             button->setCheckedUsesActiveStyle(false);
             m_imageEditingStripButtons[i] = button;
             addButton(button);
             connect(button, &adqt::widgets::AdButton::clicked, this,
-                    [this, mode = definition.mode](bool checked) {
-                        if (checked)
-                            emit imageEditingStripToolRequested(mode);
-                        else
-                            activateDefaultToolbarTool();
-                    });
+                    [this, id = QString::fromLatin1(strip.id)] { activateActionTool(id); });
         }
     }
 
@@ -6949,7 +6947,6 @@ bool ScreenshotToolPalette::addMainSecondaryButtons(const Options& options, QBox
             activateActionTool(m_tableButton->property("screenshotToolbarItemId").toString());
         });
         refreshTableQrTrigger();
-        updateTableQrBusy();
     } else if ((options.showTableTool && snow_shot::app::edition::tableRecognition)) {
         m_tableQrEntryTool = Tool::Table;
         m_tableButton =
@@ -7005,7 +7002,9 @@ bool ScreenshotToolPalette::addMainSecondaryButtons(const Options& options, QBox
         addButton(m_pinButton);
         connect(m_pinButton, &adqt::widgets::AdButton::clicked, this,
                 [this]() { activateActionTool(QStringLiteral("pin-to-screen")); });
-        if (snow_shot::app::editionActionToolAvailable(QStringLiteral("pin-window-to-screen"))) {
+        if (options.actionToolsLayoutKind ==
+                snow_shot::storage::ScreenshotToolbarLayoutKind::ActionTools &&
+            snow_shot::app::editionActionToolAvailable(QStringLiteral("pin-window-to-screen"))) {
             m_pinWindowButton =
                 addActionButton("Pin window to screen", custom_outlined_icons::PinWindowToScreen());
             applyScreenshotShortcutTooltip(m_pinWindowButton,
@@ -7333,6 +7332,8 @@ void ScreenshotToolPalette::addMainActionButtons(const Options& options, QBoxLay
             addActionButton("Copy to clipboard", options.copyButtonWithNeutralIcon
                                                      ? outlined_icons::Copy()
                                                      : primaryIcon(outlined_icons::Copy()));
+        m_copyButton->setObjectName(QStringLiteral("screenshotCopyButton"));
+        m_copyButton->setBusyDelayMs(200);
         applyScreenshotShortcutTooltip(m_copyButton, QStringLiteral("Copy to clipboard"),
                                        QStringLiteral("copy_to_clipboard"));
         addButton(m_copyButton);
@@ -7377,9 +7378,16 @@ void ScreenshotToolPalette::synchronizeFilterModeGroups(Tool tool) {
 void ScreenshotToolPalette::refreshFilterEditorMetrics(FilterEditor& editor) {
     ScreenshotToolPaletteButtonMetrics metrics = styleButtonMetrics(m_physicalScale);
     metrics.scope = editor.controls;
-    ScreenshotToolPaletteSelectEditor typeSelectEditor;
-    typeSelectEditor.select = editor.typeSelect;
-    configureScreenshotToolPaletteSelectEditor(typeSelectEditor, metrics);
+    for (auto* select : {editor.typeSelect, editor.fillRegionsSelect}) {
+        ScreenshotToolPaletteSelectEditor selectEditor{select};
+        configureScreenshotToolPaletteSelectEditor(selectEditor, metrics);
+    }
+    refreshFilterIntensityMetrics(editor);
+}
+
+void ScreenshotToolPalette::refreshFilterIntensityMetrics(FilterEditor& editor) {
+    ScreenshotToolPaletteButtonMetrics metrics = styleButtonMetrics(m_physicalScale);
+    metrics.scope = editor.controls;
     ScreenshotToolPaletteSliderEditor intensityEditor;
     intensityEditor.icon = editor.intensityIcon;
     intensityEditor.slider = editor.intensitySlider;
@@ -7387,9 +7395,19 @@ void ScreenshotToolPalette::refreshFilterEditorMetrics(FilterEditor& editor) {
     intensityEditor.baseIconSize = COMPACT_SLIDER_ICON_SIZE;
     intensityEditor.baseSliderWidth = COMPACT_SLIDER_WIDTH;
     configureScreenshotToolPaletteSliderEditor(intensityEditor, metrics);
+    updateFilterIntensityIcon(editor);
 }
 
-void ScreenshotToolPalette::refreshFilterEditorState(FilterEditor& editor, bool refreshWidth) {
+void ScreenshotToolPalette::refreshFilterEditors() {
+    for (auto* editor : {&m_filterEditor, &m_brushFilterEditor, &m_autoFilterEditor}) {
+        if (editor->controls)
+            refreshFilterEditorState(*editor);
+    }
+    // The active row owns the shared width editor, including in non-brush modes.
+    updateBrushFilterStrokeWidthControls();
+}
+
+void ScreenshotToolPalette::refreshFilterEditorState(FilterEditor& editor) {
     const SnowCanvasFilterStyle& style = filterStyleForEditor(editor);
     const quint32 mixed = m_styleControls->styleState().filterStyleMixed;
     const bool mixedType = (mixed & SnowCanvasFilterStylePropertyType) != 0;
@@ -7400,7 +7418,7 @@ void ScreenshotToolPalette::refreshFilterEditorState(FilterEditor& editor, bool 
         if (mixedType) {
             editor.typeSelect->setCurrentIndex(-1);
         } else {
-            editor.typeSelect->setCurrentData(static_cast<int>(style.type),
+            editor.typeSelect->setCurrentData(mosaicTypeValue(style),
                                               adqt::widgets::AdSelect::DefaultValueRole);
         }
     }
@@ -7411,14 +7429,29 @@ void ScreenshotToolPalette::refreshFilterEditorState(FilterEditor& editor, bool 
             QStringLiteral("%1%").arg(editor.intensitySlider->value()));
         editor.intensitySlider->setProperty("mixed",
                                             (mixed & SnowCanvasFilterStylePropertyStrength) != 0);
-        editor.intensitySlider->setEnabled((mixed & SnowCanvasFilterStyleMixedContainsSmartErase) ==
-                                               0 &&
-                                           (mixedType || filterTypeSupportsIntensity(style.type)));
     }
+    updateFilterValueEditor(editor);
+}
+
+void ScreenshotToolPalette::updateFilterValueEditor(FilterEditor& editor) {
+    if (!editor.colorEditor || !editor.intensitySlider)
+        return;
+    const auto& style = filterStyleForEditor(editor);
+    const quint32 mixed = m_styleControls->styleState().filterStyleMixed;
+    const bool mixedType = (mixed & SnowCanvasFilterStylePropertyType) != 0;
+    const bool solid = !mixedType && style.solidFill;
+    editor.intensitySlider->parentWidget()->setVisible(!solid);
+    editor.intensitySlider->setEnabled(!solid &&
+                                       (mixed & (SnowCanvasFilterStyleMixedContainsSmartErase |
+                                                 SnowCanvasFilterStyleMixedContainsSolidFill)) ==
+                                           0 &&
+                                       (mixedType || filterTypeSupportsIntensity(style.type)));
+    editor.colorEditor->rootWidget()->setVisible(solid);
+    if (solid && !editor.colorEditor->isInteracting())
+        editor.colorEditor->update(style.solidFillColor,
+                                   (mixed & SnowCanvasFilterStylePropertyColor) != 0);
     updateFilterIntensityIcon(editor);
-    if (refreshWidth && editor.tool == Tool::BrushFilter) {
-        updateBrushFilterStrokeWidthControls();
-    }
+    applyCumulativeStyleLayoutMetrics(editor.controls);
 }
 
 QWidget* ScreenshotToolPalette::createStyleModeSelector(
@@ -7448,21 +7481,69 @@ QWidget* ScreenshotToolPalette::createStyleModeSelector(
     return editor.container;
 }
 
-ScreenshotToolPalette::FilterEditor
-ScreenshotToolPalette::createFilterEditor(const FilterEditorConfig& config) {
-    const Tool tool = config.tool;
+ScreenshotToolPalette::FilterEditor& ScreenshotToolPalette::filterEditorForTool(Tool tool) {
+    if (tool == Tool::BrushFilter)
+        return m_brushFilterEditor;
+    if (tool == Tool::AutoFilter)
+        return m_autoFilterEditor;
+    Q_ASSERT(tool == Tool::RectangleFilter);
+    return m_filterEditor;
+}
+
+void ScreenshotToolPalette::createFilterEditor(Tool tool,
+                                               const ScreenshotToolPaletteStyleFamilyHost& host) {
     ScreenshotToolPaletteFilterCallbacks callbacks;
-    callbacks.setType = [this, tool](int typeValue) {
-        FilterEditor& target = tool == Tool::BrushFilter  ? m_brushFilterEditor
-                               : tool == Tool::AutoFilter ? m_autoFilterEditor
-                                                          : m_filterEditor;
+    callbacks.setType = [this, tool](std::optional<SnowCanvasFilterType> effect) {
+        FilterEditor& target = filterEditorForTool(tool);
         SnowCanvasFilterStyle& style = filterStyleForEditor(target);
-        style.type = static_cast<SnowCanvasFilterType>(typeValue);
-        if (target.intensitySlider != nullptr) {
-            target.intensitySlider->setEnabled(filterTypeSupportsIntensity(style.type));
+        auto& state = m_styleControls->styleState();
+        const bool wasSolid =
+            style.solidFill && !(state.filterStyleMixed & SnowCanvasFilterStylePropertyType);
+        style.solidFill = !effect.has_value();
+        style.type = effect.value_or(SnowCanvasFilterType::Mosaic);
+        if (style.solidFill)
+            style.solidFillColor = state.creationRectangleFilterStyle.solidFillColor;
+        state.filterStyleMixed &=
+            ~(SnowCanvasFilterStylePropertyType | SnowCanvasFilterStyleMixedContainsSolidFill |
+              SnowCanvasFilterStyleMixedContainsSmartErase);
+        updateFilterValueEditor(target);
+        if (wasSolid != style.solidFill) {
+            updateStyleToolbarGeometryOnly();
+            emit visibleContentChanged();
         }
-        updateFilterIntensityIcon(target);
         notifyFilterStyleChanged(style, SnowCanvasFilterStylePropertyType);
+    };
+    callbacks.previewColor = [this, tool](const QColor& color) {
+        const auto& state = m_styleControls->styleState();
+        if (!color.isValid() || !m_stylePreviewHandler ||
+            (state.filterStyleMixed & SnowCanvasFilterStylePropertyType) ||
+            (state.filterStyleSource != SnowCanvasStyleToolbarSource::SelectedPenFilter &&
+             state.filterStyleSource != SnowCanvasStyleToolbarSource::SelectedRectangleFilter))
+            return;
+        FilterEditor& target = filterEditorForTool(tool);
+        auto style = filterStyleForEditor(target);
+        if (!style.solidFill)
+            return;
+        style.solidFillColor = color;
+        m_filterColorPreviewPicker = target.colorEditor->picker();
+        m_stylePreviewHandler(filterStyleEdit(style, SnowCanvasFilterStylePropertyColor));
+    };
+    callbacks.setColor = [this, tool](const QColor& color) {
+        if (std::exchange(m_filterColorPreviewPicker, {}) && m_finishStylePreview &&
+            !m_finishStylePreview())
+            return;
+        FilterEditor& target = filterEditorForTool(tool);
+        auto& state = m_styleControls->styleState();
+        auto& style = filterStyleForEditor(target);
+        if (!color.isValid() || !style.solidFill ||
+            (state.filterStyleMixed & SnowCanvasFilterStylePropertyType) ||
+            (color == style.solidFillColor &&
+             !(state.filterStyleMixed & SnowCanvasFilterStylePropertyColor)))
+            return;
+        state.filterStyleMixed &= ~SnowCanvasFilterStylePropertyColor;
+        state.rectangleFilterStyle.solidFillColor = state.brushFilterStyle.solidFillColor = color;
+        target.colorEditor->update(color, false);
+        notifyFilterStyleChanged(style, SnowCanvasFilterStylePropertyColor);
     };
     callbacks.setStrength = [this](double strength) { setFilterStrength(strength); };
     const auto setBrushFilterWidth = [this, tool](double width) {
@@ -7474,54 +7555,46 @@ ScreenshotToolPalette::createFilterEditor(const FilterEditorConfig& config) {
         setBrushFilterWidth(m_styleControls->styleState().brushFilterStyle.strokeWidth + 1.0);
     };
 
-    ScreenshotToolPaletteFilterFamilyConfig familyConfig;
-    familyConfig.allowSmartErase = tool != Tool::AutoFilter;
-    familyConfig.controlsObjectName = config.controlsObjectName;
-    familyConfig.typeSelectObjectName = config.typeSelectObjectName;
-    familyConfig.intensityIconObjectName = config.intensityIconObjectName;
-    familyConfig.intensitySliderObjectName = config.intensitySliderObjectName;
-    familyConfig.includeStrokeWidth = config.includeStrokeWidth;
-    familyConfig.initialStrokeWidth =
-        config.tool == Tool::BrushFilter
-            ? m_styleControls->styleState().brushFilterStyle.strokeWidth
-            : m_styleControls->styleState().rectangleFilterStyle.strokeWidth;
-
-    ScreenshotToolPaletteStyleFamilyHost host;
-    host.registerRowLayout = [this](QBoxLayout* layout) {
-        m_styleControlLayouts.push_back(layout);
-    };
-    host.addGroupSeparator = [this](QBoxLayout* layout) {
-        addStyleToolbarSpacing(layout, STYLE_GROUP_SPACING);
-        layout->addWidget(createStyleToolbarSeparator(layout->parentWidget()));
-        addStyleToolbarSpacing(layout, STYLE_GROUP_SPACING);
-    };
-    host.addGroupSpacing = [this](QBoxLayout* layout) {
-        return addStyleToolbarSpacing(layout, STYLE_GROUP_SPACING);
-    };
-    host.createModeSelector =
-        [this, &modeGroups = m_filterModeGroups](
-            QWidget* parent, const QString& objectName, int initialId,
-            const QVector<ScreenshotToolPaletteStyleModeSelectorOption>& options) {
-            QVector<StyleModeOption> modes;
-            modes.reserve(options.size());
-            for (const ScreenshotToolPaletteStyleModeSelectorOption& option : options) {
-                modes.push_back({option.tooltip, option.icon, static_cast<Tool>(option.id)});
-            }
-            return createStyleModeSelector(parent, objectName, modes, static_cast<Tool>(initialId),
-                                           modeGroups);
-        };
-    host.rowItemSpacing = scaledMetric(STYLE_ITEM_SPACING);
-    const ScreenshotToolPaletteFilterFamilyResult familyResult = m_styleControls->buildFilterFamily(
-        familyConfig, callbacks, m_rectangleStylePanel, host, styleButtonMetrics(m_physicalScale));
-
-    FilterEditor editor;
-    editor.tool = config.tool;
+    const ScreenshotToolPaletteFilterFamilyResult familyResult =
+        m_styleControls->buildFilterFamily(static_cast<int>(tool), callbacks, m_rectangleStylePanel,
+                                           host, styleButtonMetrics(m_physicalScale));
+    FilterEditor& editor = filterEditorForTool(tool);
+    editor.tool = tool;
     editor.controls = familyResult.controls;
     editor.typeSelect = familyResult.typeSelect;
+    editor.fillRegionsSelect = familyResult.fillRegionsSelect;
+    editor.fillRegionsSelect->setEnabled(tool == Tool::AutoFilter && m_autoFilterAvailable);
+    connect(editor.fillRegionsSelect, &adqt::widgets::AdSelect::currentValueChanged,
+            editor.controls,
+            [this, tool, select = editor.fillRegionsSelect](const QVariant& value) {
+                if (!value.isValid())
+                    return;
+                const QString key = value.toString();
+                {
+                    const QSignalBlocker blocker(select);
+                    select->setCurrentValue(QVariant());
+                }
+                if (tool == Tool::AutoFilter && m_autoFilterAvailable)
+                    emit autoFilterCategoryRequested(key);
+            });
+    editor.colorEditor = familyResult.colorEditor;
+    auto* picker = editor.colorEditor->picker();
+    connect(picker, &adqt::widgets::AdColorPicker::popupVisibleChanged, editor.controls,
+            [this, tool, picker](bool visible) {
+                if (visible)
+                    return;
+                if (m_filterColorPreviewPicker == picker) {
+                    m_filterColorPreviewPicker.clear();
+                    if (m_cancelStylePreview)
+                        m_cancelStylePreview();
+                }
+                updateFilterValueEditor(filterEditorForTool(tool));
+            });
     editor.intensityIcon = familyResult.intensityIcon;
     editor.intensitySlider = familyResult.intensitySlider;
     refreshFilterEditorMetrics(editor);
-    return editor;
+    refreshFilterEditorState(editor);
+    registerStyleFamily(editor.controls, {tool});
 }
 
 void ScreenshotToolPalette::createSecondaryToolbarShell() {
@@ -7688,23 +7761,14 @@ void ScreenshotToolPalette::createRecordingExportSettingsToolbar() {
     m_recordCursorPopover->setPopupLayerMode(adqt::widgets::AdPopover::PopupLayerMode::QtTool);
     m_recordCursorPopover->setContentFactory(
         [this]() -> QWidget* {
-            auto* content = new QWidget;
-            content->setObjectName(QStringLiteral("screenRecordingCursorOptions"));
-            auto* options = new QVBoxLayout(content);
-            options->setContentsMargins(0, 0, 0, 0);
-            options->setSpacing(scaledMetric(8));
-            m_recordHighlightCheckbox = new adqt::widgets::AdCheckbox(content);
-            m_recordClicksCheckbox = new adqt::widgets::AdCheckbox(content);
-            m_recordScrollingCheckbox = new adqt::widgets::AdCheckbox(content);
-            m_recordHighlightCheckbox->setObjectName(
-                QStringLiteral("screenRecordingMouseHighlight"));
-            m_recordClicksCheckbox->setObjectName(
-                QStringLiteral("screenRecordingRecordMouseClicks"));
-            m_recordScrollingCheckbox->setObjectName(
-                QStringLiteral("screenRecordingRecordMouseScrolling"));
-            options->addWidget(m_recordHighlightCheckbox);
-            options->addWidget(m_recordClicksCheckbox);
-            options->addWidget(m_recordScrollingCheckbox);
+            auto* content =
+                createRecordingOptionsContent(QStringLiteral("screenRecordingCursorOptions"));
+            m_recordHighlightCheckbox =
+                addRecordingCheckbox(content, QStringLiteral("screenRecordingMouseHighlight"));
+            m_recordClicksCheckbox =
+                addRecordingCheckbox(content, QStringLiteral("screenRecordingRecordMouseClicks"));
+            m_recordScrollingCheckbox = addRecordingCheckbox(
+                content, QStringLiteral("screenRecordingRecordMouseScrolling"));
             refreshRecordingMouseOptions();
             connect(m_recordHighlightCheckbox, &QAbstractButton::toggled, this, [this](bool value) {
                 setRecordingMouseHighlightEnabled(value);
@@ -7736,27 +7800,16 @@ void ScreenshotToolPalette::createRecordingExportSettingsToolbar() {
     m_recordKeyboardPopover->setPopupLayerMode(adqt::widgets::AdPopover::PopupLayerMode::QtTool);
     m_recordKeyboardPopover->setContentFactory(
         [this]() -> QWidget* {
-            auto* content = new QWidget;
-            content->setObjectName(QStringLiteral("screenRecordingKeyboardOptions"));
-            auto* options = new QVBoxLayout(content);
-            options->setContentsMargins(0, 0, 0, 0);
-            options->setSpacing(scaledMetric(8));
-            m_recordNumberKeysCheckbox = new adqt::widgets::AdCheckbox(content);
-            m_recordLettersAndSymbolsCheckbox = new adqt::widgets::AdCheckbox(content);
-            m_recordControlKeysCheckbox = new adqt::widgets::AdCheckbox(content);
-            m_recordPreserveKeyboardShortcutsCheckbox = new adqt::widgets::AdCheckbox(content);
-            m_recordNumberKeysCheckbox->setObjectName(
-                QStringLiteral("screenRecordingRecordNumberKeys"));
-            m_recordLettersAndSymbolsCheckbox->setObjectName(
-                QStringLiteral("screenRecordingRecordLettersAndSymbols"));
-            m_recordControlKeysCheckbox->setObjectName(
-                QStringLiteral("screenRecordingRecordControlKeys"));
-            m_recordPreserveKeyboardShortcutsCheckbox->setObjectName(
-                QStringLiteral("screenRecordingPreserveKeyboardShortcuts"));
-            options->addWidget(m_recordNumberKeysCheckbox);
-            options->addWidget(m_recordLettersAndSymbolsCheckbox);
-            options->addWidget(m_recordControlKeysCheckbox);
-            options->addWidget(m_recordPreserveKeyboardShortcutsCheckbox);
+            auto* content =
+                createRecordingOptionsContent(QStringLiteral("screenRecordingKeyboardOptions"));
+            m_recordNumberKeysCheckbox =
+                addRecordingCheckbox(content, QStringLiteral("screenRecordingRecordNumberKeys"));
+            m_recordLettersAndSymbolsCheckbox = addRecordingCheckbox(
+                content, QStringLiteral("screenRecordingRecordLettersAndSymbols"));
+            m_recordControlKeysCheckbox =
+                addRecordingCheckbox(content, QStringLiteral("screenRecordingRecordControlKeys"));
+            m_recordPreserveKeyboardShortcutsCheckbox = addRecordingCheckbox(
+                content, QStringLiteral("screenRecordingPreserveKeyboardShortcuts"));
             refreshRecordingKeyboardOptions();
             connect(m_recordNumberKeysCheckbox, &QAbstractButton::toggled, this,
                     [this](bool value) {
@@ -7805,23 +7858,14 @@ void ScreenshotToolPalette::createRecordingExportSettingsToolbar() {
     m_recordFollowMousePopover->setPopupLayerMode(adqt::widgets::AdPopover::PopupLayerMode::QtTool);
     m_recordFollowMousePopover->setContentFactory(
         [this]() -> QWidget* {
-            auto* content = new QWidget;
-            content->setObjectName(QStringLiteral("screenRecordingFollowMouseOptions"));
-            auto* options = new QVBoxLayout(content);
-            options->setContentsMargins(0, 0, 0, 0);
-            options->setSpacing(scaledMetric(8));
-            m_recordFollowMouseSmoothMovementCheckbox = new adqt::widgets::AdCheckbox(content);
-            m_recordFollowMouseSmoothMovementCheckbox->setObjectName(
-                QStringLiteral("screenRecordingFollowMouseSmoothMovement"));
-            m_recordFollowMouseReduceJitterCheckbox = new adqt::widgets::AdCheckbox(content);
-            m_recordFollowMouseReduceJitterCheckbox->setObjectName(
-                QStringLiteral("screenRecordingFollowMouseReduceJitter"));
-            m_recordFollowMouseOptimizeFullScreenCheckbox = new adqt::widgets::AdCheckbox(content);
-            m_recordFollowMouseOptimizeFullScreenCheckbox->setObjectName(
-                QStringLiteral("screenRecordingFollowMouseOptimizeFullScreen"));
-            options->addWidget(m_recordFollowMouseSmoothMovementCheckbox);
-            options->addWidget(m_recordFollowMouseReduceJitterCheckbox);
-            options->addWidget(m_recordFollowMouseOptimizeFullScreenCheckbox);
+            auto* content =
+                createRecordingOptionsContent(QStringLiteral("screenRecordingFollowMouseOptions"));
+            m_recordFollowMouseSmoothMovementCheckbox = addRecordingCheckbox(
+                content, QStringLiteral("screenRecordingFollowMouseSmoothMovement"));
+            m_recordFollowMouseReduceJitterCheckbox = addRecordingCheckbox(
+                content, QStringLiteral("screenRecordingFollowMouseReduceJitter"));
+            m_recordFollowMouseOptimizeFullScreenCheckbox = addRecordingCheckbox(
+                content, QStringLiteral("screenRecordingFollowMouseOptimizeFullScreen"));
             refreshRecordingFollowMouseOptions();
             connect(m_recordFollowMouseSmoothMovementCheckbox, &QAbstractButton::toggled, this,
                     [this](bool enabled) {
@@ -7862,15 +7906,11 @@ void ScreenshotToolPalette::createRecordingExportSettingsToolbar() {
     m_recordWebcamPopover->setPopupLayerMode(adqt::widgets::AdPopover::PopupLayerMode::QtTool);
     m_recordWebcamPopover->setContentFactory(
         [this]() -> QWidget* {
-            auto* content = new QWidget;
-            auto* options = new QVBoxLayout(content);
-            options->setContentsMargins(0, 0, 0, 0);
-            m_recordWebcamSquareRadio = new adqt::widgets::AdRadio(content);
-            m_recordWebcamSquareRadio->setObjectName(QStringLiteral("screenRecordingWebcamSquare"));
-            m_recordWebcamCircleRadio = new adqt::widgets::AdRadio(content);
-            m_recordWebcamCircleRadio->setObjectName(QStringLiteral("screenRecordingWebcamCircle"));
-            options->addWidget(m_recordWebcamSquareRadio);
-            options->addWidget(m_recordWebcamCircleRadio);
+            auto* content = createRecordingOptionsContent();
+            m_recordWebcamSquareRadio =
+                addRecordingRadio(content, QStringLiteral("screenRecordingWebcamSquare"));
+            m_recordWebcamCircleRadio =
+                addRecordingRadio(content, QStringLiteral("screenRecordingWebcamCircle"));
             refreshRecordingWebcamOptions();
             setRecordingWebcamShape(m_recordingWebcamShape);
             connect(m_recordWebcamCircleRadio, &QAbstractButton::toggled, this,
@@ -7908,19 +7948,12 @@ void ScreenshotToolPalette::createRecordingExportSettingsToolbar() {
         adqt::widgets::AdPopover::PopupLayerMode::QtTool);
     m_recordPostProcessingPopover->setContentFactory(
         [this]() -> QWidget* {
-            auto* content = new QWidget;
-            content->setObjectName(QStringLiteral("screenRecordingPostProcessingOptions"));
-            auto* options = new QVBoxLayout(content);
-            options->setContentsMargins(0, 0, 0, 0);
-            options->setSpacing(scaledMetric(8));
-            m_recordProgressBarRadio = new adqt::widgets::AdRadio(content);
-            m_recordProgressBarRadio->setObjectName(
-                QStringLiteral("screenRecordingShowProgressBar"));
-            m_recordPlaybackTimeRadio = new adqt::widgets::AdRadio(content);
-            m_recordPlaybackTimeRadio->setObjectName(
-                QStringLiteral("screenRecordingShowPlaybackTime"));
-            options->addWidget(m_recordProgressBarRadio);
-            options->addWidget(m_recordPlaybackTimeRadio);
+            auto* content = createRecordingOptionsContent(
+                QStringLiteral("screenRecordingPostProcessingOptions"));
+            m_recordProgressBarRadio =
+                addRecordingRadio(content, QStringLiteral("screenRecordingShowProgressBar"));
+            m_recordPlaybackTimeRadio =
+                addRecordingRadio(content, QStringLiteral("screenRecordingShowPlaybackTime"));
             refreshRecordingPostProcessingOptions();
             connect(m_recordPlaybackTimeRadio, &QAbstractButton::toggled, this,
                     [this](bool checked) {
@@ -8071,8 +8104,10 @@ bool ScreenshotToolPalette::ensureRecordingEffectSettingsModal() {
                 m_recordSettingsModal = nullptr;
                 m_recordSettingsForm = nullptr;
                 m_recordTrailDurationInput = nullptr;
+                m_recordMouseEffectsFrameRateInput = nullptr;
                 m_recordKeyboardSizeInput = nullptr;
                 m_recordWebcamSizeInput = nullptr;
+                m_recordWebcamFrameRateInput = nullptr;
                 m_recordKeyboardBackgroundPicker = nullptr;
                 m_recordKeyboardForegroundPicker = nullptr;
                 // finalizeClose() still inspects the modal after emitting finished,
@@ -8115,6 +8150,16 @@ bool ScreenshotToolPalette::ensureRecordingEffectSettingsModal() {
                 setRecordingWebcamSize(qRound(value));
                 if (previous != m_recordingWebcamSize)
                     emit recordingWebcamSizeChanged(m_recordingWebcamSize);
+            });
+    m_recordWebcamFrameRateInput =
+        addNumber(QStringLiteral("screenRecordingWebcamFrameRate"), tr("Webcam frame rate"),
+                  QStringLiteral("webcamFrameRate"), 1, 30, 1, m_recordingWebcamFrameRate);
+    connect(m_recordWebcamFrameRateInput, &adqt::widgets::AdInputNumber::valueChanged, this,
+            [this](double value) {
+                const int previous = m_recordingWebcamFrameRate;
+                setRecordingWebcamFrameRate(qRound(value));
+                if (previous != m_recordingWebcamFrameRate)
+                    emit recordingWebcamFrameRateChanged(m_recordingWebcamFrameRate);
             });
     m_recordKeyboardSizeInput =
         addNumber(QStringLiteral("screenRecordingKeyboardSize"), tr("Keyboard size"),
@@ -8167,6 +8212,17 @@ bool ScreenshotToolPalette::ensureRecordingEffectSettingsModal() {
                     emit recordingMouseHighlightRadiusChanged(m_recordingMouseHighlightRadius);
                 }
             });
+    m_recordMouseEffectsFrameRateInput = addNumber(
+        QStringLiteral("screenRecordingMouseEffectsFrameRate"), tr("Mouse effects frame rate"),
+        QStringLiteral("mouseEffectsFrameRate"), kMouseEffectsFrameRateMinimum,
+        kMouseEffectsFrameRateMaximum, 1, m_recordingMouseEffectsFrameRate);
+    connect(m_recordMouseEffectsFrameRateInput, &adqt::widgets::AdInputNumber::valueChanged, this,
+            [this](double value) {
+                const int previous = m_recordingMouseEffectsFrameRate;
+                setRecordingMouseEffectsFrameRate(qRound(value));
+                if (previous != m_recordingMouseEffectsFrameRate)
+                    emit recordingMouseEffectsFrameRateChanged(m_recordingMouseEffectsFrameRate);
+            });
     m_recordHighlightSwatch = new QLabel(form);
     m_recordHighlightSwatch->setObjectName(QStringLiteral("screenRecordingMouseHighlightSwatch"));
     m_recordHighlightSwatch->setAccessibleName(tr("Mouse highlight preview"));
@@ -8212,12 +8268,14 @@ bool ScreenshotToolPalette::ensureRecordingEffectSettingsModal() {
     };
     place(QStringLiteral("duration"), 0, 0);
     place(QStringLiteral("webcamSize"), 1, 0);
+    place(QStringLiteral("webcamFrameRate"), 1, 1);
     place(QStringLiteral("keyboardSize"), 2, 0);
     place(QStringLiteral("background"), 2, 1);
     place(QStringLiteral("foreground"), 3, 0);
     place(QStringLiteral("highlightColor"), 4, 0);
     place(QStringLiteral("highlightRadius"), 4, 1);
-    place(QStringLiteral("highlightPreview"), 5, 0);
+    place(QStringLiteral("mouseEffectsFrameRate"), 5, 0);
+    place(QStringLiteral("highlightPreview"), 5, 1);
     place(QStringLiteral("progressBarSize"), 6, 0);
     place(QStringLiteral("progressBarColor"), 6, 1);
     static_cast<QVBoxLayout*>(form->layout())->addLayout(grid);
@@ -8272,6 +8330,17 @@ void ScreenshotToolPalette::refreshRecordingEffectSettingsModalText() {
     m_recordHighlightRadiusInput->setSuffixText(tr("px"));
     m_recordSettingsForm->field(QStringLiteral("highlightRadius"))
         ->setLabel(tr("Mouse highlight radius"));
+    const auto mouseRateLabel = tr("Mouse effects frame rate");
+    const auto mouseRateDescription =
+        tr("Set how often mouse positions are sampled for effects such as trails. Sampling runs "
+           "at least as fast as video");
+    auto* mouseRateField = m_recordSettingsForm->field(QStringLiteral("mouseEffectsFrameRate"));
+    mouseRateField->setLabel(mouseRateLabel);
+    mouseRateField->setTooltipText(mouseRateDescription);
+    m_recordMouseEffectsFrameRateInput->setAccessibleName(mouseRateLabel);
+    m_recordMouseEffectsFrameRateInput->setAccessibleDescription(mouseRateDescription);
+    m_recordMouseEffectsFrameRateInput->setToolTip(mouseRateDescription);
+    m_recordMouseEffectsFrameRateInput->setSuffixText(tr("fps"));
     m_recordHighlightSwatch->setAccessibleName(tr("Mouse highlight preview"));
     m_recordSettingsForm->field(QStringLiteral("highlightColor"))
         ->setLabel(tr("Mouse highlight color"));
@@ -8283,6 +8352,10 @@ void ScreenshotToolPalette::refreshRecordingEffectSettingsModalText() {
     m_recordWebcamSizeInput->setAccessibleName(tr("Webcam size"));
     m_recordWebcamSizeInput->setSuffixText(tr("px"));
     m_recordSettingsForm->field(QStringLiteral("webcamSize"))->setLabel(tr("Webcam size"));
+    m_recordWebcamFrameRateInput->setAccessibleName(tr("Webcam frame rate"));
+    m_recordWebcamFrameRateInput->setSuffixText(tr("fps"));
+    m_recordSettingsForm->field(QStringLiteral("webcamFrameRate"))
+        ->setLabel(tr("Webcam frame rate"));
     m_recordKeyboardSizeInput->setAccessibleName(tr("Keyboard size"));
     m_recordKeyboardSizeInput->setSuffixText(tr("px"));
     m_recordTrailDurationInput->setSuffixText(tr("ms"));
@@ -8534,7 +8607,6 @@ void ScreenshotToolPalette::clearSecondaryResourceBindings() {
     m_filterEditor = {};
     m_brushFilterEditor = {};
     m_autoFilterEditor = {};
-    m_fillRegionsSelect = nullptr;
     m_activeStyleControlsWidget = nullptr;
     m_activeStyleTool.reset();
     m_shapeStyleGroupSeparator = nullptr;
@@ -8554,6 +8626,8 @@ void ScreenshotToolPalette::clearSecondaryResourceBindings() {
     m_textTranslateButton = nullptr;
     m_jumpToTranslationPageButton = nullptr;
     m_jumpToTranslationPageLeadingSpacer = nullptr;
+    m_copyAfterRecognitionCheckbox = nullptr;
+    m_copyAfterRecognitionSpacer = nullptr;
     m_textResetButton = nullptr;
     m_textSettingsButton = nullptr;
     m_tableMergeButton = nullptr;
@@ -8579,6 +8653,7 @@ void ScreenshotToolPalette::clearSecondaryResourceBindings() {
     m_scrollingRecognitionControls = nullptr;
     m_scrollingAutoScrollButton = nullptr;
     m_scrollingAutoScrollIntervalEditor = nullptr;
+    m_scrollingReverseDirectionCheckbox = nullptr;
     m_scrollingCaptureInterfaceCheckbox = nullptr;
     m_scrollingVerticalButton = nullptr;
     m_scrollingHorizontalButton = nullptr;
@@ -8611,9 +8686,6 @@ void ScreenshotToolPalette::clearSecondaryResourceBindings() {
     m_spotlightStyleControlsWidget = nullptr;
     m_textStyleControlsWidget = nullptr;
     m_sequenceNumberStyleControlsWidget = nullptr;
-    m_filterStyleControlsWidget = nullptr;
-    m_autoFilterStyleControlsWidget = nullptr;
-    m_brushFilterStyleControlsWidget = nullptr;
     m_eraserStyleControlsWidget = nullptr;
     m_brushEraserStyleControlsWidget = nullptr;
     m_watermarkStyleControlsWidget = nullptr;
@@ -8895,8 +8967,6 @@ bool ScreenshotToolPalette::evictStyleToolbarContentsExcept(QWidget* retainedCon
     clearRemoved(m_spotlightStyleControlsWidget);
     clearRemoved(m_textStyleControlsWidget);
     clearRemoved(m_sequenceNumberStyleControlsWidget);
-    clearRemoved(m_filterStyleControlsWidget);
-    clearRemoved(m_brushFilterStyleControlsWidget);
     clearRemoved(m_eraserStyleControlsWidget);
     clearRemoved(m_brushEraserStyleControlsWidget);
     clearRemoved(m_watermarkStyleControlsWidget);
@@ -8908,9 +8978,7 @@ bool ScreenshotToolPalette::evictStyleToolbarContentsExcept(QWidget* retainedCon
     }
     if (removedRows.contains(m_autoFilterEditor.controls)) {
         m_autoFilterEditor = {};
-        m_fillRegionsSelect = nullptr;
     }
-    clearRemoved(m_autoFilterStyleControlsWidget);
     // The pre-activation eviction retains no row. Both row pointers are then null,
     // which must not be mistaken for retaining Spotlight's controls.
     if (retainedControls == nullptr || retainedControls != m_spotlightStyleControlsWidget) {
@@ -9297,11 +9365,13 @@ void ScreenshotToolPalette::openCreateDrawTemplateModal() {
     }
     alert->hide();
 
+    adqt::widgets::AdModalService::Request modalOptions{};
+    modalOptions.windowModality = m_options.dialogModality;
     auto* modal = snow_shot::presentation::modal_window::create(
         m_drawTemplateSelect,
         m_watermarkTemplateModalOwnerWindow != nullptr ? m_watermarkTemplateModalOwnerWindow.data()
                                                        : m_drawTemplateSelect->window(),
-        {.windowModality = m_options.dialogModality});
+        std::move(modalOptions));
     modal->setObjectName(QStringLiteral("screenshotDrawTemplateCreateModal"));
     modal->setPreferredWidth(400);
     modal->setClosePolicy(adqt::widgets::AdModal::ClosePolicy::Manual);
@@ -9364,11 +9434,13 @@ void ScreenshotToolPalette::openDeleteDrawTemplateModal(int index) {
     }
     const QJsonObject target = m_drawTemplateRecords.at(index).toObject();
     m_deleteDrawTemplateName = target.value(QStringLiteral("name")).toString();
+    adqt::widgets::AdModalService::Request modalOptions{};
+    modalOptions.windowModality = m_options.dialogModality;
     auto* modal = snow_shot::presentation::modal_window::createConfirmation(
         m_drawTemplateSelect,
         m_watermarkTemplateModalOwnerWindow != nullptr ? m_watermarkTemplateModalOwnerWindow.data()
                                                        : m_drawTemplateSelect->window(),
-        {.windowModality = m_options.dialogModality});
+        std::move(modalOptions));
     modal->setObjectName(QStringLiteral("screenshotDrawTemplateDeleteModal"));
     modal->setPreferredWidth(400);
     modal->setClosePolicy(adqt::widgets::AdModal::ClosePolicy::Manual);
@@ -9438,7 +9510,7 @@ void ScreenshotToolPalette::retranslateDrawTemplateUi() {
 }
 
 void ScreenshotToolPalette::setShowOriginalImage(bool show) {
-    m_showOriginalImage = show;
+    m_recognition.showOriginalImage = show;
     if (m_showOriginalImageButton != nullptr) {
         setScreenshotToolPaletteButtonActive(m_showOriginalImageButton, show);
     }
@@ -9458,8 +9530,8 @@ void ScreenshotToolPalette::createShowOriginalImageButton() {
     m_selectActionLayout->insertWidget(0, m_showOriginalImageButton);
     m_selectActionLayout->insertSpacerItem(1, m_showOriginalImageSpacing);
     connect(m_showOriginalImageButton, &adqt::widgets::AdButton::clicked, this,
-            [this]() { emit showOriginalImageRequested(!m_showOriginalImage); });
-    setShowOriginalImage(m_showOriginalImage);
+            [this]() { emit showOriginalImageRequested(!m_recognition.showOriginalImage); });
+    setShowOriginalImage(m_recognition.showOriginalImage);
 }
 
 void ScreenshotToolPalette::createTextRecognitionActionFamily() {
@@ -9562,7 +9634,6 @@ void ScreenshotToolPalette::createTextRecognitionActionFamily() {
             return tr("Recognition: %1").arg(option.label);
         });
     syncTextRecognitionModelSelection();
-    setTextRecognitionModelAvailable(m_textRecognitionModelAvailable);
     m_selectActionLayout->addWidget(m_textRecognitionModelSelect);
     connect(m_textRecognitionModelSelect, &adqt::widgets::AdSelect::currentValueChanged, this,
             [this](const QVariant& value) {
@@ -9632,6 +9703,19 @@ void ScreenshotToolPalette::createTextRecognitionActionFamily() {
             });
     refreshTextTranslationServiceSelect();
 #endif
+    if (m_options.showCopyAfterRecognition) {
+        m_copyAfterRecognitionSpacer =
+            addStyleToolbarSpacing(m_selectActionLayout, STYLE_ITEM_SPACING);
+        m_copyAfterRecognitionCheckbox = new adqt::widgets::AdCheckbox(m_selectActionPanel);
+        m_copyAfterRecognitionCheckbox->setObjectName(
+            QStringLiteral("screenshotOcrCopyAfterRecognition"));
+        m_copyAfterRecognitionCheckbox->setFocusPolicy(Qt::NoFocus);
+        setCopyAfterRecognitionState(m_copyAfterRecognitionState);
+        m_selectActionLayout->addWidget(m_copyAfterRecognitionCheckbox);
+        connect(m_copyAfterRecognitionCheckbox, &adqt::widgets::AdCheckbox::clicked, this,
+                &ScreenshotToolPalette::copyAfterRecognitionClicked);
+        updateActionCheckboxMetrics();
+    }
     m_textActionSpacers.push_back(addStyleToolbarSpacing(m_selectActionLayout, STYLE_ITEM_SPACING));
     m_textResetButton = addButton("Reset", outlined_icons::Reload(),
                                   QStringLiteral("screenshotOcrTextResetButton"));
@@ -9662,30 +9746,29 @@ void ScreenshotToolPalette::createTextRecognitionActionFamily() {
     connect(m_textFormattingSelect, &adqt::widgets::AdSelect::currentValueChanged, this,
             [this](const QVariant& value) {
                 if (!m_replayingMaterializedState) {
+                    m_recognition.text.formatting = value.toString();
                     emit textFormattingRequested(value.toString());
                 }
             });
     connect(m_textPunctuationSelect, &adqt::widgets::AdSelect::currentValueChanged, this,
             [this](const QVariant& value) {
                 if (!m_replayingMaterializedState) {
+                    m_recognition.text.punctuation = value.toString();
                     emit textPunctuationRequested(value.toString());
                 }
             });
-    setTextEditingState(m_textResultAvailable, m_textEditing, m_textCanUndo, m_textCanRedo);
-    setTextTranslationState(m_textResultAvailable, m_textTranslating, m_textTranslationStreaming,
-                            m_textCanUndo, m_textCanRedo, m_textCanReset, m_textTranslationInImage);
-    setTextTransformSelections(m_textFormattingSelection, m_textPunctuationSelection);
+    refreshTextEditingControls();
     static_cast<void>(applyActiveToolSecondaryToolbarVisibility());
 }
 
 void ScreenshotToolPalette::setTextTranslationServices(const QVector<SnowShotChatModel>& models,
                                                        const QString& selection, bool loading) {
     if (m_textTranslationServices == models && m_textTranslationServiceSelection == selection &&
-        m_textTranslationServicesLoading == loading)
+        m_recognition.servicesLoading == loading)
         return;
     m_textTranslationServices = models;
     m_textTranslationServiceSelection = selection;
-    m_textTranslationServicesLoading = loading;
+    m_recognition.servicesLoading = loading;
     refreshTextTranslationServiceSelect();
 }
 
@@ -9698,8 +9781,7 @@ void ScreenshotToolPalette::refreshTextTranslationServiceSelect() {
         snow_shot::presentation::translationServiceOptions(m_textTranslationServices);
     m_textTranslationServiceSelect->setOptions(options);
     m_textTranslationServiceSelect->setCurrentValue(m_textTranslationServiceSelection);
-    m_textTranslationServiceSelect->setLoading(options.isEmpty() &&
-                                               m_textTranslationServicesLoading);
+    m_textTranslationServiceSelect->setLoading(options.isEmpty() && m_recognition.servicesLoading);
     m_textTranslationServiceSelect->setEnabled(!options.isEmpty());
     m_textTranslationServiceSelect->setAccessibleName(tr("Translation service"));
 #endif
@@ -9711,12 +9793,6 @@ void ScreenshotToolPalette::setTextTargetLanguage(const QString& language) {
         const QSignalBlocker blocker(m_textTargetLanguageSelect);
         m_textTargetLanguageSelect->setCurrentValue(language);
     }
-}
-
-void ScreenshotToolPalette::setTextRecognitionModelAvailable(bool available) {
-    m_textRecognitionModelAvailable = available;
-    if (m_textRecognitionModelSelect != nullptr)
-        m_textRecognitionModelSelect->setEnabled(available);
 }
 
 void ScreenshotToolPalette::syncTextRecognitionModelSelection() {
@@ -9742,20 +9818,6 @@ void ScreenshotToolPalette::setImageConversionEnabled(bool enabled) {
     refreshActionToolGroups();
 #else
     Q_UNUSED(enabled);
-#endif
-}
-
-void ScreenshotToolPalette::setImageConversionBusy(bool markdownBusy, bool htmlBusy) {
-#if SNOW_SHOT_ENABLE_IMAGE_CONVERSION
-    if (m_markdownButton != nullptr)
-        m_markdownButton->setBusy(markdownBusy);
-    if (m_htmlButton != nullptr) {
-        m_htmlButton->setBusy(htmlBusy);
-    }
-    refreshActionToolGroups();
-#else
-    Q_UNUSED(markdownBusy);
-    Q_UNUSED(htmlBusy);
 #endif
 }
 
@@ -9816,8 +9878,7 @@ void ScreenshotToolPalette::createTableRecognitionActionFamily() {
             &ScreenshotToolPalette::tableSplitRequested);
     connect(m_tableResetButton, &adqt::widgets::AdButton::clicked, this,
             &ScreenshotToolPalette::tableResetRequested);
-    setTableEditingState(m_tableEditingAvailable, m_tableCanUndo, m_tableCanRedo, m_tableCanMerge,
-                         m_tableCanSplit, m_tableCanReset);
+    refreshTableEditingControls();
 }
 #endif
 
@@ -9885,14 +9946,6 @@ void ScreenshotToolPalette::setRecognitionModelState(Tool tool,
     if (*stored == normalized)
         return;
     *stored = std::move(normalized);
-    if (tool == Tool::Document) {
-        if (m_documentButton)
-            m_documentButton->setBusy(stored->loading);
-        if (m_openDocumentFileButton)
-            m_openDocumentFileButton->setEnabled(!stored->loading &&
-                                                 !stored->effectiveModel.isEmpty());
-        refreshActionToolGroups();
-    }
     if (m_activeTool && recognitionModelStateForTool(*m_activeTool) == stored) {
         refreshRecognitionModelSelect();
     }
@@ -9979,7 +10032,8 @@ void ScreenshotToolPalette::refreshRecognitionModelSelect() {
     if (m_recognitionModelSelect->currentValue() != selectedValue) {
         m_recognitionModelSelect->setCurrentValue(selectedValue);
     }
-    m_recognitionModelSelect->setLoading(state.loading);
+    m_recognitionModelSelect->setLoading(
+        m_activeTool == Tool::Document ? m_recognition.progress.document : state.loading);
     m_recognitionModelSelect->setStatus(state.error.isEmpty() ? AdSelect::Status::None
                                                               : AdSelect::Status::Warning);
     const QString label = selectedLabel.isEmpty() ? placeholder : selectedLabel;
@@ -10228,7 +10282,6 @@ void ScreenshotToolPalette::createScrollingRecognitionActionFamily() {
     m_scrollingRecognitionControls->setObjectName(
         QStringLiteral("screenshotScrollingRecognitionMode"));
     auto* layout = new QHBoxLayout(m_scrollingRecognitionControls);
-    m_styleControlLayouts.push_back(layout);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
     m_scrollingVerticalButton = createScreenshotToolPaletteStyleActionButton(
@@ -10248,19 +10301,30 @@ void ScreenshotToolPalette::createScrollingRecognitionActionFamily() {
     layout->addWidget(m_scrollingAutoScrollButton);
     addStyleToolbarSpacing(layout, STYLE_ITEM_SPACING);
     m_scrollingAutoScrollIntervalEditor = createScreenshotToolPaletteIconNumericValueButton(
-        m_scrollingRecognitionControls, nullptr, custom_outlined_icons::AutoScrollInterval(),
-        m_scrollingAutoScrollIntervalMs, QStringLiteral("1000ms"),
-        actionButtonMetrics(m_physicalScale));
+        m_scrollingRecognitionControls, nullptr, {}, m_scrollingAutoScrollIntervalMs,
+        QStringLiteral("1000ms"), actionButtonMetrics(m_physicalScale));
     m_scrollingAutoScrollIntervalEditor->setObjectName(
         QStringLiteral("screenshotScrollingAutoScrollIntervalEditor"));
-    bindScreenshotToolPaletteNumericSlider(
-        m_scrollingAutoScrollIntervalEditor,
-        numericSliderConfig(
-            QT_TR_NOOP("Auto-scroll interval"), kScreenshotScrollingAutoScrollIntervalMinimum,
-            kScreenshotScrollingAutoScrollIntervalMaximum, [this](int milliseconds) {
-                setScrollingAutoScrollIntervalMs(milliseconds);
-                emit scrollingAutoScrollIntervalMsChanged(m_scrollingAutoScrollIntervalMs);
-            }));
+    auto intervalSlider = numericSliderConfig(
+        QT_TR_NOOP("Auto-scroll interval"), kScreenshotScrollingAutoScrollIntervalMinimum,
+        kScreenshotScrollingAutoScrollIntervalMaximum, [this](int milliseconds) {
+            setScrollingAutoScrollIntervalMs(milliseconds);
+            emit scrollingAutoScrollIntervalMsChanged(m_scrollingAutoScrollIntervalMs);
+        });
+    intervalSlider.createFooter = [this](QWidget* parent) {
+        auto* checkbox = new adqt::widgets::AdCheckbox(parent);
+        checkbox->setObjectName(QStringLiteral("screenshotScrollingReverseDirection"));
+        checkbox->setFocusPolicy(Qt::NoFocus);
+        m_scrollingReverseDirectionCheckbox = checkbox;
+        updateScrollingAutoScrollDirection();
+        connect(checkbox, &adqt::widgets::AdCheckbox::clicked, this, [this](bool checked) {
+            m_scrollingAutoScrollReversed = checked;
+            updateScrollingAutoScrollDirection();
+            emit scrollingAutoScrollReversedChanged(checked);
+        });
+        return checkbox;
+    };
+    bindScreenshotToolPaletteNumericSlider(m_scrollingAutoScrollIntervalEditor, intervalSlider);
     m_scrollingAutoScrollIntervalEditor->setValueSuffix(tr("ms", "Auto-scroll interval unit"));
     configureScreenshotToolPaletteScrollingIntervalEditor(m_scrollingAutoScrollIntervalEditor,
                                                           actionButtonMetrics(m_physicalScale));
@@ -10277,6 +10341,7 @@ void ScreenshotToolPalette::createScrollingRecognitionActionFamily() {
     m_scrollingCaptureInterfaceCheckbox->setObjectName(
         QStringLiteral("screenshotScrollingCaptureInterface"));
     m_scrollingCaptureInterfaceCheckbox->setFocusPolicy(Qt::NoFocus);
+    m_scrollingCaptureInterfaceCheckbox->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     m_scrollingCaptureInterfaceCheckbox->setChecked(m_scrollingCaptureInterface);
     layout->addWidget(m_scrollingCaptureInterfaceCheckbox);
     connect(m_scrollingCaptureInterfaceCheckbox, &adqt::widgets::AdCheckbox::clicked, this,
@@ -10340,7 +10405,7 @@ void ScreenshotToolPalette::createScrollingRecognitionActionFamily() {
     connect(m_scrollingEditButton, &adqt::widgets::AdButton::clicked, this,
             &ScreenshotToolPalette::scrollingImageEditingRequested);
     m_selectActionLayout->addWidget(m_scrollingRecognitionControls);
-    updateScrollingCaptureInterfaceMetrics();
+    updateActionCheckboxMetrics();
     connect(m_scrollingAutoScrollButton, &adqt::widgets::AdButton::clicked, this, [this]() {
         m_scrollingAutoScroll = !m_scrollingAutoScroll;
         updateScrollingRecognitionButtons();
@@ -10355,47 +10420,50 @@ void ScreenshotToolPalette::createScrollingRecognitionActionFamily() {
     updateScrollingRecognitionButtons();
 }
 
-void ScreenshotToolPalette::updateScrollingCaptureInterfaceMetrics() {
+void ScreenshotToolPalette::updateActionCheckboxMetrics() {
+    const auto updateCheckbox = [this](adqt::widgets::AdCheckbox* checkbox, const QString& label) {
+        checkbox->setText(label);
+        checkbox->setAccessibleName(label);
+        adqt::widgets::AdCheckbox::ComponentTokens tokens;
+        tokens.metrics.checkboxSize = scaledMetric(16);
+        tokens.metrics.labelFontScale = m_physicalScale;
+        tokens.metrics.labelPaddingInlineStart = scaledMetric(7);
+        tokens.metrics.labelPaddingInlineEnd = scaledMetric(4);
+        checkbox->setComponentTokens(tokens);
+        checkbox->setFixedHeight(scaledMetric(screenshot_action_toolbar::ControlSize));
+    };
+    const auto updateWidth = [this](QWidget* widget, int width) {
+        const int referenceWidth = qCeil((width + 1) / m_physicalScale);
+        stampScreenshotToolbarReferenceWidth(widget, referenceWidth);
+        for (StyleLayoutProfile& profile : m_styleLayoutProfiles) {
+            if (profile.owner != m_selectActionPanel)
+                continue;
+            for (StyleLayoutSegment& segment : profile.segments) {
+                if (segment.widget == widget)
+                    segment.referenceWidth = referenceWidth;
+            }
+        }
+    };
+
+    if (auto* checkbox = m_copyAfterRecognitionCheckbox) {
+        updateCheckbox(checkbox, tr("Copy immediately after recognition"));
+        updateWidth(checkbox, checkbox->sizeHint().width());
+    }
     auto* checkbox = m_scrollingCaptureInterfaceCheckbox;
     if (!checkbox)
         return;
-
-    constexpr int indicatorSize = 16;
-    constexpr int labelGap = 7;
-    constexpr int endPadding = 4;
-    const QString label = tr("Capture interface");
+    updateCheckbox(checkbox, tr("Capture interface"));
     const QString description =
         tr("When enabled, scrolling screenshots may include the screenshot toolbar and the "
            "scrolling screenshot thumbnail preview");
-    checkbox->setText(label);
-    checkbox->setAccessibleName(label);
     checkbox->setToolTip(description);
     checkbox->setAccessibleDescription(description);
 
-    auto tokens = adqt::widgets::AdCheckbox::ComponentTokens{};
-    tokens.metrics.checkboxSize = scaledMetric(indicatorSize);
-    tokens.metrics.labelPaddingInlineStart = scaledMetric(labelGap);
-    tokens.metrics.labelPaddingInlineEnd = scaledMetric(endPadding);
-    checkbox->setComponentTokens(tokens);
-    checkbox->setFixedHeight(actionButtonMetrics(m_physicalScale).buttonSize);
-
-    // Measure the themed font and the scaled indicator together. Leave one logical
-    // pixel for rounding when the row distributes its cumulative widths.
-    const int referenceWidth = qCeil((checkbox->sizeHint().width() + 1) / m_physicalScale);
-    const int rowWidth = actionButtonMetrics(1.0).buttonSize * 7 + referenceWidth +
-                         screenshotToolbarReferenceWidth(m_scrollingAutoScrollIntervalEditor) +
-                         STYLE_GROUP_SPACING * 13 + STYLE_ITEM_SPACING * 4 +
-                         TOOLBAR_SEPARATOR_WIDTH * 3;
-    stampScreenshotToolbarReferenceWidth(checkbox, referenceWidth);
-    stampScreenshotToolbarReferenceWidth(m_scrollingRecognitionControls, rowWidth);
-    for (StyleLayoutProfile& profile : m_styleLayoutProfiles) {
-        if (profile.owner != m_scrollingRecognitionControls && profile.owner != m_selectActionPanel)
-            continue;
-        for (StyleLayoutSegment& segment : profile.segments) {
-            if (segment.widget == checkbox || segment.widget == m_scrollingRecognitionControls)
-                segment.referenceWidth = screenshotToolbarReferenceWidth(segment.widget);
-        }
-    }
+    // Measure the row after its fixed controls and gaps have scaled. The expanding
+    // checkbox takes up rounding slack without moving pixels between separators.
+    auto* layout = m_scrollingRecognitionControls->layout();
+    layout->invalidate();
+    updateWidth(m_scrollingRecognitionControls, layout->sizeHint().width());
 }
 
 bool ScreenshotToolPalette::ensureStyleFamily(Tool tool) {
@@ -10472,18 +10540,13 @@ void ScreenshotToolPalette::createStyleFamily(Tool tool) {
             m_styleControlLayouts.push_back(layout);
         };
         host.addGroupSeparator = [this](QBoxLayout* layout) {
-            addStyleToolbarSpacing(layout, STYLE_GROUP_SPACING);
-            layout->addWidget(createStyleToolbarSeparator(layout->parentWidget()));
-            addStyleToolbarSpacing(layout, STYLE_GROUP_SPACING);
+            return addStyleToolbarGroupSeparator(layout);
         };
         host.addItemSpacing = [this](QBoxLayout* layout) {
             addStyleToolbarSpacing(layout, STYLE_ITEM_SPACING);
         };
         host.addGroupSpacing = [this](QBoxLayout* layout) {
             return addStyleToolbarSpacing(layout, STYLE_GROUP_SPACING);
-        };
-        host.insertGroupSpacing = [this](QBoxLayout* layout, int index) {
-            insertStyleToolbarSpacing(layout, index, STYLE_GROUP_SPACING);
         };
         host.createSeparator = [this](QWidget* parent, const QString& objectName) {
             QFrame* separator = createStyleToolbarSeparator(parent);
@@ -10506,8 +10569,7 @@ void ScreenshotToolPalette::createStyleFamily(Tool tool) {
         return host;
     };
 
-    if ((tool == Tool::Eraser || tool == Tool::RectangleEraser || tool == Tool::BrushEraser) &&
-        styleControlsForTool(tool) == nullptr) {
+    if (isEraserVariant(tool) && styleControlsForTool(tool) == nullptr) {
         const auto host = makeHost(m_eraserModeGroups);
         QWidget* controls = m_styleControls->buildEraserFamily(
             static_cast<int>(tool), m_rectangleStylePanel, host,
@@ -10529,7 +10591,7 @@ void ScreenshotToolPalette::createStyleFamily(Tool tool) {
             registerStyleFamily(controls, {Tool::BrushEraser});
         } else {
             m_eraserStyleControlsWidget = controls;
-            registerStyleFamily(controls, {Tool::Eraser, Tool::RectangleEraser});
+            registerStyleFamily(controls, {Tool::Eraser, Tool::RectangleEraser, Tool::SmartEraser});
         }
         return;
     }
@@ -10589,21 +10651,14 @@ void ScreenshotToolPalette::createStyleFamily(Tool tool) {
         registerStyleFamily(m_arrowStyleControlsWidget, {Tool::Arrow});
         return;
     }
-    if ((tool == Tool::RectangleHighlight && m_highlightStyleControlsWidget == nullptr) ||
-        (tool == Tool::BrushHighlight && m_brushHighlightStyleControlsWidget == nullptr)) {
-        SNOW_SHOT_TOOLBAR_PERF_SCOPE("palette.create_style_family.highlight");
-        const ScreenshotToolPaletteHighlightFamilyResult result =
-            m_styleControls->buildHighlightFamily(static_cast<int>(tool), m_rectangleStylePanel,
-                                                  makeHost(m_highlightModeGroups),
-                                                  styleButtonMetrics(m_physicalScale));
-        if (result.rectangleControls != nullptr) {
-            m_highlightStyleControlsWidget = result.rectangleControls;
-            registerStyleFamily(m_highlightStyleControlsWidget, {Tool::RectangleHighlight});
-        }
-        if (result.penControls != nullptr) {
-            m_brushHighlightStyleControlsWidget = result.penControls;
-            registerStyleFamily(m_brushHighlightStyleControlsWidget, {Tool::BrushHighlight});
-        }
+    if ((tool == Tool::RectangleHighlight || tool == Tool::BrushHighlight) &&
+        styleControlsForTool(tool) == nullptr) {
+        auto& controls = tool == Tool::RectangleHighlight ? m_highlightStyleControlsWidget
+                                                          : m_brushHighlightStyleControlsWidget;
+        controls = m_styleControls->buildHighlightFamily(
+            static_cast<int>(tool), m_rectangleStylePanel, makeHost(m_highlightModeGroups),
+            styleButtonMetrics(m_physicalScale));
+        registerStyleFamily(controls, {tool});
         return;
     }
     if (tool == Tool::Spotlight && m_spotlightStyleControlsWidget == nullptr) {
@@ -10656,83 +10711,10 @@ void ScreenshotToolPalette::createStyleFamily(Tool tool) {
         registerStyleFamily(m_sequenceNumberStyleControlsWidget, {Tool::SequenceNumber});
         return;
     }
-    if (tool == Tool::AutoFilter && m_autoFilterStyleControlsWidget == nullptr) {
-        m_autoFilterEditor = createFilterEditor(
-            {Tool::AutoFilter, QStringLiteral("screenshotAutoFilterStyleControls"),
-             QStringLiteral("screenshotAutoFilterTypeSelect"),
-             QStringLiteral("screenshotAutoFilterIntensityIcon"),
-             QStringLiteral("screenshotAutoFilterIntensitySlider"), false});
-        m_autoFilterStyleControlsWidget = m_autoFilterEditor.controls;
-        auto* layout = static_cast<QHBoxLayout*>(m_autoFilterStyleControlsWidget->layout());
-        layout->addWidget(createStyleToolbarSeparator(m_autoFilterStyleControlsWidget));
-        ScreenshotToolPaletteSelectEditorConfig config;
-        config.objectName = QStringLiteral("screenshotFillRegionsSelect");
-        config.placeholder = QStringLiteral("Fill regions");
-        config.accessibleName = QStringLiteral("Fill regions");
-        config.tooltip = QStringLiteral("Fill regions");
-        m_fillRegionsSelect =
-            createScreenshotToolPaletteSelectEditor(m_autoFilterStyleControlsWidget, config,
-                                                    styleButtonMetrics(m_physicalScale))
-                .select;
-        auto* model = new QStandardItemModel(m_fillRegionsSelect);
-        const char* keys[] = {"text", "text_in_box", "image",     "avatar",
-                              "icon", "message_box", "text_block"};
-        const char* labels[] = {QT_TRANSLATE_NOOP("ScreenshotToolPalette", "Text"),
-                                QT_TRANSLATE_NOOP("ScreenshotToolPalette", "Text in box"),
-                                QT_TRANSLATE_NOOP("ScreenshotToolPalette", "Image"),
-                                QT_TRANSLATE_NOOP("ScreenshotToolPalette", "Avatar"),
-                                QT_TRANSLATE_NOOP("ScreenshotToolPalette", "Icon"),
-                                QT_TRANSLATE_NOOP("ScreenshotToolPalette", "Message box"),
-                                QT_TRANSLATE_NOOP("ScreenshotToolPalette", "Text block")};
-        for (int i = 0; i < 7; ++i) {
-            const ScreenshotToolPaletteTranslationText text(labels[i]);
-            auto* item = new QStandardItem(text.translated());
-            setScreenshotToolPaletteItemTranslationSource(item, text);
-            item->setData(QString::fromLatin1(keys[i]), adqt::widgets::AdSelect::DefaultValueRole);
-            model->appendRow(item);
-        }
-        m_fillRegionsSelect->setModel(model);
-        m_fillRegionsSelect->setEnabled(m_autoFilterAvailable);
-        layout->addWidget(m_fillRegionsSelect);
-        connect(m_fillRegionsSelect, &adqt::widgets::AdSelect::currentValueChanged,
-                m_autoFilterStyleControlsWidget, [this](const QVariant& value) {
-                    if (!value.isValid()) {
-                        return;
-                    }
-                    if (m_autoFilterAvailable) {
-                        emit autoFilterCategoryRequested(value.toString());
-                    }
-                    if (m_fillRegionsSelect) {
-                        const QSignalBlocker blocker(m_fillRegionsSelect);
-                        m_fillRegionsSelect->setCurrentValue(QVariant());
-                    }
-                });
-        refreshFilterEditorState(m_autoFilterEditor, false);
-        registerStyleFamily(m_autoFilterStyleControlsWidget, {Tool::AutoFilter});
-        return;
-    }
-    if (tool == Tool::RectangleFilter && m_filterStyleControlsWidget == nullptr) {
+    if ((tool == Tool::AutoFilter || tool == Tool::RectangleFilter || tool == Tool::BrushFilter) &&
+        styleControlsForTool(tool) == nullptr) {
         SNOW_SHOT_TOOLBAR_PERF_SCOPE("palette.create_style_family.filter");
-        m_filterEditor = createFilterEditor(
-            {Tool::RectangleFilter, QStringLiteral("screenshotFilterStyleControls"),
-             QStringLiteral("screenshotFilterTypeSelect"),
-             QStringLiteral("screenshotFilterIntensityIcon"),
-             QStringLiteral("screenshotFilterIntensitySlider"), false});
-        m_filterStyleControlsWidget = m_filterEditor.controls;
-        refreshFilterEditorState(m_filterEditor, false);
-        registerStyleFamily(m_filterStyleControlsWidget, {Tool::RectangleFilter});
-        return;
-    }
-    if (tool == Tool::BrushFilter && m_brushFilterStyleControlsWidget == nullptr) {
-        SNOW_SHOT_TOOLBAR_PERF_SCOPE("palette.create_style_family.filter");
-        m_brushFilterEditor = createFilterEditor(
-            {Tool::BrushFilter, QStringLiteral("screenshotPenFilterStyleControls"),
-             QStringLiteral("screenshotPenFilterTypeSelect"),
-             QStringLiteral("screenshotPenFilterIntensityIcon"),
-             QStringLiteral("screenshotPenFilterIntensitySlider"), true});
-        m_brushFilterStyleControlsWidget = m_brushFilterEditor.controls;
-        refreshFilterEditorState(m_brushFilterEditor, true);
-        registerStyleFamily(m_brushFilterStyleControlsWidget, {Tool::BrushFilter});
+        createFilterEditor(tool, makeHost(m_filterModeGroups));
         return;
     }
     if (tool == Tool::Watermark && m_watermarkStyleControlsWidget == nullptr) {
@@ -11085,6 +11067,7 @@ void ScreenshotToolPalette::setActiveToolButton(adqt::widgets::AdButton* activeB
                                                            activeValue);
         }
     }
+    updateTextRecognitionBusy();
     refreshActionToolGroups();
     const int activeToolValue =
         m_activeTool.has_value() ? static_cast<int>(toolbarFacingDrawingTool(*m_activeTool)) : -1;
@@ -11153,7 +11136,7 @@ QWidget* ScreenshotToolPalette::styleControlsForTool(Tool tool) const {
 bool ScreenshotToolPalette::setStyleControlsActive(Tool tool) {
     SNOW_SHOT_TOOLBAR_PERF_SCOPE("palette.set_style_controls_active");
     synchronizeFilterModeGroups(tool);
-    if (tool == Tool::Eraser || tool == Tool::RectangleEraser || tool == Tool::BrushEraser) {
+    if (isEraserVariant(tool)) {
         for (auto* group : m_eraserModeGroups)
             if (group != nullptr)
                 group->setCheckedId(static_cast<int>(tool));
@@ -11199,14 +11182,15 @@ bool ScreenshotToolPalette::setStyleControlsActive(Tool tool) {
         m_rectangleStyleLayout->invalidate();
     }
     applyCumulativeStyleLayoutMetrics(m_activeStyleControlsWidget);
-    // The cumulative row sizing pass may round nested slider widths up or down
-    // to fit the row. Reapply the compact editor metrics so filter and
-    // spotlight sliders retain their explicit, shared width at every scale.
-    if (m_activeStyleControlsWidget == m_filterStyleControlsWidget) {
-        refreshFilterEditorMetrics(m_filterEditor);
-    } else if (m_activeStyleControlsWidget == m_brushFilterStyleControlsWidget) {
-        refreshFilterEditorMetrics(m_brushFilterEditor);
-    } else if (m_activeStyleControlsWidget == m_spotlightStyleControlsWidget) {
+    for (auto* editor : {&m_filterEditor, &m_brushFilterEditor, &m_autoFilterEditor}) {
+        if (editor->controls && m_activeStyleControlsWidget == editor->controls) {
+            // Preserve cumulative rounding for the selects and size only the nested slider.
+            refreshFilterIntensityMetrics(*editor);
+            // A prewarmed row may have been parked when the defaults changed.
+            updateBrushFilterStrokeWidthControls();
+        }
+    }
+    if (m_activeStyleControlsWidget == m_spotlightStyleControlsWidget) {
         ScreenshotToolPaletteSliderEditor spotlightEditor;
         spotlightEditor.icon = m_spotlightOpacityIcon;
         spotlightEditor.slider = m_spotlightOpacitySlider;
@@ -11664,22 +11648,16 @@ ScreenshotToolbarPlacementSnapshot ScreenshotToolPalette::buildPlacementSnapshot
 
 void ScreenshotToolPalette::setAutoFilterAvailable(bool available) {
     m_autoFilterAvailable = available;
-    if (m_fillRegionsSelect) {
-        m_fillRegionsSelect->setEnabled(available);
+    if (m_autoFilterEditor.fillRegionsSelect) {
+        m_autoFilterEditor.fillRegionsSelect->setEnabled(available);
     }
 }
 
-void ScreenshotToolPalette::setLatexState(bool enabled, bool busy) {
-#if SNOW_SHOT_ENABLE_LATEX_RECOGNITION
-    if (m_latexButton) {
+void ScreenshotToolPalette::setLatexEnabled(bool enabled) {
+    if (m_latexButton && m_latexButton->isEnabledTo(this) != enabled) {
         m_latexButton->setEnabled(enabled);
-        m_latexButton->setBusy(busy);
+        refreshActionToolGroups();
     }
-    refreshActionToolGroups();
-#else
-    Q_UNUSED(enabled);
-    Q_UNUSED(busy);
-#endif
 }
 
 void ScreenshotToolPalette::setRecordingMicrophoneGainDb(int gainDb) {
@@ -11710,8 +11688,9 @@ void ScreenshotToolPalette::setCloudUploadBusy(bool busy) {
     const auto settings = snow_shot::storage::CloudUploadConfigurationSettings().settings();
     const auto* config = settings.selected();
     if (m_cloudUploadButton) {
-        m_cloudUploadButton->setEnabled(!m_scrollingFileOnly && !busy && config &&
-                                        snow_shot::cloudUploadConfigurationUsable(*config));
+        m_cloudUploadButton->setEnabled(
+            m_imageAvailability == ScreenshotImageAvailability::Interactive && !busy && config &&
+            snow_shot::cloudUploadConfigurationUsable(*config));
         m_cloudUploadButton->setBusy(busy);
     }
     for (int i = 0; i < m_actionToolGroups.size(); ++i)

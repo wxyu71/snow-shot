@@ -6,9 +6,14 @@ Release version: **@VERSION@**
 
 Windows x64 full edition. Select the online or offline installer; the accompanying SHA-256 files and manifests describe the verified release assets. The two transaction update ZIPs and RSA-PSS signed latest-version.json are for the application updater, not portable editions.
 
-## Beta 3 candidate
+## Changes in Beta 4
 
-- Integrates the Community feature and upstream native candidate branches for Windows x64 acceptance.
+- Integrates all official upstream history through `f90b6963` (19 additional commits after `d2d7e97`), retaining both upstream and Community history.
+- Reconciles upstream scrolling-capture history with Community OCR history and retention, and keeps independent online OCR and translation setup.
+- Includes the OCR copy confirmation, safer return to the default storage directory, and lower capture/scrolling overhead from the latest upstream batch.
+- Retains the Windows x64 Community defaults, updater trust, and the exclusion of official accounts and paid-service integrations.
+- Adds undoable image transforms, faster scrolling registration and canvas updates, hardened overwrite confirmation, local app-data single-instance locking, native window resource reclamation, repeat-last-screenshot selection, and toolbar hover cleanup.
+- Includes the earlier Beta 3 candidate changes that were merged but not published.
 - Provides direct online and offline installer download links with SHA-256 sidecars.
 
 ## Changes in Beta 2
@@ -20,7 +25,7 @@ Windows x64 full edition. Select the online or offline installer; the accompanyi
 
 ## Upstream integration
 
-- Incorporates the upstream 1.6.9 source history, including the 1.6.8 drawing/capture changes.
+- Preserves official source history through upstream 1.9.5 (`f90b6963`); the independent Community prerelease version remains 1.6.3-beta.4.
 - Adds bound text and arrow styles, Ctrl endpoint snapping, the configurable wheel menu, inline shortcut and mouse conflict handling, and display-aware HDR capture selection.
 - Keeps Community WebDAV, independent PaddleOCR, four locales, Inno installers and the signed transaction update path.
 

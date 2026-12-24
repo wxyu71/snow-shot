@@ -86,6 +86,12 @@ constexpr double kFontSizeSliderMaximum = 83.0;
 constexpr double kMinWatermarkFontSize = snow_canvas_style_limits::minimumFontSize;
 constexpr double kMaxWatermarkFontSize = snow_canvas_style_limits::maximumWatermarkFontSize;
 
+bool shouldEnableSolidFill(const QColor& color, const QColor& currentColor,
+                           SnowCanvasFillStyle style, bool colorMixed, bool styleMixed) {
+    return !styleMixed && style == SnowCanvasFillStyle::Border && color.isValid() &&
+           (colorMixed || color != currentColor);
+}
+
 QString encodeWatermarkToolbarText(const QString& value) {
     QString summary;
     summary.reserve(value.size());
@@ -262,6 +268,8 @@ constexpr char kRoleEraserMode[] = "eraser-mode";
     QT_TRANSLATE_NOOP("ScreenshotToolPalette", "Pressure-sensitive brush"),
 };
 constexpr char kRoleFilterType[] = "filter-type";
+constexpr char kRoleFilterRegions[] = "filter-regions";
+constexpr char kRoleFilterColor[] = "filter-color";
 constexpr char kRoleFilterIntensity[] = "filter-intensity";
 constexpr char kRoleWatermarkText[] = "watermark-text";
 constexpr char kRoleWatermarkFont[] = "watermark-font";
@@ -296,6 +304,7 @@ constexpr char kSignatureFilterMode[] = "radio:filter-mode";
 constexpr char kSignatureEraserMode[] = "radio:eraser-mode";
 constexpr char kSignatureFilterType[] = "select:filter-types";
 constexpr char kSignatureAutoFilterType[] = "select:auto-filter-types";
+constexpr char kSignatureFilterRegions[] = "select:filter-regions";
 constexpr char kSignatureFilterIntensity[] = "slider:filter-intensity";
 constexpr char kSignatureWatermarkText[] = "line-edit:watermark";
 constexpr char kSignatureWatermarkFont[] = "font:watermark-presets";
@@ -435,9 +444,8 @@ QVector<QByteArray> styleEditorRoles(ScreenshotToolPalette::Tool tool) {
         return {kRoleOutlineStroke, kRoleOutlineWidth, "arrow-type",   kRoleArrowRatio,
                 "start-arrowhead",  kRoleArrowShaft,   "end-arrowhead"};
     case Tool::RectangleHighlight:
-        return {kRoleHighlightMode, kRoleHighlightColor, kRoleHighlightBorder};
     case Tool::BrushHighlight:
-        return {kRoleHighlightMode, kRoleHighlightColor, kRoleBrushWidth};
+        return {kRoleHighlightMode, kRoleHighlightColor, kRoleHighlightBorder, kRoleBrushWidth};
     case Tool::Spotlight:
         return {kRoleShapeKind, kRoleMaskColor, kRoleOpacity, kRoleCornerRadius};
     case Tool::Text:
@@ -448,13 +456,13 @@ QVector<QByteArray> styleEditorRoles(ScreenshotToolPalette::Tool tool) {
                 "serial-value",       kRoleTextFont,   kRoleTextFill};
     case Tool::AutoFilter:
     case Tool::RectangleFilter:
-        return {"filter-mode", "filter-type", "filter-intensity"};
     case Tool::BrushFilter:
-        return {"filter-mode", "filter-type", kRoleBrushWidth, "filter-intensity"};
+        return {kRoleFilterMode,      kRoleFilterType,  kRoleBrushWidth,
+                kRoleFilterIntensity, kRoleFilterColor, kRoleFilterRegions};
     case Tool::Eraser:
     case Tool::RectangleEraser:
-        return {kRoleEraserMode};
     case Tool::BrushEraser:
+    case Tool::SmartEraser:
         return {kRoleEraserMode, kRoleBrushWidth};
     case Tool::Watermark:
         return {kRoleForegroundColor, "watermark-text",       "watermark-font", kRoleTextEmphasis,
@@ -687,10 +695,6 @@ void finalizeRawEditorRoot(QWidget* root) {
     QT_TRANSLATE_NOOP("ScreenshotToolPalette", "Default"),
     QT_TRANSLATE_NOOP("ScreenshotToolPalette", "Mixed"),
     QT_TRANSLATE_NOOP("ScreenshotToolPalette", "Text alignment"),
-    QT_TRANSLATE_NOOP("ScreenshotToolPalette", "Text outline width"),
-    QT_TRANSLATE_NOOP("ScreenshotToolPalette", "Text outline width %1px"),
-    QT_TRANSLATE_NOOP("ScreenshotToolPalette", "Arrow outline width"),
-    QT_TRANSLATE_NOOP("ScreenshotToolPalette", "Arrow outline width %1px"),
     QT_TRANSLATE_NOOP("ScreenshotToolPalette", "Arrow outline color transparent"),
     QT_TRANSLATE_NOOP("ScreenshotToolPalette", "Arrow outline color %1"),
     QT_TRANSLATE_NOOP("ScreenshotToolPalette", "Text outline color transparent"),
@@ -749,7 +753,6 @@ void finalizeRawEditorRoot(QWidget* root) {
     QT_TRANSLATE_NOOP("ScreenshotToolPalette", "Align text left"),
     QT_TRANSLATE_NOOP("ScreenshotToolPalette", "Align text center"),
     QT_TRANSLATE_NOOP("ScreenshotToolPalette", "Align text right"),
-    QT_TRANSLATE_NOOP("ScreenshotToolPalette", "Text outline width"),
     QT_TRANSLATE_NOOP("ScreenshotToolPalette", "Crosshatched text background"),
     QT_TRANSLATE_NOOP("ScreenshotToolPalette", "Hatched text background"),
     QT_TRANSLATE_NOOP("ScreenshotToolPalette", "Solid text background"),
@@ -759,7 +762,6 @@ void finalizeRawEditorRoot(QWidget* root) {
     QT_TRANSLATE_NOOP("ScreenshotToolPalette", "Hatched sequence number background"),
     QT_TRANSLATE_NOOP("ScreenshotToolPalette", "Solid sequence number background"),
     QT_TRANSLATE_NOOP("ScreenshotToolPalette", "%1 (unavailable)"),
-    QT_TRANSLATE_NOOP("ScreenshotToolPalette", "Highlight outline width"),
     QT_TRANSLATE_NOOP("ScreenshotToolPalette", "Opacity"),
     QT_TRANSLATE_NOOP("ScreenshotToolPalette", "Adjust opacity"),
     QT_TRANSLATE_NOOP("ScreenshotToolPalette", "Mosaic type"),
@@ -770,6 +772,8 @@ void finalizeRawEditorRoot(QWidget* root) {
     QT_TRANSLATE_NOOP("ScreenshotToolPalette", "Emboss"),
     QT_TRANSLATE_NOOP("ScreenshotToolPalette", "Brightness"),
     QT_TRANSLATE_NOOP("ScreenshotToolPalette", "Smart erase"),
+    QT_TRANSLATE_NOOP("ScreenshotToolPalette", "Solid fill color"),
+    QT_TRANSLATE_NOOP("ScreenshotToolPalette", "Solid fill color %1"),
     QT_TRANSLATE_NOOP("ScreenshotToolPalette", "Mosaic intensity"),
     QT_TRANSLATE_NOOP("ScreenshotToolPalette", "Adjust mosaic intensity"),
     QT_TRANSLATE_NOOP("ScreenshotToolPalette", "Brush mosaic"),
@@ -1118,6 +1122,7 @@ void ScreenshotToolPaletteStyleControls::rebuildRegisteredComponents() {
     append(m_brushHighlightColorEditor);
     append(m_brushHighlightStrokeWidthEditor);
     append(m_brushFilterStrokeWidthEditor);
+    append(m_filterColorEditor);
     append(m_brushEraserStrokeWidthEditor);
     append(m_distanceColorEditor);
     append(m_distanceWidthEditor);
@@ -1208,11 +1213,11 @@ void ScreenshotToolPaletteStyleControls::parkStyleEditors(int tool, QWidget* con
         park(kRoleEndArrowhead, kSignatureArrowhead, m_endArrowheadEditor);
         break;
     case Tool::RectangleHighlight:
-        park(kRoleHighlightColor, kSignatureHighlightColor, m_highlightColorEditor);
-        park(kRoleHighlightBorder, kSignatureHighlightBorder, m_highlightStrokeEditor);
-        break;
     case Tool::BrushHighlight:
-        park(kRoleHighlightColor, kSignatureHighlightColor, m_brushHighlightColorEditor);
+        park(kRoleHighlightColor, kSignatureHighlightColor,
+             static_cast<Tool>(tool) == Tool::BrushHighlight ? m_brushHighlightColorEditor
+                                                             : m_highlightColorEditor);
+        park(kRoleHighlightBorder, kSignatureHighlightBorder, m_highlightStrokeEditor);
         park(kRoleBrushWidth, kSignatureBrushWidth, m_brushHighlightStrokeWidthEditor);
         break;
     case Tool::Spotlight:
@@ -1231,10 +1236,16 @@ void ScreenshotToolPaletteStyleControls::parkStyleEditors(int tool, QWidget* con
         park(kRoleTextFont, kSignatureTextFont, m_sequenceNumberFontEditor);
         park(kRoleTextFill, kSignatureTextFill, m_sequenceNumberFillEditor);
         break;
+    case Tool::AutoFilter:
+    case Tool::RectangleFilter:
     case Tool::BrushFilter:
         park(kRoleBrushWidth, kSignatureBrushWidth, m_brushFilterStrokeWidthEditor);
+        park(kRoleFilterColor, kSignatureForegroundColor, m_filterColorEditor);
         break;
+    case Tool::Eraser:
+    case Tool::RectangleEraser:
     case Tool::BrushEraser:
+    case Tool::SmartEraser:
         park(kRoleBrushWidth, kSignatureBrushWidth, m_brushEraserStrokeWidthEditor);
         break;
     case Tool::Watermark:
@@ -1298,8 +1309,6 @@ void ScreenshotToolPaletteStyleControls::restoreStyleEditors(int tool, QWidget* 
         restore(kRoleBracketColor, m_bracketColorEditor);
         restore(kRoleOutlineWidth, m_bracketWidthEditor);
         restore(kRoleSymbolSize, m_symbolSizeEditor);
-        m_symbolSizeSeparator =
-            controls->findChild<QFrame*>(QStringLiteral("screenshotSymbolSizeSeparator"));
         break;
     case Tool::Arrow:
         restore(kRoleOutlineStroke, m_arrowStrokeEditor);
@@ -1310,11 +1319,11 @@ void ScreenshotToolPaletteStyleControls::restoreStyleEditors(int tool, QWidget* 
         restore(kRoleEndArrowhead, m_endArrowheadEditor);
         break;
     case Tool::RectangleHighlight:
-        restore(kRoleHighlightColor, m_highlightColorEditor);
-        restore(kRoleHighlightBorder, m_highlightStrokeEditor);
-        break;
     case Tool::BrushHighlight:
-        restore(kRoleHighlightColor, m_brushHighlightColorEditor);
+        restore(kRoleHighlightColor, static_cast<Tool>(tool) == Tool::BrushHighlight
+                                         ? m_brushHighlightColorEditor
+                                         : m_highlightColorEditor);
+        restore(kRoleHighlightBorder, m_highlightStrokeEditor);
         restore(kRoleBrushWidth, m_brushHighlightStrokeWidthEditor);
         break;
     case Tool::Spotlight:
@@ -1333,10 +1342,16 @@ void ScreenshotToolPaletteStyleControls::restoreStyleEditors(int tool, QWidget* 
         restore(kRoleTextFont, m_sequenceNumberFontEditor);
         restore(kRoleTextFill, m_sequenceNumberFillEditor);
         break;
+    case Tool::AutoFilter:
+    case Tool::RectangleFilter:
     case Tool::BrushFilter:
         restore(kRoleBrushWidth, m_brushFilterStrokeWidthEditor);
+        restore(kRoleFilterColor, m_filterColorEditor);
         break;
+    case Tool::Eraser:
+    case Tool::RectangleEraser:
     case Tool::BrushEraser:
+    case Tool::SmartEraser:
         restore(kRoleBrushWidth, m_brushEraserStrokeWidthEditor);
         break;
     case Tool::Watermark:
@@ -1483,10 +1498,18 @@ void ScreenshotToolPaletteStyleControls::prepareStyleReconcile(int sourceTool, i
             stageComponent(kRoleHighlightColor, kSignatureHighlightColor, m_highlightColorEditor);
         }
     }
+    if (shared(kRoleHighlightBorder)) {
+        stageComponent(kRoleHighlightBorder, kSignatureHighlightBorder, m_highlightStrokeEditor);
+    }
+    if (shared(kRoleFilterColor)) {
+        stageComponent(kRoleFilterColor, kSignatureForegroundColor, m_filterColorEditor);
+    }
     if (shared(kRoleBrushWidth)) {
-        if (source == ScreenshotToolPalette::Tool::BrushEraser) {
+        using Tool = ScreenshotToolPalette::Tool;
+        if (ScreenshotToolPalette::isEraserVariant(source)) {
             stageComponent(kRoleBrushWidth, kSignatureBrushWidth, m_brushEraserStrokeWidthEditor);
-        } else if (source == ScreenshotToolPalette::Tool::BrushFilter) {
+        } else if (source == Tool::RectangleFilter || source == Tool::AutoFilter ||
+                   source == Tool::BrushFilter) {
             stageComponent(kRoleBrushWidth, kSignatureBrushWidth, m_brushFilterStrokeWidthEditor);
         } else {
             stageComponent(kRoleBrushWidth, kSignatureBrushWidth,
@@ -1667,13 +1690,12 @@ void ScreenshotToolPaletteStyleControls::stageDestinationStyleEditors(
         stageComponent(kRoleEndArrowhead, kSignatureArrowhead, m_endArrowheadEditor);
         break;
     case Tool::RectangleHighlight:
-        stageWidget(kRoleHighlightMode);
-        stageComponent(kRoleHighlightColor, kSignatureHighlightColor, m_highlightColorEditor);
-        stageComponent(kRoleHighlightBorder, kSignatureHighlightBorder, m_highlightStrokeEditor);
-        break;
     case Tool::BrushHighlight:
         stageWidget(kRoleHighlightMode);
-        stageComponent(kRoleHighlightColor, kSignatureHighlightColor, m_brushHighlightColorEditor);
+        stageComponent(kRoleHighlightColor, kSignatureHighlightColor,
+                       destination == Tool::BrushHighlight ? m_brushHighlightColorEditor
+                                                           : m_highlightColorEditor);
+        stageComponent(kRoleHighlightBorder, kSignatureHighlightBorder, m_highlightStrokeEditor);
         stageComponent(kRoleBrushWidth, kSignatureBrushWidth, m_brushHighlightStrokeWidthEditor);
         break;
     case Tool::Spotlight:
@@ -1701,26 +1723,19 @@ void ScreenshotToolPaletteStyleControls::stageDestinationStyleEditors(
         stageComponent(kRoleTextFill, kSignatureTextFill, m_sequenceNumberFillEditor);
         break;
     case Tool::AutoFilter:
-        stageWidget(kRoleFilterMode);
-        stageWidget(kRoleFilterType);
-        stageWidget(kRoleFilterIntensity);
-        break;
     case Tool::RectangleFilter:
-        stageWidget(kRoleFilterMode);
-        stageWidget(kRoleFilterType);
-        stageWidget(kRoleFilterIntensity);
-        break;
     case Tool::BrushFilter:
         stageWidget(kRoleFilterMode);
         stageWidget(kRoleFilterType);
         stageComponent(kRoleBrushWidth, kSignatureBrushWidth, m_brushFilterStrokeWidthEditor);
         stageWidget(kRoleFilterIntensity);
+        stageComponent(kRoleFilterColor, kSignatureForegroundColor, m_filterColorEditor);
+        stageWidget(kRoleFilterRegions);
         break;
     case Tool::Eraser:
     case Tool::RectangleEraser:
-        stageWidget(kRoleEraserMode);
-        break;
     case Tool::BrushEraser:
+    case Tool::SmartEraser:
         stageWidget(kRoleEraserMode);
         stageComponent(kRoleBrushWidth, kSignatureBrushWidth, m_brushEraserStrokeWidthEditor);
         break;
@@ -2097,6 +2112,7 @@ void ScreenshotToolPaletteStyleControls::buildCornerRadiusEditor(
             controls, nullptr, outlined_icons::RadiusSetting(), radius, metrics);
         layout->addWidget(m_cornerRadiusEditor);
     } else {
+        m_cornerRadiusEditor->setEnabled(true);
         configureScreenshotToolPaletteCornerRadiusEditor(m_cornerRadiusEditor, metrics);
     }
     m_cornerRadiusEditor->setProperty("screenshotStyleEditorRoot", true);
@@ -2232,19 +2248,18 @@ QWidget* ScreenshotToolPaletteStyleControls::buildArrowFamily(
         host.addGroupSeparator(layout);
     }
     ScreenshotToolPaletteWidthColorEditorConfig arrowOutlineConfig;
-    arrowOutlineConfig.accessibleName = QStringLiteral("Arrow outline width");
     arrowOutlineConfig.popupObjectName = QStringLiteral("screenshotArrowOutlineWidthOptions");
     arrowOutlineConfig.widthRowObjectName = QStringLiteral("screenshotArrowOutlineWidthPresets");
     arrowOutlineConfig.colorRowObjectName = QStringLiteral("screenshotArrowOutlineColorPresets");
+    arrowOutlineConfig.accessibleName =
+        QT_TRANSLATE_NOOP("ScreenshotToolPalette", "Arrow outline width");
+    arrowOutlineConfig.widthPresetTooltip =
+        QT_TRANSLATE_NOOP("ScreenshotToolPalette", "Arrow outline width %1px");
     arrowOutlineConfig.widthValues = style_presets::strokePresetWidths();
     arrowOutlineConfig.colorValues = style_presets::textFillColors();
     arrowOutlineConfig.presetSource =
         snow_shot::presentation::ScreenshotToolPaletteColorPresetSource::Fill;
     arrowOutlineConfig.observePopup = true;
-    arrowOutlineConfig.widthTooltip = [](double width) {
-        return ScreenshotToolPaletteTranslationText("Arrow outline width %1px")
-            .arg(width, 0, 'g', 3);
-    };
     arrowOutlineConfig.colorTooltip = [](const QColor& color) {
         return color.alpha() == 0
                    ? ScreenshotToolPaletteTranslationText("Arrow outline color transparent")
@@ -2439,7 +2454,7 @@ void ScreenshotToolPaletteStyleControls::updateMagnifierStyleControls() {
         m_magnifierCornerRadiusEditor->setCornerRadius(qRound(style.cornerRadii.topLeft));
         m_magnifierCornerRadiusEditor->setMixed(
             mixed(SnowCanvasMagnifierStylePropertyCornerRadius));
-        m_magnifierCornerRadiusEditor->setVisible(mixed(SnowCanvasMagnifierStylePropertyShape) ||
+        m_magnifierCornerRadiusEditor->setEnabled(mixed(SnowCanvasMagnifierStylePropertyShape) ||
                                                   style.shape != SnowCanvasRectangleShape::Ellipse);
     }
     if (m_magnifierShapeGroup != nullptr) {
@@ -2842,7 +2857,8 @@ bool ScreenshotToolPaletteStyleControls::handleMagnifierWheel(
         setMagnifierArrowRatio(std::clamp(tenths + (direction > 0 ? 1 : -1), 5, 30) / 10.0);
         return true;
     }
-    if (position.isOver(m_magnifierCornerRadiusEditor)) {
+    if (position.isOver(m_magnifierCornerRadiusEditor) &&
+        m_magnifierCornerRadiusEditor->isEnabled()) {
         setMagnifierCornerRadius(qRound(m_state.magnifierStyle.cornerRadii.topLeft) +
                                  (direction > 0 ? 1 : -1));
         return true;
@@ -2971,11 +2987,9 @@ QWidget* ScreenshotToolPaletteStyleControls::buildBracketFamily(
     tagEditor(m_bracketWidthEditor.get(), kRoleOutlineWidth, kSignatureStrokeWidth);
     registerEditor(m_bracketWidthEditor.get());
 
-    m_symbolSizeSeparator = nullptr;
-    if (host.createSeparator) {
-        m_symbolSizeSeparator =
-            host.createSeparator(controls, QStringLiteral("screenshotSymbolSizeSeparator"));
-        layout->addWidget(m_symbolSizeSeparator);
+    if (host.addGroupSeparator) {
+        if (auto* separator = host.addGroupSeparator(layout))
+            separator->setObjectName(QStringLiteral("screenshotSymbolSizeSeparator"));
     }
     auto sizeConfig = snow_shot::presentation::screenshotToolPaletteSizePresetEditorConfig(
         QStringLiteral("screenshotSymbolSize"),
@@ -3444,195 +3458,156 @@ QWidget* ScreenshotToolPaletteStyleControls::buildDistanceFamily(
     return controls;
 }
 
-ScreenshotToolPaletteHighlightFamilyResult ScreenshotToolPaletteStyleControls::buildHighlightFamily(
+void ScreenshotToolPaletteStyleControls::buildBrushWidthEditor(
+    std::unique_ptr<ScreenshotToolPaletteNumericPresetEditor>& editor, QWidget* controls,
+    const ScreenshotToolPaletteNumericPresetEditorConfig& config, double width, bool enabled,
+    const std::function<void()>& cycleWidth, const std::function<void(double)>& setWidth,
+    const ScreenshotToolPaletteButtonMetrics& metrics) {
+    auto* layout = static_cast<QBoxLayout*>(controls->layout());
+    if (auto reused = takeReusableEditor(kRoleBrushWidth, kSignatureBrushWidth, layout, controls)) {
+        editor.reset(static_cast<ScreenshotToolPaletteNumericPresetEditor*>(reused.release()));
+        editor->rebind(config, cycleWidth, setWidth);
+        editor->update(width, false);
+    } else {
+        editor = std::make_unique<ScreenshotToolPaletteNumericPresetEditor>();
+        editor->build(layout, controls, controls, config, width, cycleWidth, setWidth, metrics);
+    }
+    tagEditor(editor.get(), kRoleBrushWidth, kSignatureBrushWidth);
+    registerEditor(editor.get());
+    editor->rootWidget()->setEnabled(enabled);
+}
+
+QWidget* ScreenshotToolPaletteStyleControls::buildHighlightFamily(
     int tool, QWidget* panel, const ScreenshotToolPaletteStyleFamilyHost& host,
     const ScreenshotToolPaletteButtonMetrics& metrics) {
     SNOW_SHOT_TOOLBAR_PERF_SCOPE("palette.create_style_family.highlight");
-    ScreenshotToolPaletteHighlightFamilyResult result;
-    if (panel == nullptr) {
-        return result;
-    }
+    if (panel == nullptr)
+        return nullptr;
+    using Tool = ScreenshotToolPalette::Tool;
+    const bool brush = static_cast<Tool>(tool) == Tool::BrushHighlight;
+    QWidget* controls =
+        createRowWidget(panel,
+                        brush ? QStringLiteral("screenshotPenHighlightStyleControls")
+                              : QStringLiteral("screenshotHighlightStyleControls"),
+                        host);
+    auto* layout = static_cast<QHBoxLayout*>(controls->layout());
     const QVector<ScreenshotToolPaletteStyleModeSelectorOption> modes{
-        {static_cast<int>(ScreenshotToolPalette::Tool::BrushHighlight),
-         QStringLiteral("Brush highlight"), outlined_icons::Highlight()},
-        {static_cast<int>(ScreenshotToolPalette::Tool::RectangleHighlight),
-         QStringLiteral("Rectangle highlight"), custom_outlined_icons::ShapeRectangle()},
+        {static_cast<int>(Tool::BrushHighlight), QStringLiteral("Brush highlight"),
+         outlined_icons::Highlight()},
+        {static_cast<int>(Tool::RectangleHighlight), QStringLiteral("Rectangle highlight"),
+         custom_outlined_icons::ShapeRectangle()},
     };
-
-    if (static_cast<ScreenshotToolPalette::Tool>(tool) ==
-        ScreenshotToolPalette::Tool::RectangleHighlight) {
-        QWidget* rectangleControls =
-            createRowWidget(panel, QStringLiteral("screenshotHighlightStyleControls"), host);
-        auto* rectangleLayout = static_cast<QHBoxLayout*>(rectangleControls->layout());
-
-        ScreenshotToolPaletteColorEditorConfig highlightColorConfig;
-        highlightColorConfig.accessibleName = QStringLiteral("Highlight color");
-        highlightColorConfig.presetValues = style_presets::highlightColors();
-        highlightColorConfig.presetSource =
-            snow_shot::presentation::ScreenshotToolPaletteColorPresetSource::Highlight;
-        highlightColorConfig.presetTooltip = [](const QColor& color) {
-            return ScreenshotToolPaletteTranslationText("Highlight color %1").arg(color.name());
-        };
-        if (auto reused = takeReusableEditor(kRoleHighlightColor, kSignatureHighlightColor,
-                                             rectangleLayout, rectangleControls)) {
-            m_highlightColorEditor.reset(
-                static_cast<ScreenshotToolPaletteColorEditor*>(reused.release()));
-            m_highlightColorEditor->rebind(
-                highlightColorConfig, [this](const QColor& color) { setFillColor(color); }, {});
-        } else {
-            m_highlightColorEditor = std::make_unique<ScreenshotToolPaletteColorEditor>();
-            m_highlightColorEditor->build(
-                rectangleLayout, rectangleControls, rectangleControls, highlightColorConfig,
-                m_state.m_highlightStyle.fillColor(),
-                [this](const QColor& color) { setFillColor(color); }, {}, editorServices(),
-                metrics);
+    QWidget* selector =
+        takeReusableWidget(kRoleHighlightMode, kSignatureHighlightMode, layout, controls);
+    if (selector == nullptr && host.createModeSelector) {
+        selector = host.createModeSelector(
+            controls, QStringLiteral("screenshotHighlightModeSelector"), tool, modes);
+        if (selector != nullptr) {
+            selector->setProperty("screenshotStyleEditorRoot", true);
+            selector->setProperty("screenshotStyleEditorRole", kRoleHighlightMode);
+            selector->setProperty("screenshotStyleEditorSignature", kSignatureHighlightMode);
+            layout->addWidget(selector);
         }
-        tagEditor(m_highlightColorEditor.get(), kRoleHighlightColor, kSignatureHighlightColor);
-        registerEditor(m_highlightColorEditor.get());
-        if (host.addGroupSeparator) {
-            host.addGroupSeparator(rectangleLayout);
-        }
-
-        ScreenshotToolPaletteWidthColorEditorConfig highlightStrokeConfig;
-        highlightStrokeConfig.accessibleName = QStringLiteral("Highlight outline width");
-        highlightStrokeConfig.popupObjectName = QStringLiteral("screenshotHighlightStrokeOptions");
-        highlightStrokeConfig.widthRowObjectName =
-            QStringLiteral("screenshotHighlightStrokeWidthPresets");
-        highlightStrokeConfig.colorRowObjectName =
-            QStringLiteral("screenshotHighlightStrokeColorPresets");
-        highlightStrokeConfig.widthValues = m_state.m_highlightStyle.strokeWidthValues();
-        highlightStrokeConfig.colorValues = m_state.m_highlightStyle.strokeColorValues();
-        highlightStrokeConfig.presetSource =
-            snow_shot::presentation::ScreenshotToolPaletteColorPresetSource::Stroke;
-        highlightStrokeConfig.widthTooltip = [](double width) {
-            return ScreenshotToolPaletteTranslationText("Highlight outline width %1px")
-                .arg(width, 0, 'g', 3);
-        };
-        highlightStrokeConfig.colorTooltip = [](const QColor& color) {
-            return ScreenshotToolPaletteTranslationText("Highlight outline color %1")
-                .arg(color.name());
-        };
-        if (auto reused = takeReusableEditor(kRoleHighlightBorder, kSignatureHighlightBorder,
-                                             rectangleLayout, rectangleControls)) {
-            m_highlightStrokeEditor.reset(
-                static_cast<ScreenshotToolPaletteWidthColorEditor*>(reused.release()));
-            m_highlightStrokeEditor->rebind(
-                highlightStrokeConfig, [this](double width) { setStrokeWidth(width); },
-                [this](const QColor& color) { setStrokeColor(color); });
-        } else {
-            m_highlightStrokeEditor = std::make_unique<ScreenshotToolPaletteWidthColorEditor>();
-            m_highlightStrokeEditor->build(
-                rectangleLayout, rectangleControls, rectangleControls, highlightStrokeConfig,
-                m_state.m_highlightStyle.strokeWidth(), m_state.m_highlightStyle.strokeColor(),
-                [this](double width) { setStrokeWidth(width); },
-                [this](const QColor& color) { setStrokeColor(color); }, editorServices(), metrics);
-        }
-        registerEditor(m_highlightStrokeEditor.get());
-        tagEditor(m_highlightStrokeEditor.get(), kRoleHighlightBorder, kSignatureHighlightBorder);
-
-        QWidget* modeSelector = takeReusableWidget(kRoleHighlightMode, kSignatureHighlightMode,
-                                                   rectangleLayout, rectangleControls);
-        if (modeSelector == nullptr && host.createModeSelector) {
-            modeSelector = host.createModeSelector(
-                rectangleControls, QStringLiteral("screenshotHighlightModeSelector"),
-                static_cast<int>(ScreenshotToolPalette::Tool::BrushHighlight), modes);
-        }
-        if (modeSelector != nullptr) {
-            modeSelector->setObjectName(QStringLiteral("screenshotHighlightModeSelector"));
-            modeSelector->setProperty("screenshotStyleEditorRoot", true);
-            modeSelector->setProperty("screenshotStyleEditorRole", kRoleHighlightMode);
-            modeSelector->setProperty("screenshotStyleEditorSignature", kSignatureHighlightMode);
-            rectangleLayout->insertWidget(0, modeSelector);
-        }
-        if (host.insertGroupSpacing) {
-            host.insertGroupSpacing(rectangleLayout, 1);
-        }
-        registerHighlightEntries();
-        result.rectangleControls = rectangleControls;
     }
+    if (host.addGroupSpacing)
+        host.addGroupSpacing(layout);
 
-    if (static_cast<ScreenshotToolPalette::Tool>(tool) ==
-        ScreenshotToolPalette::Tool::BrushHighlight) {
-        QWidget* penControls =
-            createRowWidget(panel, QStringLiteral("screenshotPenHighlightStyleControls"), host);
-        auto* penLayout = static_cast<QHBoxLayout*>(penControls->layout());
-
-        ScreenshotToolPaletteColorEditorConfig brushHighlightColorConfig;
-        brushHighlightColorConfig.accessibleName = QStringLiteral("Brush highlight color");
-        brushHighlightColorConfig.presetValues = style_presets::highlightColors();
-        brushHighlightColorConfig.presetSource =
-            snow_shot::presentation::ScreenshotToolPaletteColorPresetSource::Highlight;
-        brushHighlightColorConfig.presetTooltip = [](const QColor& color) {
-            return ScreenshotToolPaletteTranslationText("Brush highlight color %1")
-                .arg(color.name());
-        };
-        if (auto reused = takeReusableEditor(kRoleHighlightColor, kSignatureHighlightColor,
-                                             penLayout, penControls)) {
-            m_brushHighlightColorEditor.reset(
-                static_cast<ScreenshotToolPaletteColorEditor*>(reused.release()));
-            m_brushHighlightColorEditor->rebind(
-                brushHighlightColorConfig,
-                [this](const QColor& color) { setBrushHighlightColor(color); }, {});
-        } else {
-            m_brushHighlightColorEditor = std::make_unique<ScreenshotToolPaletteColorEditor>();
-            m_brushHighlightColorEditor->build(
-                penLayout, penControls, penControls, brushHighlightColorConfig,
-                m_state.m_brushHighlightStyle.stroke,
-                [this](const QColor& color) { setBrushHighlightColor(color); }, {},
-                editorServices(), metrics);
-        }
-        tagEditor(m_brushHighlightColorEditor.get(), kRoleHighlightColor, kSignatureHighlightColor);
-        registerEditor(m_brushHighlightColorEditor.get());
-
-        if (host.addGroupSeparator) {
-            host.addGroupSeparator(penLayout);
-        }
-        ScreenshotToolPaletteNumericPresetEditorConfig brushHighlightWidthConfig =
-            snow_shot::presentation::screenshotToolPaletteSizePresetEditorConfig(
-                QString(), "Brush highlight width %1 (%2px)");
-        brushHighlightWidthConfig.slider = numericSlider(
-            NumericProperty::BrushHighlightWidth,
-            QT_TRANSLATE_NOOP("ScreenshotToolPalette", "Brush highlight width"), 1, 72);
-        if (auto reused =
-                takeReusableEditor(kRoleBrushWidth, kSignatureBrushWidth, penLayout, penControls)) {
-            m_brushHighlightStrokeWidthEditor.reset(
-                static_cast<ScreenshotToolPaletteNumericPresetEditor*>(reused.release()));
-            m_brushHighlightStrokeWidthEditor->rebind(
-                brushHighlightWidthConfig, {},
-                [this](double value) { setBrushHighlightStrokeWidth(value); });
-        } else {
-            m_brushHighlightStrokeWidthEditor =
-                std::make_unique<ScreenshotToolPaletteNumericPresetEditor>();
-            m_brushHighlightStrokeWidthEditor->build(
-                penLayout, penControls, penControls, brushHighlightWidthConfig,
-                m_state.m_brushHighlightStyle.strokeWidth, {},
-                [this](double value) { setBrushHighlightStrokeWidth(value); }, metrics);
-        }
-        tagEditor(m_brushHighlightStrokeWidthEditor.get(), kRoleBrushWidth, kSignatureBrushWidth);
-        registerEditor(m_brushHighlightStrokeWidthEditor.get());
-
-        QWidget* modeSelector =
-            takeReusableWidget(kRoleHighlightMode, kSignatureHighlightMode, penLayout, penControls);
-        if (modeSelector == nullptr && host.createModeSelector) {
-            modeSelector = host.createModeSelector(
-                penControls, QStringLiteral("screenshotHighlightModeSelector"),
-                static_cast<int>(ScreenshotToolPalette::Tool::BrushHighlight), modes);
-        }
-        if (modeSelector != nullptr) {
-            modeSelector->setObjectName(QStringLiteral("screenshotHighlightModeSelector"));
-            modeSelector->setProperty("screenshotStyleEditorRoot", true);
-            modeSelector->setProperty("screenshotStyleEditorRole", kRoleHighlightMode);
-            modeSelector->setProperty("screenshotStyleEditorSignature", kSignatureHighlightMode);
-            penLayout->insertWidget(0, modeSelector);
-        }
-        if (host.insertGroupSpacing) {
-            host.insertGroupSpacing(penLayout, 1);
-        }
-        registerBrushHighlightEntries();
-        updateBrushHighlightStyleControls();
-        result.penControls = penControls;
+    auto& colorEditor = brush ? m_brushHighlightColorEditor : m_highlightColorEditor;
+    ScreenshotToolPaletteColorEditorConfig colorConfig;
+    colorConfig.accessibleName =
+        brush ? QStringLiteral("Brush highlight color") : QStringLiteral("Highlight color");
+    colorConfig.presetValues = style_presets::highlightColors();
+    colorConfig.presetSource =
+        snow_shot::presentation::ScreenshotToolPaletteColorPresetSource::Highlight;
+    colorConfig.presetTooltip = [brush](const QColor& color) {
+        return ScreenshotToolPaletteTranslationText(brush ? "Brush highlight color %1"
+                                                          : "Highlight color %1")
+            .arg(color.name());
+    };
+    const auto setHighlightColor = [this, brush](const QColor& color) {
+        if (brush)
+            setBrushHighlightColor(color);
+        else
+            setFillColor(color);
+    };
+    if (auto reused =
+            takeReusableEditor(kRoleHighlightColor, kSignatureHighlightColor, layout, controls)) {
+        colorEditor.reset(static_cast<ScreenshotToolPaletteColorEditor*>(reused.release()));
+        colorEditor->rebind(colorConfig, setHighlightColor, {});
+    } else {
+        colorEditor = std::make_unique<ScreenshotToolPaletteColorEditor>();
+        colorEditor->build(layout, controls, controls, colorConfig,
+                           brush ? m_state.m_brushHighlightStyle.stroke
+                                 : m_state.m_highlightStyle.fillColor(),
+                           setHighlightColor, {}, editorServices(), metrics);
     }
-    return result;
+    tagEditor(colorEditor.get(), kRoleHighlightColor, kSignatureHighlightColor);
+    registerEditor(colorEditor.get());
+    if (host.addGroupSeparator)
+        host.addGroupSeparator(layout);
+
+    ScreenshotToolPaletteWidthColorEditorConfig highlightStrokeConfig;
+    highlightStrokeConfig.popupObjectName = QStringLiteral("screenshotHighlightStrokeOptions");
+    highlightStrokeConfig.widthRowObjectName =
+        QStringLiteral("screenshotHighlightStrokeWidthPresets");
+    highlightStrokeConfig.colorRowObjectName =
+        QStringLiteral("screenshotHighlightStrokeColorPresets");
+    highlightStrokeConfig.accessibleName =
+        QT_TRANSLATE_NOOP("ScreenshotToolPalette", "Highlight outline width");
+    highlightStrokeConfig.widthPresetTooltip =
+        QT_TRANSLATE_NOOP("ScreenshotToolPalette", "Highlight outline width %1px");
+    highlightStrokeConfig.widthValues = m_state.m_highlightStyle.strokeWidthValues();
+    highlightStrokeConfig.colorValues = m_state.m_highlightStyle.strokeColorValues();
+    highlightStrokeConfig.presetSource =
+        snow_shot::presentation::ScreenshotToolPaletteColorPresetSource::Stroke;
+    highlightStrokeConfig.colorTooltip = [](const QColor& color) {
+        return ScreenshotToolPaletteTranslationText("Highlight outline color %1").arg(color.name());
+    };
+    const auto setWidth = [this, brush](double width) {
+        if (!brush)
+            setStrokeWidth(width);
+    };
+    const auto setColor = [this, brush](const QColor& color) {
+        if (!brush)
+            setStrokeColor(color);
+    };
+    if (auto reused =
+            takeReusableEditor(kRoleHighlightBorder, kSignatureHighlightBorder, layout, controls)) {
+        m_highlightStrokeEditor.reset(
+            static_cast<ScreenshotToolPaletteWidthColorEditor*>(reused.release()));
+        m_highlightStrokeEditor->rebind(highlightStrokeConfig, setWidth, setColor);
+    } else {
+        m_highlightStrokeEditor = std::make_unique<ScreenshotToolPaletteWidthColorEditor>();
+        m_highlightStrokeEditor->build(layout, controls, controls, highlightStrokeConfig,
+                                       m_state.m_highlightStyle.strokeWidth(),
+                                       m_state.m_highlightStyle.strokeColor(), setWidth, setColor,
+                                       editorServices(), metrics);
+    }
+    registerEditor(m_highlightStrokeEditor.get());
+    tagEditor(m_highlightStrokeEditor.get(), kRoleHighlightBorder, kSignatureHighlightBorder);
+    m_highlightStrokeEditor->rootWidget()->setEnabled(!brush);
+
+    if (host.addGroupSeparator)
+        host.addGroupSeparator(layout);
+    auto widthConfig = snow_shot::presentation::screenshotToolPaletteSizePresetEditorConfig(
+        QString(), "Brush highlight width %1 (%2px)");
+    widthConfig.slider =
+        numericSlider(NumericProperty::BrushHighlightWidth,
+                      QT_TRANSLATE_NOOP("ScreenshotToolPalette", "Brush highlight width"), 1, 72);
+    buildBrushWidthEditor(
+        m_brushHighlightStrokeWidthEditor, controls, widthConfig,
+        m_state.m_brushHighlightStyle.strokeWidth, brush, {},
+        [this, brush](double value) {
+            if (brush)
+                setBrushHighlightStrokeWidth(value);
+        },
+        metrics);
+
+    registerHighlightEntries();
+    registerBrushHighlightEntries();
+    updateHighlightStyleControls();
+    updateBrushHighlightStyleControls();
+    return controls;
 }
 
 QWidget* ScreenshotToolPaletteStyleControls::buildSpotlightFamily(
@@ -3832,19 +3807,18 @@ QWidget* ScreenshotToolPaletteStyleControls::buildTextFamily(
         host.addGroupSeparator(layout);
     }
     ScreenshotToolPaletteWidthColorEditorConfig textStrokeConfig;
-    textStrokeConfig.accessibleName = QStringLiteral("Text outline width");
     textStrokeConfig.popupObjectName = QStringLiteral("screenshotTextStrokeWidthOptions");
     textStrokeConfig.widthRowObjectName = QStringLiteral("screenshotTextStrokeWidthPresets");
     textStrokeConfig.colorRowObjectName = QStringLiteral("screenshotTextStrokeColorPresets");
-    textStrokeConfig.widthValues = m_state.m_textStyle.strokeWidthValues();
+    textStrokeConfig.accessibleName =
+        QT_TRANSLATE_NOOP("ScreenshotToolPalette", "Text outline width");
+    textStrokeConfig.widthPresetTooltip =
+        QT_TRANSLATE_NOOP("ScreenshotToolPalette", "Text outline width %1px");
+    textStrokeConfig.widthValues = style_presets::strokePresetWidths();
     textStrokeConfig.colorValues = m_state.m_textStyle.fillColorValues();
     textStrokeConfig.presetSource =
         snow_shot::presentation::ScreenshotToolPaletteColorPresetSource::Fill;
     textStrokeConfig.observePopup = true;
-    textStrokeConfig.widthTooltip = [](double width) {
-        return ScreenshotToolPaletteTranslationText("Text outline width %1px")
-            .arg(width, 0, 'g', 3);
-    };
     textStrokeConfig.colorTooltip = [](const QColor& color) {
         return color.alpha() == 0
                    ? ScreenshotToolPaletteTranslationText("Text outline color transparent")
@@ -3893,6 +3867,8 @@ QWidget* ScreenshotToolPaletteStyleControls::buildTextFamily(
     };
     if (auto reused = takeReusableEditor(kRoleTextFill, kSignatureTextFill, layout, controls)) {
         m_textFillEditor.reset(static_cast<ScreenshotToolPaletteFillEditor*>(reused.release()));
+        // Solid sequence numbers disable this shared editor. Text always supports a background.
+        m_textFillEditor->rootWidget()->setEnabled(true);
         m_textFillEditor->rebind(
             textFillConfig, [this](const QColor& color) { setTextFillColor(color); },
             [this](SnowCanvasFillStyle fillStyle) { setTextFillStyle(fillStyle); });
@@ -3915,6 +3891,7 @@ QWidget* ScreenshotToolPaletteStyleControls::buildTextFamily(
             metrics);
         layout->addWidget(m_textCornerRadiusEditor);
     } else {
+        m_textCornerRadiusEditor->setEnabled(true);
         configureScreenshotToolPaletteCornerRadiusEditor(m_textCornerRadiusEditor, metrics);
     }
     m_textCornerRadiusEditor->setObjectName(QString());
@@ -4519,7 +4496,7 @@ QWidget* ScreenshotToolPaletteStyleControls::buildWatermarkFamily(
         m_watermarkTemplateCallbackContext = controlCallbackContext(m_watermarkTemplateSelect);
         layout->addWidget(m_watermarkTemplateSelect);
         m_watermarkTemplateSelect->setMode(adqt::widgets::AdSelect::Mode::Single);
-        m_watermarkTemplateSelect->setEditable(true);
+        m_watermarkTemplateSelect->setSearchEnabled(true);
         m_watermarkTemplateSelect->setSearchPolicy(adqt::widgets::AdSelect::SearchPolicy::External);
         m_watermarkTemplateSelect->setAutoClearSearchValue(false);
         m_watermarkTemplateSelect->setPopupLayerMode(
@@ -4769,6 +4746,8 @@ QWidget* ScreenshotToolPaletteStyleControls::buildEraserFamily(
          custom_outlined_icons::EraserTypeRectangle()},
         {static_cast<int>(Tool::BrushEraser), QStringLiteral("Brush eraser"),
          custom_outlined_icons::EraserTypeBrush()},
+        {static_cast<int>(Tool::SmartEraser), QStringLiteral("Smart erase"),
+         custom_outlined_icons::EraserTypeSmart()},
     };
     QWidget* selector = takeReusableWidget(kRoleEraserMode, kSignatureEraserMode, layout, controls);
     if (selector == nullptr && host.createModeSelector)
@@ -4781,35 +4760,19 @@ QWidget* ScreenshotToolPaletteStyleControls::buildEraserFamily(
         selector->setProperty("screenshotStyleEditorSignature", kSignatureEraserMode);
         layout->addWidget(selector);
     }
-    if (brush) {
-        if (host.addGroupSeparator)
-            host.addGroupSeparator(layout);
-        auto config = snow_shot::presentation::screenshotToolPaletteSizePresetEditorConfig(
-
-            QStringLiteral("screenshotBrushEraserStrokeWidthSummary"),
-            "Brush eraser width %1 (%2px)");
-        config.slider =
-            numericSlider(NumericProperty::BrushEraserWidth,
-                          QT_TRANSLATE_NOOP("ScreenshotToolPalette", "Brush eraser width"), 1, 72);
-        config.presetObjectName = [](double width) {
-            return QStringLiteral("screenshotBrushEraserStrokeWidth%1").arg(qRound(width));
-        };
-        if (auto reused =
-                takeReusableEditor(kRoleBrushWidth, kSignatureBrushWidth, layout, controls)) {
-            m_brushEraserStrokeWidthEditor.reset(
-                static_cast<ScreenshotToolPaletteNumericPresetEditor*>(reused.release()));
-            m_brushEraserStrokeWidthEditor->rebind(config, cycleWidth, setWidth);
-        } else {
-            m_brushEraserStrokeWidthEditor =
-                std::make_unique<ScreenshotToolPaletteNumericPresetEditor>();
-            m_brushEraserStrokeWidthEditor->build(layout, controls, controls, config,
-                                                  m_state.brushEraserStyle.strokeWidth, cycleWidth,
-                                                  setWidth, metrics);
-        }
-        tagEditor(m_brushEraserStrokeWidthEditor.get(), kRoleBrushWidth, kSignatureBrushWidth);
-        registerEditor(m_brushEraserStrokeWidthEditor.get());
-        updateBrushEraserStrokeWidthControls(m_state.brushEraserStyle.strokeWidth);
-    }
+    if (host.addGroupSeparator)
+        host.addGroupSeparator(layout);
+    auto config = snow_shot::presentation::screenshotToolPaletteSizePresetEditorConfig(
+        QStringLiteral("screenshotBrushEraserStrokeWidthSummary"), "Brush eraser width %1 (%2px)");
+    config.slider =
+        numericSlider(NumericProperty::BrushEraserWidth,
+                      QT_TRANSLATE_NOOP("ScreenshotToolPalette", "Brush eraser width"), 1, 72);
+    config.presetObjectName = [](double width) {
+        return QStringLiteral("screenshotBrushEraserStrokeWidth%1").arg(qRound(width));
+    };
+    buildBrushWidthEditor(m_brushEraserStrokeWidthEditor, controls, config,
+                          m_state.brushEraserStyle.strokeWidth, brush, cycleWidth, setWidth,
+                          metrics);
     return controls;
 }
 
@@ -4819,38 +4782,42 @@ void ScreenshotToolPaletteStyleControls::updateBrushEraserStrokeWidthControls(do
 }
 
 ScreenshotToolPaletteFilterFamilyResult ScreenshotToolPaletteStyleControls::buildFilterFamily(
-    const ScreenshotToolPaletteFilterFamilyConfig& config,
-    const ScreenshotToolPaletteFilterCallbacks& callbacks, QWidget* panel,
+    int tool, const ScreenshotToolPaletteFilterCallbacks& callbacks, QWidget* panel,
     const ScreenshotToolPaletteStyleFamilyHost& host,
     const ScreenshotToolPaletteButtonMetrics& metrics) {
-    const char* typeSignature =
-        config.allowSmartErase ? kSignatureFilterType : kSignatureAutoFilterType;
+    using Tool = ScreenshotToolPalette::Tool;
+    const bool automatic = static_cast<Tool>(tool) == Tool::AutoFilter;
+    const bool brush = static_cast<Tool>(tool) == Tool::BrushFilter;
+    const QString prefix = automatic ? QStringLiteral("screenshotAutoFilter")
+                           : brush   ? QStringLiteral("screenshotPenFilter")
+                                     : QStringLiteral("screenshotFilter");
+    const char* typeSignature = automatic ? kSignatureAutoFilterType : kSignatureFilterType;
     ScreenshotToolPaletteFilterFamilyResult result;
     if (panel == nullptr) {
         return result;
     }
-    result.controls = createRowWidget(panel, config.controlsObjectName, host);
+    result.controls = createRowWidget(panel, prefix + QStringLiteral("StyleControls"), host);
     auto* layout = static_cast<QHBoxLayout*>(result.controls->layout());
 
     const QVector<ScreenshotToolPaletteStyleModeSelectorOption> modes{
-        {static_cast<int>(ScreenshotToolPalette::Tool::BrushFilter), QStringLiteral("Brush mosaic"),
+        {static_cast<int>(Tool::BrushFilter), QStringLiteral("Brush mosaic"),
          outlined_icons::Highlight()},
-        {static_cast<int>(ScreenshotToolPalette::Tool::RectangleFilter),
-         QStringLiteral("Rectangle mosaic"), custom_outlined_icons::ShapeRectangle()},
-        {static_cast<int>(ScreenshotToolPalette::Tool::AutoFilter), QStringLiteral("Auto mosaic"),
+        {static_cast<int>(Tool::RectangleFilter), QStringLiteral("Rectangle mosaic"),
+         custom_outlined_icons::ShapeRectangle()},
+        {static_cast<int>(Tool::AutoFilter), QStringLiteral("Auto mosaic"),
          custom_outlined_icons::MagicWand()},
     };
     QWidget* modeSelector =
-        takeReusableWidget("filter-mode", kSignatureFilterMode, layout, result.controls);
+        takeReusableWidget(kRoleFilterMode, kSignatureFilterMode, layout, result.controls);
     if (modeSelector == nullptr && host.createModeSelector) {
-        modeSelector = host.createModeSelector(
-            result.controls, QStringLiteral("screenshotFilterModeSelector"),
-            static_cast<int>(ScreenshotToolPalette::Tool::BrushFilter), modes);
+        modeSelector =
+            host.createModeSelector(result.controls, QStringLiteral("screenshotFilterModeSelector"),
+                                    static_cast<int>(Tool::BrushFilter), modes);
     }
     if (modeSelector != nullptr) {
         modeSelector->setObjectName(QStringLiteral("screenshotFilterModeSelector"));
         modeSelector->setProperty("screenshotStyleEditorRoot", true);
-        modeSelector->setProperty("screenshotStyleEditorRole", "filter-mode");
+        modeSelector->setProperty("screenshotStyleEditorRole", kRoleFilterMode);
         modeSelector->setProperty("screenshotStyleEditorSignature", kSignatureFilterMode);
         layout->addWidget(modeSelector);
     }
@@ -4859,35 +4826,36 @@ ScreenshotToolPaletteFilterFamilyResult ScreenshotToolPaletteStyleControls::buil
     }
 
     ScreenshotToolPaletteSelectEditorConfig typeSelectConfig;
-    typeSelectConfig.objectName = config.typeSelectObjectName;
+    typeSelectConfig.objectName = prefix + QStringLiteral("TypeSelect");
     typeSelectConfig.accessibleName = QStringLiteral("Mosaic type");
     typeSelectConfig.tooltip = QStringLiteral("Mosaic type");
     typeSelectConfig.placeholder = QStringLiteral("Mosaic type");
     result.typeSelect = dynamic_cast<adqt::widgets::AdSelect*>(
-        takeReusableWidget("filter-type", typeSignature, layout, result.controls));
+        takeReusableWidget(kRoleFilterType, typeSignature, layout, result.controls));
     if (result.typeSelect == nullptr) {
         const ScreenshotToolPaletteSelectEditor typeSelectEditor =
             createScreenshotToolPaletteSelectEditor(result.controls, typeSelectConfig, metrics);
         result.typeSelect = typeSelectEditor.select;
         auto* typeModel = new QStandardItemModel(result.typeSelect);
-        const auto appendFilterType = [typeModel](const char* source, int value) {
+        const auto appendFilterType = [typeModel](const char* source, const QVariant& value) {
             const ScreenshotToolPaletteTranslationText text(source);
             auto* item = new QStandardItem(text.translated());
             setScreenshotToolPaletteItemTranslationSource(item, text);
             item->setData(value, adqt::widgets::AdSelect::DefaultValueRole);
             typeModel->appendRow(item);
         };
-        // Rows are appended in display order: with no sort comparator the popup
-        // keeps model order, so Smart Erase (ABI value 5) follows Gaussian blur
-        // instead of trailing the enum-ordinal sequence.
-        appendFilterType("Mosaic", 0);
-        appendFilterType("Gaussian blur", 1);
-        if (config.allowSmartErase)
-            appendFilterType("Smart erase", 5);
-        appendFilterType("Grayscale", 2);
-        appendFilterType("Inversion", 3);
-        appendFilterType("Emboss", 4);
-        appendFilterType("Brightness", 6);
+        const auto appendEffect = [&](const char* source, SnowCanvasFilterType type) {
+            appendFilterType(source, static_cast<int>(type));
+        };
+        appendEffect("Mosaic", SnowCanvasFilterType::Mosaic);
+        appendEffect("Gaussian blur", SnowCanvasFilterType::GaussianBlur);
+        if (!automatic)
+            appendEffect("Smart erase", SnowCanvasFilterType::SmartErase);
+        appendFilterType("Solid fill", kSolidFillMosaicValue);
+        appendEffect("Grayscale", SnowCanvasFilterType::Grayscale);
+        appendEffect("Inversion", SnowCanvasFilterType::Inversion);
+        appendEffect("Emboss", SnowCanvasFilterType::Emboss);
+        appendEffect("Brightness", SnowCanvasFilterType::Brightness);
         result.typeSelect->setModel(typeModel);
         layout->addWidget(result.typeSelect);
     } else {
@@ -4895,62 +4863,45 @@ ScreenshotToolPaletteFilterFamilyResult ScreenshotToolPaletteStyleControls::buil
         typeSelectEditor.select = result.typeSelect;
         configureScreenshotToolPaletteSelectEditor(typeSelectEditor, metrics);
     }
-    result.typeSelect->setObjectName(config.typeSelectObjectName);
+    result.typeSelect->setObjectName(typeSelectConfig.objectName);
     result.typeSelect->setProperty("screenshotStyleEditorRoot", true);
-    result.typeSelect->setProperty("screenshotStyleEditorRole", "filter-type");
+    result.typeSelect->setProperty("screenshotStyleEditorRole", kRoleFilterType);
     result.typeSelect->setProperty("screenshotStyleEditorSignature", typeSignature);
 
     if (host.addGroupSeparator) {
         host.addGroupSeparator(layout);
     }
 
-    if (config.includeStrokeWidth) {
-        ScreenshotToolPaletteNumericPresetEditorConfig brushFilterWidthConfig =
-            snow_shot::presentation::screenshotToolPaletteSizePresetEditorConfig(
-
-                QStringLiteral("screenshotPenFilterStrokeWidthSummary"),
-                "Brush mosaic width %1 (%2px)");
-        brushFilterWidthConfig.slider =
-            numericSlider(NumericProperty::BrushFilterWidth,
-                          QT_TRANSLATE_NOOP("ScreenshotToolPalette", "Brush mosaic width"), 1, 72);
-        brushFilterWidthConfig.presetObjectName = [](double value) {
-            return QStringLiteral("screenshotPenFilterStrokeWidth%1").arg(qRound(value));
-        };
-        if (auto reused = takeReusableEditor(kRoleBrushWidth, kSignatureBrushWidth, layout,
-                                             result.controls)) {
-            m_brushFilterStrokeWidthEditor.reset(
-                static_cast<ScreenshotToolPaletteNumericPresetEditor*>(reused.release()));
-            m_brushFilterStrokeWidthEditor->rebind(
-                brushFilterWidthConfig, callbacks.cycleStrokeWidth, callbacks.setStrokeWidth);
-        } else {
-            m_brushFilterStrokeWidthEditor =
-                std::make_unique<ScreenshotToolPaletteNumericPresetEditor>();
-            m_brushFilterStrokeWidthEditor->build(layout, result.controls, result.controls,
-                                                  brushFilterWidthConfig, config.initialStrokeWidth,
-                                                  callbacks.cycleStrokeWidth,
-                                                  callbacks.setStrokeWidth, metrics);
-        }
-        tagEditor(m_brushFilterStrokeWidthEditor.get(), kRoleBrushWidth, kSignatureBrushWidth);
-        registerEditor(m_brushFilterStrokeWidthEditor.get());
-        if (host.addGroupSeparator) {
-            host.addGroupSeparator(layout);
-        }
-    }
+    ScreenshotToolPaletteNumericPresetEditorConfig brushFilterWidthConfig =
+        snow_shot::presentation::screenshotToolPaletteSizePresetEditorConfig(
+            QStringLiteral("screenshotPenFilterStrokeWidthSummary"),
+            "Brush mosaic width %1 (%2px)");
+    brushFilterWidthConfig.slider =
+        numericSlider(NumericProperty::BrushFilterWidth,
+                      QT_TRANSLATE_NOOP("ScreenshotToolPalette", "Brush mosaic width"), 1, 72);
+    brushFilterWidthConfig.presetObjectName = [](double value) {
+        return QStringLiteral("screenshotPenFilterStrokeWidth%1").arg(qRound(value));
+    };
+    buildBrushWidthEditor(m_brushFilterStrokeWidthEditor, result.controls, brushFilterWidthConfig,
+                          m_state.brushFilterStyle.strokeWidth, brush, callbacks.cycleStrokeWidth,
+                          callbacks.setStrokeWidth, metrics);
+    if (host.addGroupSeparator)
+        host.addGroupSeparator(layout);
 
     ScreenshotToolPaletteSliderEditorConfig intensityConfig;
-    intensityConfig.iconObjectName = config.intensityIconObjectName;
-    intensityConfig.sliderObjectName = config.intensitySliderObjectName;
+    intensityConfig.iconObjectName = prefix + QStringLiteral("IntensityIcon");
+    intensityConfig.sliderObjectName = prefix + QStringLiteral("IntensitySlider");
     intensityConfig.accessibleName = QStringLiteral("Mosaic intensity");
     intensityConfig.sliderTooltip = QStringLiteral("Adjust mosaic intensity");
     intensityConfig.iconRef = custom_outlined_icons::Blur();
     intensityConfig.initialValue = 50;
     intensityConfig.baseIconSize = kCompactSliderIconSize;
     intensityConfig.baseSliderWidth = kCompactSliderWidth;
-    QWidget* intensityRoot =
-        takeReusableWidget("filter-intensity", kSignatureFilterIntensity, layout, result.controls);
+    QWidget* intensityRoot = takeReusableWidget(kRoleFilterIntensity, kSignatureFilterIntensity,
+                                                layout, result.controls);
     ScreenshotToolPaletteSliderEditor intensityEditor;
     if (intensityRoot == nullptr) {
-        intensityRoot = createRawEditorRoot(layout, result.controls, "filter-intensity",
+        intensityRoot = createRawEditorRoot(layout, result.controls, kRoleFilterIntensity,
                                             kSignatureFilterIntensity);
         intensityEditor = createScreenshotToolPaletteSliderEditor(
             static_cast<QBoxLayout*>(intensityRoot->layout()), intensityRoot, intensityConfig,
@@ -4967,21 +4918,44 @@ ScreenshotToolPaletteFilterFamilyResult ScreenshotToolPaletteStyleControls::buil
         intensityEditor.baseSliderWidth = intensityConfig.baseSliderWidth;
         configureScreenshotToolPaletteSliderEditor(intensityEditor, metrics);
     }
+    ScreenshotToolPaletteColorEditorConfig colorConfig;
+    colorConfig.accessibleName = QStringLiteral("Solid fill color");
+    colorConfig.pickerObjectName = prefix + QStringLiteral("ColorPicker");
+    colorConfig.triggerObjectName = prefix + QStringLiteral("ColorTrigger");
+    colorConfig.presetValues = style_presets::strokeColors();
+    colorConfig.presetSource =
+        snow_shot::presentation::ScreenshotToolPaletteColorPresetSource::Stroke;
+    colorConfig.presetTooltip = [](const QColor& color) {
+        return ScreenshotToolPaletteTranslationText("Solid fill color %1").arg(color.name());
+    };
+    if (auto reused = takeReusableEditor(kRoleFilterColor, kSignatureForegroundColor, layout,
+                                         result.controls)) {
+        m_filterColorEditor.reset(static_cast<ScreenshotToolPaletteColorEditor*>(reused.release()));
+        m_filterColorEditor->rebind(colorConfig, callbacks.setColor, callbacks.previewColor);
+    } else {
+        m_filterColorEditor = std::make_unique<ScreenshotToolPaletteColorEditor>();
+        m_filterColorEditor->build(layout, result.controls, result.controls, colorConfig,
+                                   m_state.rectangleFilterStyle.solidFillColor, callbacks.setColor,
+                                   callbacks.previewColor, editorServices(), metrics);
+    }
+    tagEditor(m_filterColorEditor.get(), kRoleFilterColor, kSignatureForegroundColor);
+    registerEditor(m_filterColorEditor.get());
+    result.colorEditor = m_filterColorEditor.get();
     result.intensityIcon = intensityEditor.icon;
     result.intensitySlider = intensityEditor.slider;
-    result.intensityIcon->setObjectName(config.intensityIconObjectName);
-    result.intensitySlider->setObjectName(config.intensitySliderObjectName);
+    result.intensityIcon->setObjectName(intensityConfig.iconObjectName);
+    result.intensitySlider->setObjectName(intensityConfig.sliderObjectName);
     QObject::disconnect(result.intensitySlider, nullptr, controlCallbackContext(intensityRoot),
                         nullptr);
 
     QObject::connect(result.typeSelect, &adqt::widgets::AdSelect::currentValueChanged,
                      controlCallbackContext(result.controls), [callbacks](const QVariant& value) {
-                         if (!value.canConvert<int>()) {
+                         if (!callbacks.setType)
                              return;
-                         }
-                         if (callbacks.setType) {
-                             callbacks.setType(value.toInt());
-                         }
+                         if (value.metaType().id() == QMetaType::Int)
+                             callbacks.setType(static_cast<SnowCanvasFilterType>(value.toInt()));
+                         else if (value == kSolidFillMosaicValue)
+                             callbacks.setType(std::nullopt);
                      });
     QObject::connect(result.intensitySlider, &adqt::widgets::AdSlider::valueChanged,
                      controlCallbackContext(intensityRoot), [callbacks](double value) {
@@ -4989,6 +4963,43 @@ ScreenshotToolPaletteFilterFamilyResult ScreenshotToolPaletteStyleControls::buil
                              callbacks.setStrength(qBound(0.0, value / 100.0, 1.0));
                          }
                      });
+
+    if (host.addGroupSeparator)
+        host.addGroupSeparator(layout);
+    result.fillRegionsSelect = qobject_cast<adqt::widgets::AdSelect*>(
+        takeReusableWidget(kRoleFilterRegions, kSignatureFilterRegions, layout, result.controls));
+    if (!result.fillRegionsSelect) {
+        ScreenshotToolPaletteSelectEditorConfig regionsConfig;
+        regionsConfig.objectName = QStringLiteral("screenshotFillRegionsSelect");
+        regionsConfig.placeholder = QStringLiteral("Fill regions");
+        regionsConfig.accessibleName = QStringLiteral("Fill regions");
+        regionsConfig.tooltip = QStringLiteral("Fill regions");
+        result.fillRegionsSelect =
+            createScreenshotToolPaletteSelectEditor(result.controls, regionsConfig, metrics).select;
+        auto* model = new QStandardItemModel(result.fillRegionsSelect);
+        const char* keys[] = {"text", "text_in_box", "image",     "avatar",
+                              "icon", "message_box", "text_block"};
+        const char* labels[] = {QT_TRANSLATE_NOOP("ScreenshotToolPalette", "Text"),
+                                QT_TRANSLATE_NOOP("ScreenshotToolPalette", "Text in box"),
+                                QT_TRANSLATE_NOOP("ScreenshotToolPalette", "Image"),
+                                QT_TRANSLATE_NOOP("ScreenshotToolPalette", "Avatar"),
+                                QT_TRANSLATE_NOOP("ScreenshotToolPalette", "Icon"),
+                                QT_TRANSLATE_NOOP("ScreenshotToolPalette", "Message box"),
+                                QT_TRANSLATE_NOOP("ScreenshotToolPalette", "Text block")};
+        for (int i = 0; i < 7; ++i) {
+            const ScreenshotToolPaletteTranslationText text(labels[i]);
+            auto* item = new QStandardItem(text.translated());
+            setScreenshotToolPaletteItemTranslationSource(item, text);
+            item->setData(QString::fromLatin1(keys[i]), adqt::widgets::AdSelect::DefaultValueRole);
+            model->appendRow(item);
+        }
+        result.fillRegionsSelect->setModel(model);
+        result.fillRegionsSelect->setProperty("screenshotStyleEditorRoot", true);
+        result.fillRegionsSelect->setProperty("screenshotStyleEditorRole", kRoleFilterRegions);
+        result.fillRegionsSelect->setProperty("screenshotStyleEditorSignature",
+                                              kSignatureFilterRegions);
+        layout->addWidget(result.fillRegionsSelect);
+    }
     return result;
 }
 
@@ -5108,9 +5119,13 @@ void ScreenshotToolPaletteStyleControls::registerHighlightEntries() {
         {ShapeFillRefresh,
          [this, mixed]() {
              SNOW_SHOT_TOOLBAR_PERF_COUNTER("style.highlight.fill_refresh");
+             const QColor color = m_state.m_highlightStyle.fillColor();
+             const bool colorMixed = mixed(SnowCanvasShapeStylePropertyFillColor);
              if (m_highlightColorEditor != nullptr) {
-                 m_highlightColorEditor->update(m_state.m_highlightStyle.fillColor(),
-                                                mixed(SnowCanvasShapeStylePropertyFillColor));
+                 m_highlightColorEditor->update(color, colorMixed);
+             }
+             if (m_highlightStrokeEditor != nullptr) {
+                 m_highlightStrokeEditor->updatePreviewFill(color, colorMixed);
              }
          }},
         {ShapeStrokeRefresh | ShapeStrokeWidthRefresh,
@@ -5213,17 +5228,9 @@ void ScreenshotToolPaletteStyleControls::registerBracketEntries() {
     m_bracketEntries = {
         {bracketProperty(SnowCanvasBracketStyleProperty::Type),
          [this, mixed]() {
-             if (m_symbolSizeEditor && m_symbolSizeEditor->rootWidget()) {
-                 QWidget* editor = m_symbolSizeEditor->rootWidget();
-                 const bool show = m_state.bracketStyle.symbolType != SnowCanvasSymbolType::Bracket;
-                 if (editor->isHidden() == show ||
-                     (m_symbolSizeSeparator && m_symbolSizeSeparator->isHidden() == show)) {
-                     editor->setVisible(show);
-                     if (m_symbolSizeSeparator)
-                         m_symbolSizeSeparator->setVisible(show);
-                     if (m_state.bracketControlsActive && m_callbacks.visibleContentChanged)
-                         m_callbacks.visibleContentChanged();
-                 }
+             if (m_symbolSizeEditor) {
+                 m_symbolSizeEditor->rootWidget()->setEnabled(m_state.bracketStyle.symbolType !=
+                                                              SnowCanvasSymbolType::Bracket);
              }
              if (m_symbolTypeGroup) {
                  const QSignalBlocker blocker(m_symbolTypeGroup);
@@ -5328,14 +5335,17 @@ void ScreenshotToolPaletteStyleControls::registerArrowEntries() {
         {ShapeStrokeRefresh,
          [this, mixed]() {
              SNOW_SHOT_TOOLBAR_PERF_COUNTER("style.arrow.stroke_refresh");
+             const bool colorMixed = mixed(SnowCanvasShapeStylePropertyStrokeColor);
              if (m_arrowStrokeEditor != nullptr) {
                  m_arrowStrokeEditor->update(m_state.m_arrowStyle.stroke,
-                                             m_state.m_arrowStyle.strokeStyle,
-                                             mixed(SnowCanvasShapeStylePropertyStrokeColor),
+                                             m_state.m_arrowStyle.strokeStyle, colorMixed,
                                              mixed(SnowCanvasShapeStylePropertyStrokeStyle));
                  m_arrowStrokeEditor->updateRenderingStyle(
                      m_state.m_arrowStyle.strokeRenderingStyle,
                      mixed(SnowCanvasShapeStylePropertyStrokeRenderingStyle));
+             }
+             if (m_arrowOutlineEditor != nullptr) {
+                 m_arrowOutlineEditor->updatePreviewFill(m_state.m_arrowStyle.stroke, colorMixed);
              }
          }},
         {ShapeArrowTypeRefresh,
@@ -5392,9 +5402,13 @@ void ScreenshotToolPaletteStyleControls::registerTextEntries() {
         {TextColorRefresh,
          [this, mixed]() {
              SNOW_SHOT_TOOLBAR_PERF_COUNTER("style.text.color_refresh");
+             const QColor color = m_state.m_textStyle.textStyle().color;
+             const bool colorMixed = mixed(SnowCanvasTextStyleMixedColor);
              if (m_textColorEditor != nullptr) {
-                 m_textColorEditor->update(m_state.m_textStyle.textStyle().color,
-                                           mixed(SnowCanvasTextStyleMixedColor));
+                 m_textColorEditor->update(color, colorMixed);
+             }
+             if (m_textStrokeEditor != nullptr) {
+                 m_textStrokeEditor->updatePreviewFill(color, colorMixed);
              }
          }},
         {TextFontSizeRefresh,
@@ -5687,8 +5701,11 @@ void ScreenshotToolPaletteStyleControls::updateRectangleOnlyControlsVisibility()
         m_shapeControlsContainer->setVisible(visible);
     }
     if (m_cornerRadiusEditor != nullptr) {
-        m_cornerRadiusEditor->setVisible(visible && activeShapeStyle().shape() !=
-                                                        SnowCanvasRectangleShape::ThoughtBubble);
+        m_cornerRadiusEditor->setVisible(visible);
+        m_cornerRadiusEditor->setEnabled(!m_state.m_speechBubbleControlsActive ||
+                                         hasMixedProperty(SnowCanvasShapeStyleMixedShape) ||
+                                         activeShapeStyle().shape() !=
+                                             SnowCanvasRectangleShape::ThoughtBubble);
     }
 }
 
@@ -5754,6 +5771,7 @@ void ScreenshotToolPaletteStyleControls::releaseControlBindings() {
     m_brushHighlightColorEditor.reset();
     m_brushHighlightStrokeWidthEditor.reset();
     m_brushFilterStrokeWidthEditor.reset();
+    m_filterColorEditor.reset();
     m_brushEraserStrokeWidthEditor.reset();
     m_distanceColorEditor.reset();
     m_distanceWidthEditor.reset();
@@ -5855,8 +5873,9 @@ void ScreenshotToolPaletteStyleControls::discardBindingsExcept(int destinationTo
     const bool keepSpotlight = destination == Tool::Spotlight;
     const bool keepText = destination == Tool::Text;
     const bool keepSequenceNumber = destination == Tool::SequenceNumber;
-    const bool keepBrushFilter = destination == Tool::BrushFilter;
-    const bool keepBrushEraser = destination == Tool::BrushEraser;
+    const bool keepFilter = destination == Tool::RectangleFilter ||
+                            destination == Tool::AutoFilter || destination == Tool::BrushFilter;
+    const bool keepEraser = ScreenshotToolPalette::isEraserVariant(destination);
     const bool keepWatermark = destination == Tool::Watermark;
 
     const auto resetUnless = [](bool keep, auto& editor) {
@@ -5869,11 +5888,12 @@ void ScreenshotToolPaletteStyleControls::discardBindingsExcept(int destinationTo
     resetUnless(keepShape, m_shapeFillEditor);
     resetUnless(keepRectangleHighlight, m_highlightColorEditor);
     resetUnless(keepSpotlight, m_spotlightColorEditor);
-    resetUnless(keepRectangleHighlight, m_highlightStrokeEditor);
+    resetUnless(keepRectangleHighlight || keepBrushHighlight, m_highlightStrokeEditor);
     resetUnless(keepBrushHighlight, m_brushHighlightColorEditor);
-    resetUnless(keepBrushHighlight, m_brushHighlightStrokeWidthEditor);
-    resetUnless(keepBrushFilter, m_brushFilterStrokeWidthEditor);
-    resetUnless(keepBrushEraser, m_brushEraserStrokeWidthEditor);
+    resetUnless(keepRectangleHighlight || keepBrushHighlight, m_brushHighlightStrokeWidthEditor);
+    resetUnless(keepFilter, m_brushFilterStrokeWidthEditor);
+    resetUnless(keepFilter, m_filterColorEditor);
+    resetUnless(keepEraser, m_brushEraserStrokeWidthEditor);
     resetUnless(keepDistance, m_distanceColorEditor);
     resetUnless(keepDistance, m_distanceWidthEditor);
     resetUnless(keepDistance, m_distanceEndpointEditor);
@@ -6343,6 +6363,7 @@ SnowCanvasStyleEdit ScreenshotToolPaletteStyleControls::numericStyleEdit(Numeric
 bool ScreenshotToolPaletteStyleControls::handleSymbolSizeWheel(
     const ScreenshotToolPaletteWheelPosition& position, int direction) {
     if (!m_state.bracketControlsActive || !m_symbolSizeEditor ||
+        !m_symbolSizeEditor->rootWidget()->isEnabled() ||
         !position.isOver(m_symbolSizeEditor->summary()))
         return false;
     if (const auto next = snowCanvasSteppedSymbolWidth(m_state.bracketStyle.symbolWidth, direction))
@@ -6426,6 +6447,9 @@ bool ScreenshotToolPaletteStyleControls::handleCornerRadiusWheel(
     if (direction == 0 || !position.isOver(m_cornerRadiusEditor)) {
         return false;
     }
+    // Consume the wheel here so it cannot fall through to the stroke width.
+    if (!m_cornerRadiusEditor->isEnabled())
+        return true;
 
     const int current = m_spotlightShapeButtonGroup != nullptr
                             ? qRound(m_state.spotlightCornerRadii.topLeft)
@@ -7106,10 +7130,20 @@ void ScreenshotToolPaletteStyleControls::setStrokeRenderingStyle(
 }
 
 void ScreenshotToolPaletteStyleControls::setFillColor(const QColor& color) {
-    commitShapeProperty(SnowCanvasShapeStylePropertyFillColor,
-                        [color](ScreenshotToolPaletteRectangleStyleModel& style) {
-                            return style.setFillColor(color);
-                        });
+    const auto& current = activeShapeStyle();
+    const bool enableFill =
+        !m_state.m_highlightControlsActive &&
+        shouldEnableSolidFill(color, current.fillColor(), current.fillStyle(),
+                              hasMixedProperty(SnowCanvasShapeStylePropertyFillColor),
+                              hasMixedProperty(SnowCanvasShapeStylePropertyFillStyle));
+    quint32 properties = SnowCanvasShapeStylePropertyFillColor;
+    if (enableFill)
+        properties |= SnowCanvasShapeStylePropertyFillStyle;
+    commitShapeProperty(
+        properties, [color, enableFill](ScreenshotToolPaletteRectangleStyleModel& style) {
+            const bool changed = style.setFillColor(color);
+            return enableFill ? style.setFillStyle(SnowCanvasFillStyle::Solid) : changed;
+        });
 }
 
 void ScreenshotToolPaletteStyleControls::setFillStyle(SnowCanvasFillStyle fillStyle) {
@@ -7419,9 +7453,18 @@ void ScreenshotToolPaletteStyleControls::setTextStrokeWidth(double strokeWidth) 
 }
 
 void ScreenshotToolPaletteStyleControls::setTextFillColor(const QColor& color) {
-    commitTextProperty(
-        SnowCanvasTextStyleMixedFill,
-        [color](ScreenshotToolPaletteTextStyleModel& style) { return style.setFillColor(color); });
+    const auto& current = m_state.m_textStyle.textStyle();
+    const quint32 mixed = m_state.m_textStyleMixed;
+    const bool enableFill = shouldEnableSolidFill(color, current.fill, current.fillStyle,
+                                                  (mixed & SnowCanvasTextStyleMixedFill) != 0,
+                                                  (mixed & SnowCanvasTextStyleMixedFillStyle) != 0);
+    quint32 properties = SnowCanvasTextStyleMixedFill;
+    if (enableFill)
+        properties |= SnowCanvasTextStyleMixedFillStyle;
+    commitTextProperty(properties, [color, enableFill](ScreenshotToolPaletteTextStyleModel& style) {
+        const bool changed = style.setFillColor(color);
+        return enableFill ? style.setFillStyle(SnowCanvasFillStyle::Solid) : changed;
+    });
 }
 
 void ScreenshotToolPaletteStyleControls::setTextFillStyle(SnowCanvasFillStyle fillStyle) {
@@ -7636,12 +7679,14 @@ void ScreenshotToolPaletteStyleControls::openCreateWatermarkTemplateModal() {
         formLayout->insertWidget(formLayout->indexOf(valueItem) + 1, alert);
     }
 
+    adqt::widgets::AdModalService::Request modalOptions{};
+    modalOptions.windowModality = m_callbacks.dialogModality;
     auto* modal = snow_shot::presentation::modal_window::create(
         m_watermarkTemplateSelect,
         m_callbacks.watermarkTemplateModalOwnerWindow
             ? m_callbacks.watermarkTemplateModalOwnerWindow()
             : m_watermarkTemplateSelect->window(),
-        {.windowModality = m_callbacks.dialogModality});
+        std::move(modalOptions));
     modal->setObjectName(QStringLiteral("screenshotWatermarkTemplateCreateModal"));
     modal->setPreferredWidth(400);
     modal->setClosePolicy(adqt::widgets::AdModal::ClosePolicy::Manual);
@@ -7718,12 +7763,14 @@ void ScreenshotToolPaletteStyleControls::openDeleteWatermarkTemplateModal(
         return;
     }
     const auto target = m_watermarkTemplates.at(index);
+    adqt::widgets::AdModalService::Request modalOptions{};
+    modalOptions.windowModality = m_callbacks.dialogModality;
     auto* modal = snow_shot::presentation::modal_window::createConfirmation(
         m_watermarkTemplateSelect,
         m_callbacks.watermarkTemplateModalOwnerWindow
             ? m_callbacks.watermarkTemplateModalOwnerWindow()
             : m_watermarkTemplateSelect->window(),
-        {.windowModality = m_callbacks.dialogModality});
+        std::move(modalOptions));
     modal->setObjectName(QStringLiteral("screenshotWatermarkTemplateDeleteModal"));
     modal->setPreferredWidth(400);
     modal->setClosePolicy(adqt::widgets::AdModal::ClosePolicy::Manual);
@@ -7938,12 +7985,22 @@ void ScreenshotToolPaletteStyleControls::setSequenceNumberType(SnowCanvasSerialN
 }
 
 void ScreenshotToolPaletteStyleControls::setSequenceNumberFillColor(const QColor& color) {
-    commitSequenceNumberProperty(SnowCanvasSerialNumberStyleMixedFill,
-                                 [color](SnowCanvasSerialNumberStyle& style) {
-                                     if (!color.isValid() || style.fill == color) {
+    const auto& current = m_state.m_sequenceNumberStyle;
+    const quint32 mixed = m_state.m_sequenceNumberStyleMixed;
+    const bool enableFill = shouldEnableSolidFill(
+        color, current.fill, current.fillStyle, (mixed & SnowCanvasSerialNumberStyleMixedFill) != 0,
+        (mixed & SnowCanvasSerialNumberStyleMixedFillStyle) != 0);
+    quint32 properties = SnowCanvasSerialNumberStyleMixedFill;
+    if (enableFill)
+        properties |= SnowCanvasSerialNumberStyleMixedFillStyle;
+    commitSequenceNumberProperty(properties,
+                                 [color, enableFill](SnowCanvasSerialNumberStyle& style) {
+                                     if (!color.isValid() || (style.fill == color && !enableFill)) {
                                          return false;
                                      }
                                      style.fill = color;
+                                     if (enableFill)
+                                         style.fillStyle = SnowCanvasFillStyle::Solid;
                                      return true;
                                  });
 }

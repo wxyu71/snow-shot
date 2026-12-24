@@ -55,6 +55,8 @@ class ConfigurationStore final : public QObject {
     void afterPendingChanges(const std::function<void()>& transition);
     [[nodiscard]] bool isDirty() const;
     [[nodiscard]] bool isWritable() const;
+    // A writable store can temporarily pause mutations during a directory move.
+    [[nodiscard]] bool writesSuspended() const;
     [[nodiscard]] QString lastError() const;
     [[nodiscard]] ConfigurationCompatibility compatibility() const;
 
@@ -77,6 +79,8 @@ class ConfigurationStore final : public QObject {
     // One notification per changed transaction, after all values are committed.
     // No-op and rejected writes do not emit this signal.
     void committedKeysChanged(const QStringList& keys);
+    // A temporary storage move ended; pending local preferences can be retried.
+    void writesResumed();
     void valueChanged(const QString& key, const QJsonValue& value);
     void mutationRejected(const QString& key, const QString& error);
     void errorChanged(const QString& error);

@@ -34,12 +34,24 @@
             <translation>Allow Snow Shot to access Finder in System Settings &gt; Privacy &amp; Security &gt; Automation, then try again</translation>
         </message>
         <message>
+            <source>Barcode content copied to clipboard</source>
+            <translation>Barcode content copied to clipboard</translation>
+        </message>
+        <message>
             <source>Cancel</source>
             <translation>Cancel</translation>
         </message>
         <message>
             <source>Capture UI during scrolling screenshots</source>
             <translation>Capture UI during scrolling screenshots</translation>
+        </message>
+        <message>
+            <source>Copy and end screenshot</source>
+            <translation>Copy and end screenshot</translation>
+        </message>
+        <message>
+            <source>Copy recognized text and end screenshot</source>
+            <translation>Copy recognized text and end screenshot</translation>
         </message>
         <message>
             <source>Could not insert the annotation template</source>
@@ -52,6 +64,10 @@
         <message>
             <source>Could not recapture the screen</source>
             <translation>Could not recapture the screen</translation>
+        </message>
+        <message>
+            <source>Document copied to clipboard</source>
+            <translation>Document copied to clipboard</translation>
         </message>
         <message>
             <source>Exit</source>
@@ -70,6 +86,10 @@
             <translation>Finder took too long to return the selected files. Please try again</translation>
         </message>
         <message>
+            <source>HTML copied to clipboard</source>
+            <translation>HTML copied to clipboard</translation>
+        </message>
+        <message>
             <source>Hide interface</source>
             <translation>Hide interface</translation>
         </message>
@@ -82,16 +102,52 @@
             <translation>I’m using Remote Desktop</translation>
         </message>
         <message>
+            <source>LaTeX formula copied to clipboard</source>
+            <translation>LaTeX formula copied to clipboard</translation>
+        </message>
+        <message>
             <source>Live window display could not be initialized</source>
             <translation>Live window display could not be initialized</translation>
+        </message>
+        <message>
+            <source>Markdown copied to clipboard</source>
+            <translation>Markdown copied to clipboard</translation>
+        </message>
+        <message>
+            <source>No HTML content recognized</source>
+            <translation>No HTML content recognized</translation>
+        </message>
+        <message>
+            <source>No LaTeX formula recognized</source>
+            <translation>No LaTeX formula recognized</translation>
+        </message>
+        <message>
+            <source>No Markdown content recognized</source>
+            <translation>No Markdown content recognized</translation>
+        </message>
+        <message>
+            <source>No barcode recognized</source>
+            <translation>No barcode recognized</translation>
         </message>
         <message>
             <source>No capturable window was found in the selection</source>
             <translation>No capturable window was found in the selection</translation>
         </message>
         <message>
+            <source>No document recognized</source>
+            <translation>No document recognized</translation>
+        </message>
+        <message>
             <source>No recognition result is available to copy</source>
             <translation>No recognition result is available to copy</translation>
+        </message>
+        <message>
+            <source>No table recognized</source>
+            <translation>No table recognized</translation>
+        </message>
+        <message>
+            <source>No text recognized</source>
+            <translation>No text recognized</translation>
         </message>
         <message>
             <source>Preparing cloud upload...</source>
@@ -128,6 +184,10 @@
         <message>
             <source>Smart selection is using window mode. Enable Accessibility access in screenshot settings to select window elements</source>
             <translation>Smart selection is using window mode. Enable Accessibility access in screenshot settings to select window elements</translation>
+        </message>
+        <message>
+            <source>Table copied to clipboard</source>
+            <translation>Table copied to clipboard</translation>
         </message>
         <message>
             <source>Text copied to clipboard</source>
@@ -202,10 +262,6 @@
             <translation>The screenshot could not be copied to the clipboard</translation>
         </message>
         <message>
-            <source>The screenshot could not be copied: %1</source>
-            <translation>The screenshot could not be copied: %1</translation>
-        </message>
-        <message>
             <source>The screenshot could not be opened in Image editing</source>
             <translation>The screenshot could not be opened in Image editing</translation>
         </message>
@@ -246,12 +302,20 @@
             <translation>This screenshot cannot be pinned</translation>
         </message>
         <message>
+            <source>Translation results copied to clipboard</source>
+            <translation>Translation results copied to clipboard</translation>
+        </message>
+        <message>
             <source>Unable to save scrolling screenshot settings</source>
             <translation>Unable to save scrolling screenshot settings</translation>
         </message>
         <message>
             <source>Uploading to cloud... %1%</source>
             <translation>Uploading to cloud... %1%</translation>
+        </message>
+        <message>
+            <source>With this option enabled, starting text recognition in the screenshot window will immediately end the current screenshot session. Once recognition is complete, the recognized text will be copied to the clipboard. You can change this behavior later under “Auto execute after text recognition” in the screenshot settings.</source>
+            <translation>With this option enabled, starting text recognition in the screenshot window will immediately end the current screenshot session. Once recognition is complete, the recognized text will be copied to the clipboard. You can change this behavior later under “Auto execute after text recognition” in the screenshot settings.</translation>
         </message>
         <message>
             <source>Your current screenshot will be discarded</source>
@@ -345,6 +409,14 @@
             <translation>Border</translation>
         </message>
         <message>
+            <source>Border X-axis offset</source>
+            <translation>Border X-axis offset</translation>
+        </message>
+        <message>
+            <source>Border Y-axis offset</source>
+            <translation>Border Y-axis offset</translation>
+        </message>
+        <message>
             <source>Border color</source>
             <translation>Border color</translation>
         </message>
@@ -389,6 +461,10 @@
             <translation>Height (points)</translation>
         </message>
         <message>
+            <source>Last selection</source>
+            <translation>Last selection</translation>
+        </message>
+        <message>
             <source>Lock aspect ratio</source>
             <translation>Lock aspect ratio</translation>
         </message>
@@ -405,10 +481,6 @@
             <translation>Preset name</translation>
         </message>
         <message>
-            <source>Previous selection</source>
-            <translation>Previous selection</translation>
-        </message>
-        <message>
             <source>Quick set</source>
             <translation>Quick set</translation>
         </message>
@@ -419,6 +491,14 @@
         <message>
             <source>Shadow</source>
             <translation>Shadow</translation>
+        </message>
+        <message>
+            <source>Shadow X-axis offset</source>
+            <translation>Shadow X-axis offset</translation>
+        </message>
+        <message>
+            <source>Shadow Y-axis offset</source>
+            <translation>Shadow Y-axis offset</translation>
         </message>
         <message>
             <source>Shadow color</source>
@@ -462,6 +542,14 @@
     </context>
     <context>
         <name>ScreenshotSelectionToolbarWidget</name>
+        <message>
+            <source>10:16</source>
+            <translation>10:16</translation>
+        </message>
+        <message>
+            <source>16:10</source>
+            <translation>16:10</translation>
+        </message>
         <message>
             <source>16:9</source>
             <translation>16:9</translation>
@@ -515,6 +603,10 @@
             <translation>Height</translation>
         </message>
         <message>
+            <source>Last selection</source>
+            <translation>Last selection</translation>
+        </message>
+        <message>
             <source>Lock selection aspect ratio</source>
             <translation>Lock selection aspect ratio</translation>
         </message>
@@ -525,10 +617,6 @@
         <message>
             <source>Pixels</source>
             <translation>Pixels</translation>
-        </message>
-        <message>
-            <source>Previous selection</source>
-            <translation>Previous selection</translation>
         </message>
         <message>
             <source>Selection aspect ratio</source>
@@ -582,8 +670,16 @@
             <translation>Delete selected elements</translation>
         </message>
         <message>
+            <source>Draw from center</source>
+            <translation>Draw from center</translation>
+        </message>
+        <message>
             <source>Draw straight line</source>
             <translation>Draw straight line</translation>
+        </message>
+        <message>
+            <source>Duplicate latest region</source>
+            <translation>Duplicate latest region</translation>
         </message>
         <message>
             <source>Endpoint snapping</source>
@@ -608,10 +704,6 @@
         <message>
             <source>Scale from center</source>
             <translation>Scale from center</translation>
-        </message>
-        <message>
-            <source>Selection aspect ratio snap</source>
-            <translation>Selection aspect ratio snap</translation>
         </message>
         <message>
             <source>Switch color format</source>

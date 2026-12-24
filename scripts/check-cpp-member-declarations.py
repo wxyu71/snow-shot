@@ -136,19 +136,20 @@ def self_test(header: bytes, source: bytes):
     assert count == 2 and definitions == 3 and missing == [("orphan", 3)], (
         "AST checker must reject an out-of-class definition without a declaration"
     )
-    # Re-introduce the exact class/member bug found in real Windows CI #139.
+    # Re-introduce the exact undeclared members found in Windows #139 and Beta 4 integration.
     regression = source + (
         b"\n#if SNOW_SHOT_ENABLE_IMAGE_CONVERSION\n"
         b"void ScreenshotToolPalette::createImageConversionActionFamily() {}\n"
+        b"void ScreenshotToolPalette::setImageConversionBusy(bool, bool) {}\n"
         b"#endif\n"
     )
     _, _, real_missing = audit(header, regression, CLASS_NAME,
                                min_declarations=MIN_DECLARATIONS,
                                min_definitions=MIN_DEFINITIONS)
-    assert [name for name, _ in real_missing] == ["createImageConversionActionFamily"], (
-        f"original production regression must be caught exactly, got {real_missing}"
+    assert [name for name, _ in real_missing] == ["createImageConversionActionFamily", "setImageConversionBusy"], (
+        f"both production regressions must be caught exactly, got {real_missing}"
     )
-    print("AST self-test passed: undeclared Demo and #139 production member rejected")
+    print("AST self-test passed: undeclared Demo and both production members rejected")
 
 
 def main() -> int:

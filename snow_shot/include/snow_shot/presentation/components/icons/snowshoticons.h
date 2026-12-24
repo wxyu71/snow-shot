@@ -24,6 +24,8 @@ namespace brand {
 namespace cursor {
 [[nodiscard]] adqt::icons::IconRef
 SelectionShadowCursor(const adqt::icons::IconColors& colors = {});
+[[nodiscard]] adqt::icons::IconRef
+WheelAdjustmentCursor(const adqt::icons::IconColors& colors = {});
 } // namespace cursor
 
 namespace outlined {
@@ -94,7 +96,13 @@ ArrowheadTriangleOutlineStart(const adqt::icons::IconColors& colors = {});
 [[nodiscard]] adqt::icons::IconRef
 ArrowheadTriangleStart(const adqt::icons::IconColors& colors = {});
 [[nodiscard]] adqt::icons::IconRef AutoScroll(const adqt::icons::IconColors& colors = {});
-[[nodiscard]] adqt::icons::IconRef AutoScrollInterval(const adqt::icons::IconColors& colors = {});
+[[nodiscard]] adqt::icons::IconRef
+AutoScrollIntervalDown(const adqt::icons::IconColors& colors = {});
+[[nodiscard]] adqt::icons::IconRef
+AutoScrollIntervalLeft(const adqt::icons::IconColors& colors = {});
+[[nodiscard]] adqt::icons::IconRef
+AutoScrollIntervalRight(const adqt::icons::IconColors& colors = {});
+[[nodiscard]] adqt::icons::IconRef AutoScrollIntervalUp(const adqt::icons::IconColors& colors = {});
 [[nodiscard]] adqt::icons::IconRef Blur(const adqt::icons::IconColors& colors = {});
 [[nodiscard]] adqt::icons::IconRef BracketAnnotation(const adqt::icons::IconColors& colors = {});
 [[nodiscard]] adqt::icons::IconRef
@@ -102,7 +110,6 @@ BrushPressureSensitive(const adqt::icons::IconColors& colors = {});
 [[nodiscard]] adqt::icons::IconRef BrushRegular(const adqt::icons::IconColors& colors = {});
 [[nodiscard]] adqt::icons::IconRef CancelCrop(const adqt::icons::IconColors& colors = {});
 [[nodiscard]] adqt::icons::IconRef ColorPicker(const adqt::icons::IconColors& colors = {});
-[[nodiscard]] adqt::icons::IconRef ToolbarSnowflake(const adqt::icons::IconColors& colors = {});
 [[nodiscard]] adqt::icons::IconRef CropHorizontal(const adqt::icons::IconColors& colors = {});
 [[nodiscard]] adqt::icons::IconRef CropVertical(const adqt::icons::IconColors& colors = {});
 [[nodiscard]] adqt::icons::IconRef Delete(const adqt::icons::IconColors& colors = {});
@@ -125,6 +132,7 @@ BrushPressureSensitive(const adqt::icons::IconColors& colors = {});
 [[nodiscard]] adqt::icons::IconRef Duplicate(const adqt::icons::IconColors& colors = {});
 [[nodiscard]] adqt::icons::IconRef EraserTypeBrush(const adqt::icons::IconColors& colors = {});
 [[nodiscard]] adqt::icons::IconRef EraserTypeRectangle(const adqt::icons::IconColors& colors = {});
+[[nodiscard]] adqt::icons::IconRef EraserTypeSmart(const adqt::icons::IconColors& colors = {});
 [[nodiscard]] adqt::icons::IconRef Exit(const adqt::icons::IconColors& colors = {});
 [[nodiscard]] adqt::icons::IconRef ExpandHorizontal(const adqt::icons::IconColors& colors = {});
 [[nodiscard]] adqt::icons::IconRef ExpandVertical(const adqt::icons::IconColors& colors = {});
@@ -226,6 +234,8 @@ ScreenshotRegionPolyline(const adqt::icons::IconColors& colors = {});
 ScreenshotRegionRectangle(const adqt::icons::IconColors& colors = {});
 [[nodiscard]] adqt::icons::IconRef
 ScreenshotRegionReduce(const adqt::icons::IconColors& colors = {});
+[[nodiscard]] adqt::icons::IconRef
+ScreenshotRepeatLastCapture(const adqt::icons::IconColors& colors = {});
 [[nodiscard]] adqt::icons::IconRef ScrollingHorizontal(const adqt::icons::IconColors& colors = {});
 [[nodiscard]] adqt::icons::IconRef ScrollingScreenshot(const adqt::icons::IconColors& colors = {});
 [[nodiscard]] adqt::icons::IconRef ScrollingVertical(const adqt::icons::IconColors& colors = {});
@@ -289,6 +299,7 @@ SequenceNumberSolidSquare(const adqt::icons::IconColors& colors = {});
 [[nodiscard]] adqt::icons::IconRef ToolUnderline(const adqt::icons::IconColors& colors = {});
 [[nodiscard]] adqt::icons::IconRef ToolWatermark(const adqt::icons::IconColors& colors = {});
 [[nodiscard]] adqt::icons::IconRef ToolWavyUnderline(const adqt::icons::IconColors& colors = {});
+[[nodiscard]] adqt::icons::IconRef ToolbarSnowflake(const adqt::icons::IconColors& colors = {});
 [[nodiscard]] adqt::icons::IconRef TransparentLayer(const adqt::icons::IconColors& colors = {});
 [[nodiscard]] adqt::icons::IconRef Trash(const adqt::icons::IconColors& colors = {});
 [[nodiscard]] adqt::icons::IconRef WatermarkGap(const adqt::icons::IconColors& colors = {});

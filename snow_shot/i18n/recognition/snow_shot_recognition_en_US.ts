@@ -188,6 +188,10 @@
             <translation>Converting to Markdown</translation>
         </message>
         <message>
+            <source>Could not render the translation image</source>
+            <translation>Could not render the translation image</translation>
+        </message>
+        <message>
             <source>Could not save the text recognition model</source>
             <translation>Could not save the text recognition model</translation>
         </message>
@@ -310,6 +314,10 @@
         <message>
             <source>The selected recognition model is unavailable. Choose another model or retry</source>
             <translation>The selected recognition model is unavailable. Choose another model or retry</translation>
+        </message>
+        <message>
+            <source>Translating text</source>
+            <translation>Translating text</translation>
         </message>
         <message>
             <source>Translation failed</source>
