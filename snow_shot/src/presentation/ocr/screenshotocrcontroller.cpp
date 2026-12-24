@@ -348,7 +348,8 @@ bool ScreenshotOcrController::startBackgroundOnlineOcr() {
         return true;
     }
     return startBackgroundOnlineOcrImage(std::move(source),
-                                         ScreenshotClipboardService::reservePublication(), true);
+                                         ScreenshotClipboardService::reservePublication(
+                                             QApplication::clipboard()), true);
 }
 
 bool ScreenshotOcrController::startBackgroundOnlineOcrImage(QImage source, quint64 publication,
@@ -551,39 +552,7 @@ ScreenshotOcrController::takeCopySession(ScreenshotRecognitionCopy intent, bool 
     return background;
 }
 
-std::unique_ptr<ScreenshotRecognitionSessionController>
-ScreenshotOcrController::takeResultCopySession(
-    ScreenshotClipboardService::PublicationId publication, CopyPrepared prepared, QString& error) {
-    const QPointer<ScreenshotOcrController> lifetime(this);
-    const auto activation = m_activationId;
-    auto* session = m_session.get();
-    // A cached result may finish inside prepareClipboardCopyForExport. Deliver the
-    // immutable payload after the caller has detached the capture in either case.
-    auto deliver = [session, prepared = std::move(prepared)](std::unique_ptr<QMimeData> mime,
-                                                             QString reason) {
-        QTimer::singleShot(
-            0, session,
-            [session, prepared, mime = std::move(mime), reason = std::move(reason)]() mutable {
-                prepared(session, std::move(mime), std::move(reason));
-            });
-    };
-    const bool accepted = session->prepareClipboardCopyForExport(
-        ScreenshotRecognitionCopy::Result, m_presentation.get(), publication, std::move(deliver));
-    if (!lifetime || activation != m_activationId || m_session.get() != session)
-        return {};
-    if (!accepted) {
-        error = session->clipboardUnavailableMessage();
-        return {};
-    }
-    m_explicitCopyPublication = 0;
-    session->cancelFullTextCopy();
-    if (!lifetime || activation != m_activationId || m_session.get() != session)
-        return {};
-    return releaseSession();
-}
-
-void ScreenshotOcrController::activateImpl(
-    ScreenshotActiveTool tool, ScreenshotClipboardService::PublicationId copyPublication) {
+void ScreenshotOcrController::activate(ScreenshotActiveTool tool, bool copyLocalTextOnReady) {
     if (tool == ScreenshotActiveTool::Markdown) {
         const auto settings = snow_shot::network::readCommunityCloudOcrSettings();
         if (settings.engine == QStringLiteral("vision")) {
@@ -686,9 +655,16 @@ void ScreenshotOcrController::activateImpl(
         retainOcrImage(target.image, false);
     if (!current())
         return;
+    const auto publication =
+        copyLocalTextOnReady && tool == ScreenshotActiveTool::Ocr &&
+                screenshotOcrImageWithinPixelLimit(target.image.size())
+            ? ScreenshotClipboardService::reservePublication(QApplication::clipboard())
+            : 0;
     m_session->setTarget(std::move(target));
     if (current())
-        m_session->activate(*mode);
+        m_session->activate(*mode, publication);
+    else
+        ScreenshotClipboardService::cancelPublication(publication);
 }
 
 bool ScreenshotOcrController::copyRecognitionToClipboard(ScreenshotRecognitionCopy intent) {

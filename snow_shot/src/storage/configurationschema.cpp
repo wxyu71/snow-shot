@@ -1850,7 +1850,7 @@ constexpr SchemaEntryDescriptor kEntryDescriptors[] = {
      ConfigurationValueKind::Boolean},
     {u"screenshot/delay_seconds", integerDefault(3), ConfigurationValueKind::Integer,
      &kSchemaRange21},
-    {u"screenshot/auto_execute_after_text_recognition", stringDefault(u"no_action"),
+    {u"screenshot/auto_execute_after_text_recognition", stringDefault(u"copy_text"),
      ConfigurationValueKind::String, nullptr, &kSchemaAllowed56},
     {u"screenshot/copy_after_recognition_prompt_shown", booleanDefault(false),
      ConfigurationValueKind::Boolean},

@@ -2032,9 +2032,6 @@ void ScreenshotRecognitionSessionController::activate(
 #endif
     } else {
 #if SNOW_SHOT_ENABLE_IMAGE_CONVERSION
-        if (!notify(&ScreenshotRecognitionSessionController::setPendingTextRecognitionRendering,
-                    false))
-            return;
         if (mode != Mode::Markdown && m_actions.setRecognitionModelState &&
             !notify(&ScreenshotRecognitionSessionController::loadRecognitionModels, false))
             return;
@@ -5301,10 +5298,6 @@ void ScreenshotRecognitionSessionController::handleTextOutput(
         return;
     if (!updateTextState())
         return;
-    // Copy the complete offline OCR result without closing the selectable text overlay.
-    if (m_active && m_mode == Mode::Text && !original.trimmed().isEmpty() &&
-        QApplication::clipboard())
-        QApplication::clipboard()->setText(original);
     if (!notify(&ScreenshotRecognitionSessionController::recognitionResultsChanged))
         return;
     if (generation == m_textGeneration && key == m_target.key) {

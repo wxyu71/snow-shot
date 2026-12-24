@@ -190,28 +190,28 @@ void settingsTransactions(const QString& directory) {
                     registry.keys == state && shell.preferences(config.snapshot()) == updated,
                 "a failed batch keeps both settings and the native menu unchanged");
     }
-    QMap<QString, storage::ConfigurationWriteOrigin> origins;
+    QSet<QString> committedKeys;
     const auto connection = QObject::connect(
-        &config, &storage::ConfigurationStore::valuesCommitted, &backend,
-        [&](storage::ConfigurationWriteOrigin origin, const auto&, const auto& values) {
-            for (auto it = values.constBegin(); it != values.constEnd(); ++it)
-                origins.insert(it.key(), origin);
+        &config, &storage::ConfigurationStore::committedKeysChanged, &backend,
+        [&](const QStringList& keys) {
+            for (const auto& key : keys)
+                committedKeys.insert(key);
         });
     auto imported = config.snapshot();
     imported.insert(kOptions, QJsonArray{QStringLiteral("compress_images")});
     imported.remove(editKey);
-    const QSet<QString> explicitlySupplied{kOptions};
     require(backend.importConfigurationSnapshot(imported,
                                                 storage::ConfigurationSchema::currentVersion(),
-                                                nullptr, &explicitlySupplied) &&
-                origins.value(kOptions) == storage::ConfigurationWriteOrigin::Import &&
-                origins.value(editKey) == storage::ConfigurationWriteOrigin::ImportDefaults &&
+                                                nullptr) &&
+                committedKeys.contains(kOptions) && committedKeys.contains(editKey) &&
+                config.value(editKey) == config.defaultValue(editKey) &&
                 shell.preferences(config.snapshot()).actions[5] == '.' &&
                 backend.switchValue(merge) && !shell.preferences(config.snapshot()).grouped(),
-            "imports publish the selected actions and preserve the origin of omitted shortcuts");
+            "imports publish the selected actions and restore defaults for omitted shortcuts");
     require(backend.resetSection(settings::SettingsSectionReset::WindowsContextMenuShortcuts) &&
-                origins.value(editKey) == storage::ConfigurationWriteOrigin::Reset,
-            "resetting the shortcut section records an explicit reset for the access keys");
+                config.value(editKey) == config.defaultValue(editKey) &&
+                config.value(splitKey) == config.defaultValue(splitKey),
+            "resetting the shortcut section restores default access keys");
     QObject::disconnect(connection);
     require(backend.applySelectValue(kBinding, before.toVariant()), "restore fixture scope");
 

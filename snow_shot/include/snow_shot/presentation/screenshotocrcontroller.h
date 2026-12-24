@@ -70,10 +70,7 @@ struct ScreenshotOcrControllerContext {
     std::function<void(const QPointF&)> finishSelectionResize = [](const QPointF&) {};
     snow_shot::presentation::WindowShortcutManager* shortcutManager = nullptr;
     std::function<bool()> requestCancelViaShortcut{};
-    // Accept the prepared payload and finish the capture before publishing it.
-    std::function<bool(std::unique_ptr<QMimeData>, ScreenshotClipboardService::PublicationId, bool)>
-        commitCaptureCopy{};
-    std::function<void()> endCaptureAfterTextCopy{};
+    std::function<bool()> copyResultAndEndCapture{};
     // Retain only the interactive recognition input, before the capture can close.
     std::function<bool(const QImage&, bool online)> recordOcrImage{};
 };
@@ -88,7 +85,8 @@ class ScreenshotOcrController final : public QObject {
                                      QObject* parent = nullptr);
     ~ScreenshotOcrController() override;
 
-    void activate(ScreenshotActiveTool tool = ScreenshotActiveTool::Ocr);
+    void activate(ScreenshotActiveTool tool = ScreenshotActiveTool::Ocr,
+                  bool copyLocalTextOnReady = false);
     // Transfer matching work and UI-dependent output choices before releasing the capture.
     std::unique_ptr<ScreenshotRecognitionSessionController>
     takeCopySession(ScreenshotRecognitionCopy intent, bool translate,
@@ -196,7 +194,6 @@ class ScreenshotOcrController final : public QObject {
     // Deliberately not owned by m_session: cancelCapture() must not cancel Online OCR.
     QPointer<snow_shot::network::BaiduPaddleOcrClient> m_backgroundOcr;
     QPointer<QWidget> m_backgroundMessageHost;
-    QString m_surfaceKey;
     snow_shot::presentation::OcrHistoryRetention m_historyRetention;
     QString m_importedTargetKey;
     std::shared_ptr<QTextDocument> m_importedFormattedDocument;

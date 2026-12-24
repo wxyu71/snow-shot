@@ -1165,6 +1165,35 @@ void copyingBeforeOcrCompletesPreservesWorkflowResult() {
             "an early Copy does not turn the completed OCR workflow into a failure");
 }
 
+void localOcrActivationCopiesOnlyItsReservedPublication() {
+    using Mode = ScreenshotRecognitionSessionController::Mode;
+    auto* clipboard = QApplication::clipboard();
+    const auto recognized = QStringLiteral("Local recognition");
+    const auto previous = QStringLiteral("Previous clipboard");
+    const auto newer = QStringLiteral("Newer clipboard");
+    for (const bool superseded : {false, true}) {
+        ControllableOcrRecognition recognition;
+        recognition.m_ready = true;
+        PromptRecorder recorder;
+        auto session = makeTextSession(recognition, recorder);
+        clipboard->setText(previous);
+        session->activate(Mode::Text, ScreenshotClipboardService::reservePublication(clipboard));
+        require(recognition.requests == 1 && session->active(),
+                "local OCR starts independently of clipboard completion");
+        if (superseded)
+            clipboard->setText(newer);
+        recognition.completeWithText(recognized);
+        translation_tests::waitUntil(
+            [&] { return clipboard->text() == (superseded ? newer : recognized); },
+            "local OCR copies only its unsuperseded reservation");
+        translation_tests::flushEvents();
+        require(session->active() && session->hasTextResult() &&
+                    session->workflowResult().value(u"text").toString() == recognized &&
+                    clipboard->text() == (superseded ? newer : recognized),
+                "automatic local copy preserves the selectable recognition session and newer text");
+    }
+}
+
 void sourceCopyRespectsRecognitionAvailability() {
     ControllableOcrRecognition recognition;
     PromptRecorder recorder;
@@ -3256,6 +3285,7 @@ int main(int argc, char** argv) {
         changingRecognitionModelRetranslatesTheNewText();
 #endif
         copyingBeforeOcrCompletesPreservesWorkflowResult();
+        localOcrActivationCopiesOnlyItsReservedPublication();
         sourceCopyRespectsRecognitionAvailability();
         smartTypesettingUsesRecognizedLayout();
         // The competing write needs the offscreen clipboard to avoid native clipboard locks.
@@ -3313,6 +3343,7 @@ int main(int argc, char** argv) {
         return 0;
     }
     copyingBeforeOcrCompletesPreservesWorkflowResult();
+    localOcrActivationCopiesOnlyItsReservedPublication();
     sourceCopyRespectsRecognitionAvailability();
     freshCopyChecksReservationBeforeRendering();
     backgroundCopyObservesDraftRevision();

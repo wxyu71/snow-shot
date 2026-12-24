@@ -5762,7 +5762,7 @@
       ],
       "defaultJsonType": 3,
       "defaultStringIsNull": false,
-      "defaultValue": "no_action",
+      "defaultValue": "copy_text",
       "integerRange": null,
       "key": "screenshot/auto_execute_after_text_recognition",
       "maximumListItems": -1,

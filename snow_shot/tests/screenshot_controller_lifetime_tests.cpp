@@ -422,8 +422,7 @@ void scrollingInterfacePromptChoices(const QString& devicePath) {
                     sources->selectionHistory() == QList<QRect>{overlapping},
                 "Hide interface must save, acknowledge, and start the current capture once");
         require(storage.configuration().setValue(
-                    QStringLiteral("screenshot/capture_ui_in_scrolling_screenshot"), true,
-                    ConfigurationWriteOrigin::Remote) &&
+                    QStringLiteral("screenshot/capture_ui_in_scrolling_screenshot"), true) &&
                     checkbox->isChecked() &&
                     !toolbar->palette()->canActivateScreenshotShortcut(
                         QStringLiteral("copy_to_clipboard")) &&

@@ -1498,8 +1498,14 @@ void shutterSoundSelection(const settings::SettingsRegistry& registry,
     require(session.reset(settings::SettingsSectionReset::ScreenshotCapture) &&
                 select->currentValues() == QVariantList{monitor} && exportToggle->isChecked(),
             "resetting capture compatibility preserves the shutter sound settings");
+    require(snow_shot::storage::ScreenshotSettings().setAutoExecuteAfterTextRecognition(
+                QStringLiteral("no_action")),
+            "explicitly disable automatic OCR copy");
     require(session.reset(settings::SettingsSectionReset::ScreenshotSettings),
             "reset screenshot interaction preferences");
+    require(snow_shot::storage::ScreenshotSettings().autoExecuteAfterTextRecognition() ==
+                QStringLiteral("copy_text"),
+            "reset restores Community local OCR copy without ending capture");
     drainEvents();
     require(select->currentValues() == defaults && !exportToggle->isChecked(),
             "resetting screenshot interaction restores the default shutter sound settings");

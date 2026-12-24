@@ -275,12 +275,16 @@ void screenshotBehaviorReset(settings::BuiltInSettingsBackend& backend) {
         configuration.setValue(
             QStringLiteral("screenshot/keep_annotations_editable_after_pinning_to_screen"), true),
         "customize pinned annotations before resetting screenshot behavior");
+    require(configuration.setValue(QStringLiteral("screenshot/auto_execute_after_text_recognition"),
+                                   QStringLiteral("no_action")),
+            "customize OCR follow-up before resetting");
     require(backend.resetSection(settings::SettingsSectionReset::ScreenshotSettings),
             "Mini screenshot behavior reset must omit unavailable automatic QR recognition");
     for (const QString& key :
          {QStringLiteral("screenshot_selection/smart_selection"),
           QStringLiteral("screenshot/shutter_sound_notification"),
           QStringLiteral("screenshot/confirm_before_exiting_via_shortcut"),
+          QStringLiteral("screenshot/auto_execute_after_text_recognition"),
           QStringLiteral("screenshot/keep_annotations_editable_after_pinning_to_screen")})
         requireDefault(key);
     require(!storage::ConfigurationSchema::contains(

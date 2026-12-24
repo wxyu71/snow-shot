@@ -1732,13 +1732,7 @@ bool ScreenshotController::Impl::ensureRecognitionFeature() {
             },
             m_windowShortcutManager.get(),
             [this] { return requestCancelCaptureViaShortcut(); },
-            [this](std::unique_ptr<QMimeData> mime, auto publication, bool userInitiated) {
-                return commitRecognitionCopy(std::move(mime), publication, userInitiated);
-            },
-            [this] {
-                detachCaptureForExport(ExportDetachMode::Immediate,
-                                       ScreenshotCaptureFocusDisposition::RestorePrevious);
-            },
+            [this] { return copyRecognitionInBackground(CaptureAction::Copy).accepted; },
             [this](const QImage& source, bool online) {
                 return !m_mcpObserving && m_historyService &&
                        m_historyService->recordOcrImage(source, online);
@@ -3212,7 +3206,6 @@ void ScreenshotController::Impl::activateRecognitionTool(ScreenshotActiveTool to
         m_ocrController->startBackgroundOnlineOcr())
         return;
 
-    const bool copyAndEnd = intent == RecognitionIntent::CopyAndEnd;
     const bool translation = tool == ScreenshotActiveTool::TextTranslation;
     if (translation ||
         (tool == ScreenshotActiveTool::Ocr && intent != RecognitionIntent::Restore)) {
@@ -3228,7 +3221,12 @@ void ScreenshotController::Impl::activateRecognitionTool(ScreenshotActiveTool to
         if (!current())
             return;
     }
-    m_ocrController->activate(tool);
+    const auto followUp = snow_shot::storage::ScreenshotSettings().autoExecuteAfterTextRecognition();
+    const bool copyLocalText = tool == ScreenshotActiveTool::Ocr && !m_mcpObserving &&
+                               (followUp == QStringLiteral("copy_text") ||
+                                (m_ocrFromQuickOcrAction &&
+                                 followUp == QStringLiteral("quick_copy_text")));
+    m_ocrController->activate(tool, copyLocalText);
     if (!current())
         return;
     m_presentationServices->updateOverlayState();
@@ -3257,11 +3255,7 @@ void ScreenshotController::Impl::handleAutomaticTextRecognitionAction(bool avail
 
     const QString action =
         snow_shot::storage::ScreenshotSettings().autoExecuteAfterTextRecognition();
-    if (action == QStringLiteral("copy_text") ||
-        (m_ocrFromQuickOcrAction && action == QStringLiteral("quick_copy_text"))) {
-        static_cast<void>(
-            m_ocrController->copyRecognitionToClipboard(ScreenshotRecognitionCopy::SourceText));
-    } else if (action == QStringLiteral("enable_edit_mode")) {
+    if (action == QStringLiteral("enable_edit_mode")) {
         m_ocrController->beginTextEditing();
     }
 }
@@ -4333,7 +4327,8 @@ void ScreenshotController::Impl::recognizeHistoryRecordOnline(const QString& rec
         return;
     }
     const auto record = *found;
-    const auto publication = ScreenshotClipboardService::reservePublication();
+    const auto publication =
+        ScreenshotClipboardService::reservePublication(QApplication::clipboard());
     const QPointer<ScreenshotController> receiver(&owner);
     const auto& resultRecord = *record.result;
     const qint64 pixels = qint64(resultRecord.imageSize.width()) * resultRecord.imageSize.height();

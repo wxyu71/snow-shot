@@ -23,8 +23,8 @@ use windows::Win32::System::Registry::{
     RegEnumKeyExW, RegFlushKey, RegGetValueW, RegLoadAppKeyW, RegOpenKeyExW, RegSetValueExW,
 };
 use windows::Win32::System::TaskScheduler::{
-    IAction, IExecAction, ILogonTrigger, IRegisteredTask, ITaskFolder, ITaskService,
-    TASK_ACTION_EXEC, TASK_CREATE, TASK_ENUM_HIDDEN, TASK_INSTANCES_IGNORE_NEW,
+    IAction, IExecAction, ILogonTrigger, IRegisteredTask, ITaskDefinition, ITaskFolder,
+    ITaskService, TASK_ACTION_EXEC, TASK_CREATE, TASK_ENUM_HIDDEN, TASK_INSTANCES_IGNORE_NEW,
     TASK_LOGON_INTERACTIVE_TOKEN, TASK_RUNLEVEL_HIGHEST, TASK_TRIGGER_LOGON, TaskScheduler,
 };
 use windows::Win32::System::Variant::{
@@ -39,6 +39,8 @@ use windows::core::{BSTR, Interface, PCWSTR, PWSTR};
 
 const STARTUP_FAILURE_CODE: &str = "startup_registration_failed";
 const STARTUP_FAILURE_MESSAGE: &str = "Could not update Snow Shot startup registration";
+// Match Snow Shot's elevated logon task so I/O and memory start at normal priority.
+const INTERACTIVE_TASK_PRIORITY: i32 = 4;
 
 fn update_error(error: impl std::fmt::Display) -> UpdateError {
     UpdateError::new(STARTUP_FAILURE_CODE, STARTUP_FAILURE_MESSAGE).detail(error)
@@ -283,8 +285,12 @@ impl TaskManager {
         }
     }
 
-    fn create(&self, executable: &Path, sid: &str, name: &str) -> Result<()> {
-        let definition = unsafe { self.service.NewTask(0) }.map_err(update_error)?;
+    fn startup_definition(
+        service: &ITaskService,
+        executable: &Path,
+        sid: &str,
+    ) -> Result<ITaskDefinition> {
+        let definition = unsafe { service.NewTask(0) }.map_err(update_error)?;
         let principal = unsafe { definition.Principal() }.map_err(update_error)?;
         unsafe {
             principal
@@ -300,6 +306,9 @@ impl TaskManager {
 
         let settings = unsafe { definition.Settings() }.map_err(update_error)?;
         unsafe {
+            settings
+                .SetPriority(INTERACTIVE_TASK_PRIORITY)
+                .map_err(update_error)?;
             settings
                 .SetDisallowStartIfOnBatteries(VARIANT_FALSE)
                 .map_err(update_error)?;
@@ -336,6 +345,11 @@ impl TaskManager {
                 .map_err(update_error)?;
         }
 
+        Ok(definition)
+    }
+
+    fn create(&self, executable: &Path, sid: &str, name: &str) -> Result<()> {
+        let definition = Self::startup_definition(&self.service, executable, sid)?;
         let user = OwnedVariant::string(sid);
         let password = OwnedVariant::empty();
         let sddl = OwnedVariant::string(format!("D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GRGX;;;{sid})"));
@@ -741,4 +755,24 @@ pub(super) fn launch_on_interactive_desktop(executable: &Path) -> Result<bool> {
     .is_ok();
     drop(apartment);
     Ok(launched)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn migrated_startup_task_uses_interactive_priority() {
+        let _apartment = ComApartment::new().unwrap();
+        // Build the definition in memory without connecting to or registering with the scheduler.
+        let service: ITaskService =
+            unsafe { CoCreateInstance(&TaskScheduler, None, CLSCTX_INPROC_SERVER) }.unwrap();
+        let executable = Path::new(r"C:\Snow Shot").join(crate::edition::APP_PATH);
+        let definition =
+            TaskManager::startup_definition(&service, &executable, "S-1-5-21-1-2-3-1001").unwrap();
+        let settings = unsafe { definition.Settings() }.unwrap();
+        let mut priority = 0;
+        unsafe { settings.Priority(&mut priority) }.unwrap();
+        assert_eq!(priority, 4);
+    }
 }

@@ -2324,10 +2324,68 @@ void oversizedQuickOcrReportsPixelLimit(const QString& directory) {
         "Quick OCR explains why the oversized selection cannot be recognized");
 }
 
+void localOcrFollowUpHonorsSavedChoiceAndClipboardRevision() {
+    using Access = ScreenshotControllerTestAccess;
+    using Action = ScreenshotController::CaptureAction;
+    const snow_shot::storage::ScreenshotSettings settings;
+    const auto previous = settings.autoExecuteAfterTextRecognition();
+    const auto restore = qScopeGuard([&] { settings.setAutoExecuteAfterTextRecognition(previous); });
+    auto* clipboard = QApplication::clipboard();
+    const auto text = QStringLiteral("Local OCR");
+    const auto before = QStringLiteral("Before OCR");
+    const auto newer = QStringLiteral("Newer clipboard");
+    struct Case {
+        QString action;
+        bool quick;
+        bool copy;
+        bool superseded = false;
+    };
+    for (const auto& scenario :
+         {Case{QStringLiteral("copy_text"), false, true},
+          Case{QStringLiteral("copy_text"), true, true},
+          Case{QStringLiteral("no_action"), false, false},
+          Case{QStringLiteral("enable_edit_mode"), false, false},
+          Case{QStringLiteral("quick_copy_text"), false, false},
+          Case{QStringLiteral("quick_copy_text"), true, true},
+          Case{QStringLiteral("copy_text"), false, false, true}}) {
+        require(settings.setAutoExecuteAfterTextRecognition(scenario.action),
+                "save the selected local OCR follow-up");
+        PendingRecognition recognition;
+        ScreenshotController controller(nullptr, nullptr, &recognition);
+        ScreenshotSelectionParams params;
+        params.selection = QRect(10, 10, 60, 40);
+        Access::prepareSelection(controller, fixture(), params);
+        Access::presentSelection(controller);
+        clipboard->setText(before);
+        Access::confirmCaptureSelection(controller,
+                                        scenario.quick ? Action::RecognizeText : Action::None);
+        if (!scenario.quick)
+            Access::commands(controller).setOcrTool();
+        waitUntil([&] { return recognition.requests == 1 && recognition.target; },
+                  "start interactive recognition with the selected follow-up");
+        if (scenario.superseded)
+            clipboard->setText(newer);
+        recognition.completeText(params.selection, text);
+        auto* session = controller.findChild<ScreenshotRecognitionSessionController*>();
+        require(session && session->active() && session->hasTextResult(),
+                "interactive OCR must retain its selectable recognition result");
+        if (scenario.copy) {
+            waitUntil([&] { return clipboard->text() == text; },
+                      "the requested local OCR follow-up copies the result");
+        } else {
+            QCoreApplication::processEvents();
+            require(clipboard->text() == (scenario.superseded ? newer : before),
+                    "disabled or superseded follow-up must not modify the clipboard");
+        }
+        require(!Access::interaction(controller).inactive() &&
+                    session->editing() == (scenario.action == QStringLiteral("enable_edit_mode")),
+                "the follow-up leaves the capture open and honors edit mode");
+    }
+}
+
 void copyAfterRecognitionCheckbox() {
     using Access = ScreenshotControllerTestAccess;
     using adqt::widgets::AdModal;
-    using snow_shot::storage::ConfigurationWriteOrigin;
     const snow_shot::storage::ScreenshotSettings settings;
     auto& configuration = snow_shot::storage::ApplicationStorage::instance().configuration();
     const auto shownKey = QStringLiteral("screenshot/copy_after_recognition_prompt_shown");
@@ -2342,10 +2400,10 @@ void copyAfterRecognitionCheckbox() {
     const auto copyAndEnd = QStringLiteral("copy_text_and_end_screenshot");
     const auto globalCopyAndEnd = QStringLiteral("quick_copy_text_and_end_screenshot");
     auto* clipboard = QApplication::clipboard();
-    enum class Scenario { Ready, DuringPrompt, Pending, Dismiss, EndCapture, Synced };
+    enum class Scenario { Ready, DuringPrompt, Pending, Dismiss, EndCapture, Recorded };
     for (const auto& initial : {noAction, globalCopyAndEnd}) {
         for (const auto scenario : {Scenario::Ready, Scenario::DuringPrompt, Scenario::Pending,
-                                    Scenario::Dismiss, Scenario::EndCapture, Scenario::Synced}) {
+                                    Scenario::Dismiss, Scenario::EndCapture, Scenario::Recorded}) {
             require(settings.setAutoExecuteAfterTextRecognition(initial) &&
                         configuration.setValue(shownKey, false),
                     "configure the initial OCR follow-up and prompt history");
@@ -2394,17 +2452,17 @@ void copyAfterRecognitionCheckbox() {
                             clipboard->text() == u"Before OCR",
                         "unchecking disables the action without copying or ending the session");
             }
-            if (scenario == Scenario::Synced)
-                require(configuration.setValue(shownKey, true, ConfigurationWriteOrigin::Remote) &&
+            if (scenario == Scenario::Recorded)
+                require(configuration.setValue(shownKey, true) &&
                             !Access::interaction(controller).inactive(),
-                        "syncing prompt history leaves recognition active");
+                        "changing persisted prompt history leaves recognition active");
             if (scenario == Scenario::Ready)
                 recognition.completeText(params.selection, QStringLiteral("Recognized text"));
             const auto originalState = checkbox->checkState();
             checkbox->click();
             QPointer<AdModal> prompt = controller.findChild<AdModal*>(promptName);
-            if (scenario == Scenario::Synced) {
-                require(!prompt, "a synced prompt history skips confirmation");
+            if (scenario == Scenario::Recorded) {
+                require(!prompt, "a recorded prompt history skips confirmation");
             } else {
                 require(prompt && prompt->isOpen() && prompt->ownerWindow() &&
                             prompt->windowModality() == Qt::ApplicationModal &&
@@ -8003,6 +8061,7 @@ int runScreenshotControllerClipboardTests(int argc, char** argv) {
         failedRecognitionAfterScrollingRestoresMove();
         failedRecognitionRestoresToolbar();
         oversizedQuickOcrReportsPixelLimit(directory.path());
+        localOcrFollowUpHonorsSavedChoiceAndClipboardRevision();
         copyAfterRecognitionCheckbox();
         copyAndEndWorkflowsSkipTextDisplay(directory.path());
         automaticCopyWaitsForFormattingWithoutShowingText();

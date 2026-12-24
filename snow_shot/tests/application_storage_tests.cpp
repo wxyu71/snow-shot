@@ -3,7 +3,6 @@
 #include "snow_shot/app/edition.h"
 #include "snow_shot/shortcuts/annotationoptionshortcut.h"
 #include "snow_shot/storage/applicationstorage.h"
-#include "snow_shot/storage/cloudsyncconfiguration.h"
 #include "snow_shot/storage/configurationarchive.h"
 #include "snow_shot/storage/configurationschema.h"
 #include "snow_shot/storage/configurationstore.h"
@@ -1015,8 +1014,7 @@ void colorPickerDisplayModesRoundTrip() {
                     .isEmpty(),
                 "write a picker configuration archive");
         const auto imported = storage::ConfigurationArchive::read(archive);
-        require(imported.isValid() && imported.values.value(key) == mode &&
-                    imported.explicitlyImported.contains(key),
+        require(imported.isValid() && imported.values.value(key) == mode,
                 "archives must preserve each picker choice");
     }
 }
@@ -1181,7 +1179,7 @@ void settingsSchemaDefaultsAndValidationAreComplete() {
             defaultValue("global_shortcuts/hide_show_all_windows").toArray().isEmpty() &&
             defaultValue("global_shortcuts/open_screen_recording_folder").toArray().isEmpty() &&
             defaultValue("screenshot/auto_execute_after_text_recognition").toString() ==
-                QStringLiteral("no_action") &&
+                QStringLiteral("copy_text") &&
             defaultValue("screenshot/double_click_action").toString() == QStringLiteral("copy") &&
             defaultValue("screenshot/middle_mouse_button_action").toString() ==
                 QStringLiteral("pin") &&
@@ -2643,8 +2641,7 @@ void unmappableLocalShortcutsRecoverAvailableDefaults() {
                 "create an archive containing legacy shortcut names");
         const auto imported = storage::ConfigurationArchive::read(archive);
         require(imported.isValid() &&
-                    store.applySnapshot(imported.values, imported.schemaVersion,
-                                        &imported.explicitlyImported) &&
+                    store.applySnapshot(imported.values, imported.schemaVersion) &&
                     store.value(move) == expected && store.value(custom) == recordedList &&
                     store.value(empty).toArray().isEmpty() &&
                     store.value(save) == QJsonArray{shortcutObject(QStringLiteral("M"))} &&
@@ -3317,7 +3314,7 @@ void settingsAdaptersRoundTripAndRejectInvalidValues() {
     require(screenshot.setCaptureUiInScrollingScreenshot(true) &&
                 storage::ScreenshotSettings().captureUiInScrollingScreenshot(),
             "scrolling screenshot UI capture must support re-enabling");
-    require(screenshot.autoExecuteAfterTextRecognition() == QStringLiteral("no_action") &&
+    require(screenshot.autoExecuteAfterTextRecognition() == QStringLiteral("copy_text") &&
                 screenshot.doubleClickAction() == QStringLiteral("copy") &&
                 screenshot.middleMouseButtonAction() == QStringLiteral("pin") &&
                 !screenshot.showCursor(storage::ScreenshotType::Normal) &&
@@ -3338,8 +3335,16 @@ void settingsAdaptersRoundTripAndRejectInvalidValues() {
     require(!screenshot.copyAfterRecognitionPromptShown() &&
                 screenshot.markCopyAfterRecognitionPromptShown() &&
                 storage::ScreenshotSettings().copyAfterRecognitionPromptShown() &&
-                screenshot.autoExecuteAfterTextRecognition() == QStringLiteral("no_action"),
-            "remember the local OCR prompt without enabling clipboard writes");
+                screenshot.autoExecuteAfterTextRecognition() == QStringLiteral("copy_text"),
+            "remember the local OCR prompt without changing the selected follow-up");
+    require(screenshot.setAutoExecuteAfterTextRecognition(QStringLiteral("no_action")) &&
+                applicationStorage.configuration().flushNow().success,
+            "save an explicit no-action choice rather than the Community default");
+    applicationStorage.shutdown();
+    static_cast<void>(initialize(executable, temporary.path()));
+    require(storage::ScreenshotSettings().autoExecuteAfterTextRecognition() ==
+                QStringLiteral("no_action"),
+            "a saved no-action choice must survive reload and not become default auto-copy");
     require(screenshot.setAutoExecuteAfterTextRecognition(
                 QStringLiteral("quick_copy_text_and_end_screenshot")) &&
                 screenshot.setDoubleClickAction(QStringLiteral("save")) &&
@@ -3781,13 +3786,8 @@ void cursorScenarioSettingsMigrateAndPersist() {
                     .isEmpty(),
                 "create a legacy cursor archive");
         const auto imported = storage::ConfigurationArchive::read(archive);
-        require(imported.isValid() && imported.values.value(key) == expected &&
-                    imported.explicitlyImported.contains(key),
+        require(imported.isValid() && imported.values.value(key) == expected,
                 "archive imports preserve the legacy cursor preference");
-        if (!snow_shot::app::edition::isMini)
-            require(storage::cloudSettingLocalValue(key, enabled, {}) == expected &&
-                        storage::cloudSettingValue(key, expected) == expected,
-                    "sync normalizes legacy cursor values and publishes the scenario list");
     }
     const auto normalized = storage::ConfigurationSchema::normalize(
         key, QJsonArray{QStringLiteral(" Current_Monitor "), QStringLiteral("unknown"), true,
@@ -3962,10 +3962,6 @@ void legacyShutterSoundSettingsMigrate() {
     const auto imported = storage::ConfigurationArchive::read(archive);
     require(imported.isValid() && imported.values.value(key) == expanded,
             "importing the combined shutter sound option must enable all direct captures");
-    if (!snow_shot::app::edition::isMini)
-        require(storage::cloudSettingLocalValue(key, legacy, {}) == expanded &&
-                    storage::cloudSettingValue(key, QJsonArray{window}) == QJsonArray{window},
-                "sync expands the combined shutter sound option and preserves individual choices");
 }
 
 void smartSelectionLegacyValuesMigrate() {

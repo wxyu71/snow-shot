@@ -19919,9 +19919,9 @@ void pinnedShowTextPromptOffscreen() {
         } else {
             require(store.setValue(
                         QStringLiteral("pin_to_screen/rectangular_text_selection_when_displayed"),
-                        false, snow_shot::storage::ConfigurationWriteOrigin::Remote) &&
+                        false) &&
                         !modal->isOpen() && !settings.rectangularTextSelectionWhenDisplayed(),
-                    "a synced preference dismisses the prompt without overwriting the new value");
+                    "a changed preference dismisses the prompt without overwriting the new value");
         }
     }
     {
@@ -19998,11 +19998,10 @@ void pinnedShowTextPromptOffscreen() {
                     store.mouseBindings().get(Action::ForceMove) == custom,
                 "the move choice changes every open pin without rewriting the binding");
         require(store.setValue(
-                    QStringLiteral("pin_to_screen/rectangular_text_selection_when_displayed"), true,
-                    snow_shot::storage::ConfigurationWriteOrigin::Remote) &&
+                    QStringLiteral("pin_to_screen/rectangular_text_selection_when_displayed"), true) &&
                     restored.findChild<ScreenshotRecognitionWindow*>()->boxSelectionEnabled() &&
                     other.findChild<ScreenshotRecognitionWindow*>()->boxSelectionEnabled(),
-                "a remote change immediately re-enables selection in both windows");
+                "a persisted change immediately re-enables selection in both windows");
         Access::toggleTextResults(other);
         Access::toggleTextResults(other);
         QApplication::processEvents();

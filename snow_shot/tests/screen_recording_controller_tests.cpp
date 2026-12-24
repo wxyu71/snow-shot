@@ -1058,8 +1058,7 @@ void recordingAutoExitAfterSuccessfulFinalization(bool notifications = false) {
                                              !enabled},
                                             {QStringLiteral(
                                                  "screen_recording/notify_after_export_completes"),
-                                             !notifications}},
-                                           snow_shot::storage::ConfigurationWriteOrigin::Remote),
+                                             !notifications}}),
                             "save new completion preferences while the previous export is pending");
                     }
                     joinHeldExport(release, previousExports);
