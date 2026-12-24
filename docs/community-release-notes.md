@@ -10,6 +10,7 @@ Windows x64 full edition. Select the online or offline installer; the accompanyi
 
 - Integrates all four official commits since Beta 4 through `7b49ab67`, preserving all 23 official commits added after `d2d7e97`.
 - Batches pinned-window closes and storage/selection updates, preserves edited state through deferred close and group changes, and reuses unchanged drawing session snapshots within the drawing engine's shared memory budget.
+- Applies the one-line [drawing engine Rust atomic API compatibility patch](patches/snow-draw-engine-atomic-api.patch) to the exact upstream session source at configuration (Rust 1.95+ `try_update`); preserves the upstream gitlink and strict warnings. Remove the patch when upstream adopts the replacement.
 - Unifies scrolling and ordinary screenshot image editing and handles failed snapshot preparation without starting misleading export, pin, upload or recognition tasks.
 - Refines Simplified and Traditional Chinese pin-action labels.
 - Moves capture style preparation behind initial layout dispatch and reduces unnecessary transparent clears; includes upstream macOS overlay ordering improvements and regression tests, while retaining Windows Community behavior.
