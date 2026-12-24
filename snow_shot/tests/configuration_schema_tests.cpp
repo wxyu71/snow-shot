@@ -551,7 +551,7 @@ void suspendedConfigurationResumesPendingPreferencesOnce() {
     require(resumed == 0, "an already writable store must not emit a resume event");
     store.suspendWrites(true);
     store.suspendWrites(true);
-    require(resumed == 0 && !store.setValue(key, !original) &&
+    require(resumed == 0 && store.writesSuspended() && !store.setValue(key, !original) &&
                 store.value(key).toBool() == original,
             "suspending writes blocks the pending preference without emitting resume");
     store.suspendWrites(false);
