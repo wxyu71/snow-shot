@@ -786,11 +786,17 @@ StorageResult ConfigurationStore::flushNow() {
 }
 
 void ConfigurationStore::suspendWrites(bool suspended) {
-    QMutexLocker mutationLock(&m_mutationMutex);
-    QMutexLocker lock(&m_mutex);
-    m_suspended = suspended;
-    if (suspended)
-        m_flushTimer.stop();
+    {
+        QMutexLocker mutationLock(&m_mutationMutex);
+        QMutexLocker lock(&m_mutex);
+        if (m_suspended == suspended)
+            return;
+        m_suspended = suspended;
+        if (suspended)
+            m_flushTimer.stop();
+    }
+    if (!suspended)
+        emit writesResumed();
 }
 
 void ConfigurationStore::relocate(const QString& directory) {

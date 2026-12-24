@@ -79,6 +79,8 @@ class ConfigurationStore final : public QObject {
     // One notification per changed transaction, after all values are committed.
     // No-op and rejected writes do not emit this signal.
     void committedKeysChanged(const QStringList& keys);
+    // A temporary storage move ended; pending local preferences can be retried.
+    void writesResumed();
     void valueChanged(const QString& key, const QJsonValue& value);
     void mutationRejected(const QString& key, const QString& error);
     void errorChanged(const QString& error);

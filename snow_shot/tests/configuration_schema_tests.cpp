@@ -533,6 +533,39 @@ void committedStyleKeysAreBatched() {
             "snapshot replacement emits one batch with committed reset values");
 }
 
+void suspendedConfigurationResumesPendingPreferencesOnce() {
+    QTemporaryDir temporary;
+    require(temporary.isValid(), "resume test needs isolated storage");
+    snow_shot::storage::ConfigurationStore store(temporary.filePath(QStringLiteral("config.json")),
+                                      true, true, 60000);
+    const auto key = QStringLiteral("pin_to_screen/rectangular_text_selection_when_displayed");
+    const bool original = store.value(key).toBool();
+    int resumed = 0;
+    QObject::connect(&store, &snow_shot::storage::ConfigurationStore::writesResumed, &store, [&] {
+        require(!store.writesSuspended(), "resume observers must see writable storage");
+        ++resumed;
+        require(store.setValue(key, !store.value(key).toBool()),
+                "a pending preference can be written from the resume observer");
+    });
+    store.suspendWrites(false);
+    require(resumed == 0, "an already writable store must not emit a resume event");
+    store.suspendWrites(true);
+    store.suspendWrites(true);
+    require(resumed == 0 && !store.setValue(key, !original) &&
+                store.value(key).toBool() == original,
+            "suspending writes blocks the pending preference without emitting resume");
+    store.suspendWrites(false);
+    require(resumed == 1 && store.value(key).toBool() != original,
+            "resuming writes retries the pending preference exactly once");
+    store.suspendWrites(false);
+    require(resumed == 1, "duplicate resume does not retry an accepted preference");
+    store.suspendWrites(true);
+    store.suspendWrites(false);
+    require(resumed == 2 && store.value(key).toBool() == original &&
+                store.flushNow().success,
+            "a subsequent storage move resumes once and preserves normal persistence");
+}
+
 void pendingWorkerChangesPrecedeObserverTransition() {
     using snow_shot::storage::ConfigurationStore;
     QTemporaryDir directory;
@@ -756,6 +789,7 @@ int main(int argc, char** argv) {
     entryReferencesAndCopiesRemainIndependent();
     desktopToolLayouts();
     committedStyleKeysAreBatched();
+    suspendedConfigurationResumesPendingPreferencesOnce();
     pendingWorkerChangesPrecedeObserverTransition();
     boundStylesMigrateOnceAndSurviveRestart();
     require(metadata() == before, "copy mutation must not change any public schema field");
