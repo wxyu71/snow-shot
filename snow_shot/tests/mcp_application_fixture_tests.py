@@ -398,6 +398,37 @@ def exercise_application(client, directory):
     updated = client.tool("snow_shot_settings_get")["result"]["fields"]
     assert next(field for field in updated if field["id"] == delay["id"])["value"] == 3
 
+    proxy_field = fields["network.http-proxy"]
+    proxy_id = proxy_field["id"]
+    proxy_host = "http://example.invalid:8080"
+    proxy_username = "fixture-proxy-user"
+    proxy_password = "fixture-proxy-secret"
+    proxy_url = f"http://{proxy_username}:{proxy_password}@example.invalid:8080"
+
+    def proxy_snapshot():
+        result = client.tool("snow_shot_settings_get")
+        encoded = json.dumps(result)
+        assert proxy_username not in encoded and proxy_password not in encoded
+        return next(field for field in result["result"]["fields"] if field["id"] == proxy_id)
+
+    client.tool("snow_shot_settings_update", {"expected_revision": revision(),
+                "values": {proxy_id: proxy_url}})
+    assert proxy_snapshot()["value"] == proxy_host
+    assert proxy_snapshot()["credential_set"] is True
+    client.tool("snow_shot_settings_update", {"expected_revision": revision(),
+                "values": {proxy_id: proxy_host}})
+    assert proxy_snapshot()["credential_set"] is True
+    client.tool("snow_shot_settings_update", {"expected_revision": revision(),
+                "values": {proxy_id: "http://different.invalid:8080"}})
+    assert proxy_snapshot()["value"] == "http://different.invalid:8080"
+    assert proxy_snapshot()["credential_set"] is False
+    client.tool("snow_shot_settings_update", {"expected_revision": revision(),
+                "values": {proxy_id: proxy_url}})
+    client.tool("snow_shot_settings_update", {"expected_revision": revision(),
+                "values": {proxy_id: ""}})
+    assert proxy_snapshot()["value"] == ""
+    assert proxy_snapshot()["credential_set"] is False
+
     model = {"id": "95ca84ed-5dcb-42ea-bf6c-c47bf6e87d4b", "name": "Fixture model",
              "base_url": "https://example.invalid/v1", "model": "fixture",
              "supports_vision": False, "supports_reasoning": True}

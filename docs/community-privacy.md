@@ -2,6 +2,8 @@
 
 This is a personal fork, not the upstream official account or paid-service distribution. Capture, pinned history and settings are stored locally. Startup, administrator launch and MCP are opt-in; local history is enabled by default and respects explicit user choices.
 
+MCP settings discovery returns an HTTP proxy endpoint without its username or password and reports only whether credentials are configured. Updating the same redacted endpoint preserves its existing credentials; clearing the proxy or changing its endpoint does not carry them over. To remove authentication while retaining the same endpoint, clear the proxy then set the endpoint again, or edit it in the local Settings UI.
+
 Online OCR sends selected content to the PaddleOCR endpoint configured by the user. Use a trusted endpoint; its own privacy and retention policy applies. Do not commit credentials or personal capture data.
 
 Updates are obtained from the fixed [Community GitHub Releases](https://github.com/wxyu71/snow-shot/releases) origin. The signed updater verifies the release feed using the independently pinned Community public key and checks the update payload against the authenticated metadata. Older builds without the signed updater must be upgraded manually using the prerelease installer. Verify its published SHA-256 before installation; HTTPS and checksums alone do not independently authenticate a compromised release account. Feed signing is distinct from Windows Authenticode and does not remove SmartScreen warnings. See [build and release](community-windows.md#modern-installer-and-transactional-in-app-updates) for the update and rollback policy.
