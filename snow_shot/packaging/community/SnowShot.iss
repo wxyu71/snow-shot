@@ -120,6 +120,9 @@ zhTW.StartFailed=無法啟動升級，未刪除原安裝。
 en.AppRunning=Snow Shot is running. Finish recording or editing, exit Snow Shot and its tools, then retry.
 zhCN.AppRunning=Snow Shot 正在运行。请完成录屏或编辑，退出 Snow Shot 及其工具后重试。
 zhTW.AppRunning=Snow Shot 正在執行。請完成錄影或編輯，結束 Snow Shot 及其工具後重試。
+en.StagedMissing=An update file disappeared during staging. The upgrade was stopped. Check your security software logs and report the detection; do not disable protection or restore a blocked file.
+zhCN.StagedMissing=升级暂存文件丢失，升级已停止。请检查安全软件日志并反馈检测结果，不要关闭防护或恢复被拦截的文件。
+zhTW.StagedMissing=升級暫存檔案遺失，升級已停止。請檢查安全軟體記錄並回報偵測結果，不要關閉防護或還原被攔截的檔案。
 en.UpgradeFailed=The upgrade failed. The transaction helper attempts to restore the previous installation.
 zhCN.UpgradeFailed=升级失败，事务更新程序将尝试恢复原安装。
 zhTW.UpgradeFailed=升級失敗，交易更新程式將嘗試還原原安裝。
@@ -244,6 +247,8 @@ begin
       RaiseException(CustomMessage('StartFailed'))
     else if Code = 10 then
       RaiseException(CustomMessage('AppRunning'))
+    else if Code = 12 then
+      RaiseException(CustomMessage('StagedMissing'))
     else if Code <> 0 then
       RaiseException(CustomMessage('UpgradeFailed'));
   end;

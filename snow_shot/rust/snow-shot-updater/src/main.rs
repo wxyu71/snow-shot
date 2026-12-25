@@ -171,7 +171,8 @@ fn run() -> Result<i32> {
 }
 
 fn main() {
-    let managed = diagnostics::initialize(std::env::args_os().nth(1).as_deref());
+    let operation = std::env::args_os().nth(1);
+    let managed = diagnostics::initialize(operation.as_deref());
     tracing_subscriber::fmt()
         .with_writer(std::io::stderr)
         .with_ansi(false)
@@ -189,10 +190,11 @@ fn main() {
             } else {
                 eprintln!("{} [{}]", error.message, error.code);
             }
-            std::process::exit(if error.code == "installer_application_running" {
-                10
-            } else {
-                1
+            std::process::exit(match error.code.as_ref() {
+                "installer_application_running" => 10,
+                "update_staged_payload_missing"
+                    if operation.as_deref() == Some(std::ffi::OsStr::new("--apply-local-installer")) => 12,
+                _ => 1,
             });
         }
     }
