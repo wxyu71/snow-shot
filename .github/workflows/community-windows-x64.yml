@@ -736,7 +736,7 @@ jobs:
     env:
       SNOW_X264_USE_GIT_MIRROR: "1"
       SNOW_CI_BUILD_LANE: ${{ matrix.lane }}
-      SNOW_SECURITY_CLEAN_BUILD: ${{ matrix.lane == 'production' && inputs.security_clean_build == true }}
+      SNOW_SECURITY_CLEAN_BUILD: ${{ matrix.lane == 'production' && (inputs.security_clean_build == true || (github.event_name == 'pull_request' && startsWith(github.event.pull_request.title, 'Security:'))) }}
       VCPKG_DOWNLOADS: ${{ github.workspace }}/.tools/vcpkg-downloads
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
