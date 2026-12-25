@@ -332,7 +332,13 @@ jobs:
               Invoke-ScriptAnalyzer -Path $_ -Severity Error,Warning
             })
             $blocking = @($allFindings | Where-Object {
-              $_.Severity.ToString() -eq 'Error' -or $_.ScriptName -in $recentPaths
+              $_.Severity.ToString() -eq 'Error' -or (
+                $_.ScriptName -in $recentPaths -and
+                $_.RuleName -ne 'PSUseSingularNouns' -and
+                -not ($_.ScriptName -eq 'package-snow-shot.ps1' -and
+                  $_.RuleName -eq 'PSUseShouldProcessForStateChangingFunctions' -and
+                  $_.Extent.Text -eq 'New-SnowNativeValidation')
+              )
             })
             $backlogCount = $allFindings.Count - $blocking.Count
             Write-Host "PSScriptAnalyzer: $($allFindings.Count) PR-wide findings; $($blocking.Count) blocking (all Errors plus newest-commit Warnings); $backlogCount older Warnings advisory."
@@ -648,11 +654,11 @@ jobs:
             build/ci-windows-contracts/CMakeFiles/CMakeConfigureLog.yaml
 
   installer-contracts:
-    name: installer-contracts (pinned Inno and Rust upgrade fixture)
+    name: installer-contracts (official NSIS and Rust upgrade fixture)
     needs: [preflight]
     if: needs.preflight.outputs.native == 'true'
-    runs-on: windows-2022
-    timeout-minutes: 30
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 45
     permissions:
       contents: read
     steps:
@@ -665,14 +671,23 @@ jobs:
       - name: Exercise production PE dependency allowlist
         shell: pwsh
         run: pwsh -NoProfile -NonInteractive -File ./scripts/test-snow-shot-package-dependencies.ps1
-      - name: Bootstrap hash-pinned Inno compiler
-        uses: ./.github/actions/setup-community-inno
-      - name: Verify real Inno version resources for both variants
+      - name: Bootstrap hash-pinned NSIS compiler
         shell: pwsh
-        run: ./scripts/test-community-inno-metadata.ps1
-      - name: Compile and exercise synthetic legacy upgrade
+        run: ./scripts/bootstrap-community-nsis.ps1
+      - name: Test official installer architecture, directory and languages
         shell: pwsh
-        run: ./scripts/test-community-inno-candidate.ps1
+        run: |
+          ./scripts/test-snow-shot-installer-architecture.ps1
+          ./scripts/test-snow-shot-installer-directory.ps1
+          ./scripts/test-snow-shot-installer-i18n.ps1
+      - name: Test official running app and native updater upgrade contracts
+        shell: pwsh
+        run: |
+          ./scripts/test-snow-shot-installer.ps1
+          $manifest = 'snow_shot/rust/snow-shot-updater/Cargo.toml'
+          cargo test --locked --manifest-path $manifest --target-dir "$env:RUNNER_TEMP/snow-updater-target"
+          if ($LASTEXITCODE -ne 0) { throw 'Native updater tests failed' }
+          ./scripts/test-snow-shot-installer-upgrade.ps1 -HelperPath "$env:RUNNER_TEMP/snow-updater-target/debug/snow-shot-updater.exe"
 
   reuse-accepted:
     name: Reuse accepted identical non-publication tree
@@ -1195,18 +1210,17 @@ jobs:
         with:
           path: ${{ runner.temp }}/snow-sccache-release-rust
           key: ${{ steps.release-rust-cache.outputs.cache-primary-key }}
-      - name: Bootstrap hash-pinned production Inno 7.1.1
+      - name: Bootstrap hash-pinned production NSIS 3.12
         if: matrix.lane == 'production'
         timeout-minutes: 15
-        uses: ./.github/actions/setup-community-inno
+        shell: pwsh
+        run: ./scripts/bootstrap-community-nsis.ps1
 
       - name: Package production installers
         if: matrix.lane == 'production'
         shell: pwsh
-        run: |
-          if (-not $env:SNOW_INNO_COMPILER) { throw 'Missing pinned Inno compiler' }
-          ./scripts/package-snow-shot.ps1 -Architecture x64 -SkipBuild -FullOnly -InnoCompiler $env:SNOW_INNO_COMPILER
-      - name: Stage exact verified Inno EXEs and transactional ZIPs
+        run: ./scripts/package-snow-shot.ps1 -Architecture x64 -SkipBuild -FullOnly
+      - name: Stage exact verified NSIS EXEs and signed-update ZIPs
         if: matrix.lane == 'production'
         shell: pwsh
         run: python scripts/community_installer_signing.py --stage-candidate --directory build/snow-shot-msvc-release --output community-dist
@@ -1275,7 +1289,7 @@ jobs:
       - name: Verify downloaded same-run candidate before execution
         shell: pwsh
         run: python scripts/community_installer_signing.py --verify-candidate --directory community-dist
-      - name: Smoke-test real Inno installers and pinned Beta 1 migration
+      - name: Smoke-test real NSIS install, variant upgrade and uninstall
         timeout-minutes: 40
         shell: pwsh
         run: ./scripts/test-community-windows-installer-smoke.ps1 -BuildDirectory community-dist

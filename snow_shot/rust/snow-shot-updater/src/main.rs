@@ -90,16 +90,6 @@ fn run() -> Result<i32> {
             transaction::uninstall(&root, !args.iter().any(|argument| argument == "--upgrade"))?;
             Ok(0)
         }
-        #[cfg(windows)]
-        "--apply-local-installer" => {
-            transaction::apply_local_installer(
-                &path_option(&args, "--target")?,
-                &path_option(&args, "--archive")?,
-                &path_option(&args, "--manifest")?,
-                &option(&args, "--manifest-sha256")?,
-            )?;
-            Ok(0)
-        }
         "--prepare-installer-upgrade" => {
             transaction::prepare_installer_upgrade(
                 &path_option(&args, "--target")?,
@@ -171,8 +161,7 @@ fn run() -> Result<i32> {
 }
 
 fn main() {
-    let operation = std::env::args_os().nth(1);
-    let managed = diagnostics::initialize(operation.as_deref());
+    let managed = diagnostics::initialize(std::env::args_os().nth(1).as_deref());
     tracing_subscriber::fmt()
         .with_writer(std::io::stderr)
         .with_ansi(false)
@@ -190,12 +179,7 @@ fn main() {
             } else {
                 eprintln!("{} [{}]", error.message, error.code);
             }
-            std::process::exit(match error.code.as_ref() {
-                "installer_application_running" => 10,
-                "update_staged_payload_missing"
-                    if operation.as_deref() == Some(std::ffi::OsStr::new("--apply-local-installer")) => 12,
-                _ => 1,
-            });
+            std::process::exit(1);
         }
     }
 }

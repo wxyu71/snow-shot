@@ -559,9 +559,8 @@ if ($Force -and (Test-Path -LiteralPath $buildDirectory -PathType Container)) {
     Remove-Item -LiteralPath $buildDirectory -Recurse -Force
 }
 
-$buildOptions = Get-SnowStaticQtBuildOptions -Configuration $Configuration -Architecture $Architecture
+$buildOptions = Get-SnowStaticQtBuildPolicy -Configuration $Configuration -Architecture $Architecture
 $configurationArgument = $buildOptions.ConfigurationArgument
-$ltcgEnabled = $buildOptions.LtcgEnabled
 $ltcgArgument = $buildOptions.LtcgArgument
 $zlibArgument = $buildOptions.ZlibArgument
 $pngArgument = $buildOptions.PngArgument

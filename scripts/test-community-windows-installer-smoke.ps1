@@ -6,7 +6,7 @@ if ($env:GITHUB_ACTIONS -ne 'true' -or -not $env:RUNNER_TEMP) {
     throw 'Run only on an isolated GitHub Actions Windows runner.'
 }
 $build = (Resolve-Path -LiteralPath $BuildDirectory).Path
-$root = Join-Path $env:RUNNER_TEMP ('snow-inno-production-' + [Guid]::NewGuid().ToString('N'))
+$root = Join-Path $env:RUNNER_TEMP ('snow-nsis-production-' + [Guid]::NewGuid().ToString('N'))
 $version = (& python (Join-Path $PSScriptRoot 'community_release.py') version)
 if ($LASTEXITCODE -ne 0 -or $version -notmatch '^\d+\.\d+\.\d+-beta\.\d+$') { throw 'Invalid release version' }
 $registration = 'Software\Snow Shot Community\SnowShot'
@@ -63,74 +63,39 @@ function Assert-Installed([string]$Directory, [string]$Variant) {
         ($Variant -eq 'offline' -and $ocr.Count -le 1)) {
         throw 'Installed OCR payload does not match the selected variant'
     }
-    $versions = @(
-        Get-RegistrationValue $uninstall 'DisplayVersion'
-        Get-RegistrationValue ($uninstall + '_is1') 'DisplayVersion'
-    )
-    if (@($versions).Count -eq 0 -or @($versions | Where-Object { $_.Value -cne $version }).Count -ne 0) {
-        throw 'Installed registry version did not match release'
+    $registrations = @(Get-RegistrationValue $uninstall 'DisplayVersion')
+    if ($registrations.Count -ne 1 -or $registrations[0].Value -cne $version -or
+        @(Get-RegistrationValue ($uninstall + '_is1') 'DisplayVersion').Count -ne 0) {
+        throw 'Expected exactly one current NSIS uninstall registration'
     }
 }
-function Invoke-Inno([string]$Executable, [string]$Directory, [string]$Scope, [string]$Language) {
-    Invoke-Installer $Executable @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',
-        $Scope, "/LANG=$Language", ('/DIR="' + $Directory + '"'))
+function Invoke-Nsis([string]$Executable, [string]$Directory) {
+    Invoke-Installer $Executable @('/S', "/D=$Directory")
 }
-# These are the immutable Beta 1 assets verified against the published GitHub
-# Release API digest, not reconstructed fixtures or untrusted downloaded hashes.
-$legacy = @{
-    online = @{ Bytes = 25455054; Sha256 = '860225feb19d02e073f3821c661378ffaeb3da2ad0a7eaf5d65bdd5c327bd7ec' }
-    offline = @{ Bytes = 62440134; Sha256 = '43cfd60a38d00e1faa27961439a289f542af2284fb6eb72d2f3fc83543e9fb86' }
+function Invoke-NsisUninstall([string]$Directory) {
+    $uninstaller = Join-Path $Directory 'Uninstall Snow Shot.exe'
+    Invoke-Installer $uninstaller @('/S', "_?=$Directory")
+    if (Test-Path -LiteralPath (Join-Path $Directory 'bin/snow_shot.exe')) { throw 'NSIS uninstall failed' }
+    Assert-CleanRegistration
 }
 Assert-CleanRegistration
 New-Item -ItemType Directory -Path $root | Out-Null
 try {
     foreach ($variant in @('online','offline')) {
-        $language = if ($variant -eq 'online') { 'zhCN' } else { 'zhTW' }
         $installer = Get-Installer $variant
         $fresh = Join-Path $root "fresh-$variant"
-        Invoke-Inno $installer $fresh '/CURRENTUSER' $language
+        Invoke-Nsis $installer $fresh
         Assert-Installed $fresh $variant
-        $uninstallers = @(Get-ChildItem -LiteralPath $fresh -File -Filter 'unins*.exe')
-        if ($uninstallers.Count -ne 1) { throw 'Expected one Inno uninstaller' }
-        Invoke-Installer $uninstallers[0].FullName @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART')
-        if (Test-Path -LiteralPath (Join-Path $fresh 'bin/snow_shot.exe')) { throw 'Fresh Inno uninstall failed' }
-        Assert-CleanRegistration
-
-        $name = "snow-shot-1.6.3-beta.1-windows-x64-$variant.exe"
-        $oldInstaller = Join-Path $root $name
-        $url = "https://github.com/wxyu71/snow-shot/releases/download/v1.6.3-beta.1_snow-shot/$name"
-        & curl.exe --fail --location --silent --show-error --retry 2 --connect-timeout 15 --max-time 300 --output $oldInstaller $url
-        if ($LASTEXITCODE -ne 0 -or (Get-Item -LiteralPath $oldInstaller).Length -ne $legacy[$variant].Bytes -or
-            (Get-FileHash -LiteralPath $oldInstaller -Algorithm SHA256).Hash -ne $legacy[$variant].Sha256) {
-            throw 'Published Beta 1 asset failed pinned verification'
-        }
-        $installed = Join-Path $root "legacy-$variant"
-        # NSIS /D must be last and must not be surrounded by quotes.
-        Invoke-Installer $oldInstaller @('/S', "/D=$installed")
-        $recordPath = Join-Path $installed 'snow-shot-installation.json'
-        $record = Get-Content -LiteralPath $recordPath -Raw | ConvertFrom-Json
-        if ($record.version -cne '1.6.3-beta.1' -or $record.variant -cne $variant) {
-            throw 'Published Beta 1 install does not match the requested variant'
-        }
-        $oldUninstaller = Join-Path $installed 'Uninstall Snow Shot.exe'
-        $oldHash = (Get-FileHash -LiteralPath $oldUninstaller -Algorithm SHA256).Hash
-        $sentinel = Join-Path $installed 'community-user-data-sentinel.txt'
+        $sentinel = Join-Path $fresh 'community-user-data-sentinel.txt'
         'must survive upgrade' | Set-Content -LiteralPath $sentinel
-        $registrations = @(Get-RegistrationValue $registration '' | Where-Object { $_.Value -eq $installed })
-        $hives = @($registrations.Hive | Sort-Object -Unique)
-        if ($hives.Count -ne 1) { throw 'Cannot determine legacy installation scope' }
-        $scope = if ($hives[0] -eq 'LocalMachine') { '/ALLUSERS' } else { '/CURRENTUSER' }
-        Invoke-Inno $installer $installed $scope 'en'
-        Assert-Installed $installed $variant
-        if ((Get-Content -LiteralPath $sentinel -Raw).Trim() -cne 'must survive upgrade' -or
-            (Get-FileHash -LiteralPath $oldUninstaller -Algorithm SHA256).Hash -ne $oldHash) {
-            throw 'Upgrade changed unowned user data or the legacy uninstaller'
+        $next = if ($variant -eq 'online') { 'offline' } else { 'online' }
+        Invoke-Nsis (Get-Installer $next) $fresh
+        Assert-Installed $fresh $next
+        if ((Get-Content -LiteralPath $sentinel -Raw).Trim() -cne 'must survive upgrade') {
+            throw 'NSIS upgrade lost unowned user data'
         }
-        # The legacy uninstaller is retained deliberately; exercise its new owned-file cleanup path.
-        Invoke-Installer $oldUninstaller @('/S', "_?=$installed")
-        if (Test-Path -LiteralPath (Join-Path $installed 'bin/snow_shot.exe')) { throw 'Migrated uninstall failed' }
-        Assert-CleanRegistration
-        Write-Output "Accepted fresh Inno install/uninstall and real Beta 1 $variant upgrade/uninstall"
+        Invoke-NsisUninstall $fresh
+        Write-Output "Accepted official NSIS fresh install, variant transition and uninstall: $variant -> $next"
     }
 } finally {
     # Runner teardown removes the isolated sandbox if an installer is still registered.

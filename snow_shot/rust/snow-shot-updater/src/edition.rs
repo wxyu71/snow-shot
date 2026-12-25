@@ -65,7 +65,7 @@ identity!(
 );
 identity!(
     INSTALL_KEY,
-    "Software\\Snow Apps\\SnowShot",
+    "Software\\Snow Shot Community\\SnowShot",
     "Software\\Snow Apps\\SnowShotMini"
 );
 identity!(

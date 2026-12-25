@@ -75,7 +75,7 @@ def find_candidate(tree, current_run, get=api, is_ancestor=ancestor, now=None):
         ))
         smoke = successful_job(jobs, "windows-installer-smoke", (
             "Verify downloaded same-run candidate before execution",
-            "Smoke-test real Inno installers and pinned Beta 1 migration",
+            "Smoke-test real NSIS install, variant upgrade and uninstall",
             "Reverify accepted candidate assets", "Upload release candidates",
         ))
         gate = successful_job(jobs, "Required Community Windows acceptance", (
