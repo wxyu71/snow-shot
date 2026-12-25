@@ -224,7 +224,7 @@ function Get-SnowQtKitVersion {
     return ""
 }
 
-function Test-SnowQtDevelopmentModuleSet {
+function Test-SnowQtDevelopmentModules {
     param([Parameter(Mandatory = $true)][string]$Qt6Dir)
 
     foreach ($component in @("Qt6Concurrent", "Qt6Test")) {
@@ -358,7 +358,7 @@ function Test-SnowStaticQtStamp {
     return $true
 }
 
-function Test-SnowQtHostToolHashSet {
+function Test-SnowQtHostToolHashes {
     param([Parameter(Mandatory = $true)][object]$Stamp,
         [Parameter(Mandatory = $true)][string]$Prefix)
     if ($Stamp.SchemaVersion -eq 5) { return $true }
@@ -431,7 +431,7 @@ function Test-SnowValidatedStaticQtKit {
         $stamp = Get-Content -LiteralPath $stampPath -Raw | ConvertFrom-Json
         if (-not (Test-SnowStaticQtStamp -Stamp $stamp -Architecture $Architecture)) { return $false }
         if ($stamp.SchemaVersion -ne 5 -and $stamp.HostArchitecture -ceq $Architecture) {
-            return Test-SnowQtHostToolHashSet -Stamp $stamp -Prefix $prefix
+            return Test-SnowQtHostToolHashes -Stamp $stamp -Prefix $prefix
         }
         return $true
     }
@@ -502,7 +502,7 @@ function Resolve-SnowQtDir {
             if (-not (Test-Path -LiteralPath $configurationTargets -PathType Leaf)) { continue }
         }
         if ($Preset -match '-performance$' -and
-            -not (Test-SnowQtDevelopmentModuleSet -Qt6Dir $resolved)) {
+            -not (Test-SnowQtDevelopmentModules -Qt6Dir $resolved)) {
             continue
         }
         if ($target -and $target.IsStatic -and
@@ -813,12 +813,3 @@ function Resolve-SnowExecutable {
     if (-not $match) { throw "$Name was not found under $buildRoot ($configuration)." }
     return $match
 }
-
-# Compatibility for existing dot-sourced build scripts.
-Set-Alias -Name Test-SnowQtDevelopmentModules -Value Test-SnowQtDevelopmentModuleSet
-
-# Compatibility for existing dot-sourced build scripts.
-Set-Alias -Name Get-SnowStaticQtBuildOptions -Value Get-SnowStaticQtBuildPolicy
-
-# Compatibility for existing dot-sourced build scripts.
-Set-Alias -Name Test-SnowQtHostToolHashes -Value Test-SnowQtHostToolHashSet

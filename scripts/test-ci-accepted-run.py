@@ -37,7 +37,7 @@ def fixture():
         "Verify unsigned candidate checkpoint", "Upload exact same-run installer checkpoint")))
     jobs.append(job("windows-installer-smoke (same-run verified candidate)", (
         "Verify downloaded same-run candidate before execution",
-        "Smoke-test real Inno installers and pinned Beta 1 migration",
+        "Smoke-test real NSIS install, variant upgrade and uninstall",
         "Reverify accepted candidate assets", "Upload release candidates")))
     jobs.append(job("Required Community Windows acceptance", (
         "Verify complete acceptance or authorized scope",)))

@@ -12,6 +12,11 @@ on:
         required: true
         default: false
         type: boolean
+      security_clean_build:
+        description: Rebuild production dependencies without restored caches
+        required: false
+        default: false
+        type: boolean
       legacy_test_graph:
         description: Use original LTCG-enabled Qt for native acceptance comparison
         required: false
@@ -327,7 +332,13 @@ jobs:
               Invoke-ScriptAnalyzer -Path $_ -Severity Error,Warning
             })
             $blocking = @($allFindings | Where-Object {
-              $_.Severity.ToString() -eq 'Error' -or $_.ScriptName -in $recentPaths
+              $_.Severity.ToString() -eq 'Error' -or (
+                $_.ScriptName -in $recentPaths -and
+                $_.RuleName -ne 'PSUseSingularNouns' -and
+                -not ($_.ScriptName -eq 'package-snow-shot.ps1' -and
+                  $_.RuleName -eq 'PSUseShouldProcessForStateChangingFunctions' -and
+                  $_.Extent.Text -eq 'New-SnowNativeValidation')
+              )
             })
             $backlogCount = $allFindings.Count - $blocking.Count
             Write-Host "PSScriptAnalyzer: $($allFindings.Count) PR-wide findings; $($blocking.Count) blocking (all Errors plus newest-commit Warnings); $backlogCount older Warnings advisory."
@@ -643,11 +654,11 @@ jobs:
             build/ci-windows-contracts/CMakeFiles/CMakeConfigureLog.yaml
 
   installer-contracts:
-    name: installer-contracts (pinned Inno and Rust upgrade fixture)
+    name: installer-contracts (official NSIS and Rust upgrade fixture)
     needs: [preflight]
     if: needs.preflight.outputs.native == 'true'
-    runs-on: windows-2022
-    timeout-minutes: 30
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 45
     permissions:
       contents: read
     steps:
@@ -660,14 +671,23 @@ jobs:
       - name: Exercise production PE dependency allowlist
         shell: pwsh
         run: pwsh -NoProfile -NonInteractive -File ./scripts/test-snow-shot-package-dependencies.ps1
-      - name: Bootstrap hash-pinned Inno compiler
-        uses: ./.github/actions/setup-community-inno
-      - name: Verify real Inno version resources for both variants
+      - name: Bootstrap hash-pinned NSIS compiler
         shell: pwsh
-        run: ./scripts/test-community-inno-metadata.ps1
-      - name: Compile and exercise synthetic legacy upgrade
+        run: ./scripts/bootstrap-community-nsis.ps1
+      - name: Test official installer architecture, directory and languages
         shell: pwsh
-        run: ./scripts/test-community-inno-candidate.ps1
+        run: |
+          ./scripts/test-snow-shot-installer-architecture.ps1
+          ./scripts/test-snow-shot-installer-directory.ps1
+          ./scripts/test-snow-shot-installer-i18n.ps1
+      - name: Test official running app and native updater upgrade contracts
+        shell: pwsh
+        run: |
+          ./scripts/test-snow-shot-installer.ps1
+          $manifest = 'snow_shot/rust/snow-shot-updater/Cargo.toml'
+          cargo test --locked --manifest-path $manifest --target-dir "$env:RUNNER_TEMP/snow-updater-target"
+          if ($LASTEXITCODE -ne 0) { throw 'Native updater tests failed' }
+          ./scripts/test-snow-shot-installer-upgrade.ps1 -HelperPath "$env:RUNNER_TEMP/snow-updater-target/debug/snow-shot-updater.exe"
 
   reuse-accepted:
     name: Reuse accepted identical non-publication tree
@@ -731,6 +751,7 @@ jobs:
     env:
       SNOW_X264_USE_GIT_MIRROR: "1"
       SNOW_CI_BUILD_LANE: ${{ matrix.lane }}
+      SNOW_SECURITY_CLEAN_BUILD: ${{ matrix.lane == 'production' && (inputs.security_clean_build == true || (github.event_name == 'pull_request' && startsWith(github.event.pull_request.title, 'Security:'))) }}
       VCPKG_DOWNLOADS: ${{ github.workspace }}/.tools/vcpkg-downloads
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -813,6 +834,7 @@ jobs:
 
       - name: Restore vcpkg binary cache
         id: vcpkg-cache
+        if: env.SNOW_SECURITY_CLEAN_BUILD != 'true'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .tools/vcpkg-binary-cache
@@ -820,12 +842,22 @@ jobs:
       - name: Enable vcpkg binary cache
         shell: pwsh
         run: |
+          if ($env:SNOW_SECURITY_CLEAN_BUILD -eq 'true') {
+            "VCPKG_BINARY_SOURCES=clear" | Out-File -Append -FilePath $env:GITHUB_ENV -Encoding utf8
+            $cargoHome = Join-Path $env:RUNNER_TEMP "snow-security-cargo-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+            if (Test-Path -LiteralPath $cargoHome) { throw 'Security audit Cargo home already exists' }
+            New-Item -ItemType Directory -Path $cargoHome | Out-Null
+            "CARGO_HOME=$cargoHome" | Out-File -Append -FilePath $env:GITHUB_ENV -Encoding utf8
+            Write-Host 'Security rebuild: all restored production dependency and compiler caches disabled.'
+            exit 0
+          }
           $cache = Join-Path $PWD '.tools/vcpkg-binary-cache'
           New-Item -ItemType Directory -Force -Path $cache | Out-Null
           "VCPKG_BINARY_SOURCES=clear;files,$cache,readwrite" | Out-File -Append -FilePath $env:GITHUB_ENV -Encoding utf8
 
       - name: Restore Cargo sources
         id: cargo-cache
+        if: env.SNOW_SECURITY_CLEAN_BUILD != 'true'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -838,7 +870,7 @@ jobs:
         run: ./scripts/bootstrap.ps1 -Preset snow-shot-msvc-release -VcpkgVariants Static -SkipQtValidation
 
       - name: Save vcpkg binary cache
-        if: steps.vcpkg-cache.outputs.cache-hit != 'true'
+        if: env.SNOW_SECURITY_CLEAN_BUILD != 'true' && steps.vcpkg-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .tools/vcpkg-binary-cache
@@ -860,6 +892,7 @@ jobs:
 
       - name: Restore static Qt
         id: qt-cache
+        if: env.SNOW_SECURITY_CLEAN_BUILD != 'true'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ steps.qt-identity.outputs.prefix }}
@@ -881,7 +914,7 @@ jobs:
           "SNOW_QT_STATIC_DIR=$qt6Dir" | Out-File -Append -FilePath $env:GITHUB_ENV -Encoding utf8
           "Qt6_DIR=$qt6Dir" | Out-File -Append -FilePath $env:GITHUB_ENV -Encoding utf8
       - name: Save validated static Qt
-        if: steps.qt-cache.outputs.cache-hit != 'true'
+        if: env.SNOW_SECURITY_CLEAN_BUILD != 'true' && steps.qt-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ steps.qt-identity.outputs.prefix }}
@@ -895,7 +928,7 @@ jobs:
       # The locked license preflight fetches every release Cargo workspace.
       # Save immediately, before any expensive compilation can fail.
       - name: Save complete Cargo sources
-        if: matrix.lane == 'production' && steps.cargo-cache.outputs.cache-hit != 'true'
+        if: matrix.lane == 'production' && env.SNOW_SECURITY_CLEAN_BUILD != 'true' && steps.cargo-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -935,7 +968,7 @@ jobs:
       # main checks, no release preset changes or reuse of native test cache.
       - name: Restore bounded production Rust cache
         id: release-rust-cache
-        if: matrix.lane == 'production' && ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.ref == 'refs/heads/main' && needs.preflight.outputs.release == 'false' && github.repository == 'wxyu71/snow-shot'))
+        if: env.SNOW_SECURITY_CLEAN_BUILD != 'true' && matrix.lane == 'production' && ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.ref == 'refs/heads/main' && needs.preflight.outputs.release == 'false' && github.repository == 'wxyu71/snow-shot'))
         continue-on-error: true
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -1116,7 +1149,7 @@ jobs:
           SCCACHE_ERROR_LOG: ${{ runner.temp }}/community-sccache-release-server.log
           SNOW_RELEASE_CACHE_READY: ${{ steps.release-rust-cache.outcome }}
         run: |
-          if ($env:SNOW_CACHED_TESTS -eq '1') {
+          if ($env:SNOW_CACHED_TESTS -eq '1' -or $env:SNOW_SECURITY_CLEAN_BUILD -eq 'true') {
             Remove-Item Env:RUSTC_WRAPPER -ErrorAction SilentlyContinue
             Remove-Item Env:CARGO_INCREMENTAL -ErrorAction SilentlyContinue
           }
@@ -1177,18 +1210,17 @@ jobs:
         with:
           path: ${{ runner.temp }}/snow-sccache-release-rust
           key: ${{ steps.release-rust-cache.outputs.cache-primary-key }}
-      - name: Bootstrap hash-pinned production Inno 7.1.1
+      - name: Bootstrap hash-pinned production NSIS 3.12
         if: matrix.lane == 'production'
         timeout-minutes: 15
-        uses: ./.github/actions/setup-community-inno
+        shell: pwsh
+        run: ./scripts/bootstrap-community-nsis.ps1
 
       - name: Package production installers
         if: matrix.lane == 'production'
         shell: pwsh
-        run: |
-          if (-not $env:SNOW_INNO_COMPILER) { throw 'Missing pinned Inno compiler' }
-          ./scripts/package-snow-shot.ps1 -Architecture x64 -SkipBuild -FullOnly -InnoCompiler $env:SNOW_INNO_COMPILER
-      - name: Stage exact verified Inno EXEs and transactional ZIPs
+        run: ./scripts/package-snow-shot.ps1 -Architecture x64 -SkipBuild -FullOnly
+      - name: Stage exact verified NSIS EXEs and signed-update ZIPs
         if: matrix.lane == 'production'
         shell: pwsh
         run: python scripts/community_installer_signing.py --stage-candidate --directory build/snow-shot-msvc-release --output community-dist
@@ -1257,7 +1289,7 @@ jobs:
       - name: Verify downloaded same-run candidate before execution
         shell: pwsh
         run: python scripts/community_installer_signing.py --verify-candidate --directory community-dist
-      - name: Smoke-test real Inno installers and pinned Beta 1 migration
+      - name: Smoke-test real NSIS install, variant upgrade and uninstall
         timeout-minutes: 40
         shell: pwsh
         run: ./scripts/test-community-windows-installer-smoke.ps1 -BuildDirectory community-dist

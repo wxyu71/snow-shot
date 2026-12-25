@@ -1,6 +1,7 @@
 #pragma once
 
 #include "snow_shot/app/edition.h"
+#include "snow_shot/proxyconfiguration.h"
 #include "snow_shot/presentation/settings/settingsruntimesession.h"
 #include "snow_shot/storage/configurationschema.h"
 #include <QJsonArray>
@@ -82,6 +83,31 @@ inline QJsonValue settingsJson(const QVariant& value) {
                            {QStringLiteral("hidden"), QJsonArray::fromStringList(layout.hidden)}};
     }
     return QJsonValue::fromVariant(value);
+}
+
+inline bool isHttpProxySetting(const settings::SettingsFieldDescriptor& field) {
+    return field.configurationKey == QStringLiteral("network/http_proxy");
+}
+
+inline QJsonValue settingsPublicValue(const settings::SettingsFieldDescriptor& field,
+                                      const QVariant& value) {
+    if (isHttpProxySetting(field))
+        return httpProxyUrlWithoutCredentials(value.toString()).value_or(QString());
+    return settingsJson(value);
+}
+
+inline bool proxyCredentialsSet(const QVariant& value) {
+    const auto normalized = normalizedHttpProxyUrl(value.toString());
+    const auto publicUrl = httpProxyUrlWithoutCredentials(value.toString());
+    return normalized && publicUrl && *normalized != *publicUrl;
+}
+
+inline QVariant proxyDraft(const QVariant& requested, const QVariant& current) {
+    const auto next = normalizedHttpProxyUrl(requested.toString());
+    const auto publicCurrent = httpProxyUrlWithoutCredentials(current.toString());
+    if (next && !next->isEmpty() && publicCurrent == next && proxyCredentialsSet(current))
+        return current;
+    return requested;
 }
 
 inline bool stringArray(const QJsonValue& value, QStringList* strings) {

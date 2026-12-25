@@ -7,7 +7,6 @@ param(
     [ValidateRange(1, 256)][int]$Parallelism = 4,
     [switch]$SkipBuild,
     [switch]$FullOnly,
-    [string]$InnoCompiler,
     [ValidateSet('standalone', 'store')][string]$DistributionChannel = 'standalone',
     [switch]$StageOnly,
     [switch]$PrepareOcrRuntimeOnly
@@ -18,11 +17,6 @@ if ($env:SNOW_CI_NATIVE_QT_NO_LTCG -eq '1' -or $env:SNOW_CI_BUILD_LANE -eq 'nati
     throw 'Native acceptance artifacts cannot be packaged for distribution.'
 }
 $store = $DistributionChannel -eq 'store'
-$communityInno = -not [string]::IsNullOrWhiteSpace($InnoCompiler)
-if ($communityInno) { . (Join-Path $PSScriptRoot 'snow-community-inno-metadata.ps1') }
-if ($communityInno -and ($store -or $StageOnly -or $Architecture -ne 'x64' -or -not $FullOnly)) {
-    throw 'Community Inno packaging requires the standalone full x64 installer build.'
-}
 # Full-only community releases must never require or build the Mini target.
 # Keep the release cache contract and the selected native targets aligned.
 $miniEnabled = -not ($store -or $FullOnly)
@@ -56,7 +50,7 @@ Write-Information "PE dependency inspector: $script:DumpbinPath" -InformationAct
 $nativeTarget = $windowsTarget.HostArchitecture -ceq $Architecture
 $nativeProbesPassed = $false
 
-function Get-SnowNativeValidation {
+function New-SnowNativeValidation {
     param([Parameter(Mandatory)][string]$Path)
     return [ordered]@{ Platform = $windowsTarget.Platform; HostPlatform = "windows-$($windowsTarget.HostArchitecture)"
         Passed = ($nativeTarget -and $nativeProbesPassed)
@@ -134,7 +128,7 @@ function Assert-SnowNativeStartup {
     }
 }
 
-if (-not $store -and -not $StageOnly -and -not $communityInno) {
+if (-not $store -and -not $StageOnly) {
     $nsisCommand = Get-Command makensis -ErrorAction SilentlyContinue
     if (-not $nsisCommand) {
         $nsisCandidates = @(
@@ -152,6 +146,8 @@ if (-not $store -and -not $StageOnly -and -not $communityInno) {
     if (-not $nsisCommand) {
         throw "NSIS compiler 'makensis' was not found. Install NSIS before packaging Snow Shot."
     }
+    $nsisVersion = (& makensis -VERSION 2>&1 | Out-String).Trim()
+    if ($LASTEXITCODE -ne 0) { throw "NSIS version check failed." }
 }
 
 function Resolve-RepoPath {
@@ -162,7 +158,7 @@ function Resolve-RepoPath {
     return [System.IO.Path]::GetFullPath((Join-Path $repoRoot $Path))
 }
 
-function Assert-NoPeExport {
+function Assert-NoPeExports {
     param([Parameter(Mandatory = $true)][string]$Path)
 
     $headerOutput = @(& $script:DumpbinPath /nologo /headers $Path 2>&1)
@@ -307,7 +303,7 @@ function Get-ValidatedStaticQtStamp {
     return $stamp
 }
 
-function Get-SnowShotExpectedFfmpegComponent {
+function Get-SnowShotExpectedFfmpegComponents {
     param([ValidateSet('x64', 'arm64')][string]$Architecture = 'x64')
     $expectedFfmpegComponents = [ordered]@{
         BSF = @("AAC_ADTSTOASC", "H264_MP4TOANNEXB", "HEVC_MP4TOANNEXB", "VP9_SUPERFRAME")
@@ -330,7 +326,7 @@ function Get-SnowShotExpectedFfmpegComponent {
     return $expectedFfmpegComponents
 }
 
-function Assert-SnowShotStaticDependency {
+function Assert-SnowShotStaticDependencies {
     param(
         [Parameter(Mandatory = $true)][string]$InstalledRoot,
         [Parameter(Mandatory = $true)][string]$Prefix,
@@ -354,7 +350,7 @@ function Assert-SnowShotStaticDependency {
             }
         }
     })
-    foreach ($entry in (Get-SnowShotExpectedFfmpegComponent -Architecture $Architecture).GetEnumerator()) {
+    foreach ($entry in (Get-SnowShotExpectedFfmpegComponents -Architecture $Architecture).GetEnumerator()) {
         $actual = @($enabledFfmpegComponents |
             Where-Object { $_.Kind -ceq $entry.Key } |
             ForEach-Object { $_.Name })
@@ -413,7 +409,7 @@ if (-not $installDirectory.StartsWith($artifactPrefix, [System.StringComparison]
 
 $staticVcpkgInstalledRoot = $windowsTarget.InstalledRoot
 $staticVcpkgPrefix = Join-Path $staticVcpkgInstalledRoot $windowsTarget.Triplet
-Assert-SnowShotStaticDependency -InstalledRoot $staticVcpkgInstalledRoot -Prefix $staticVcpkgPrefix -Architecture $Architecture
+Assert-SnowShotStaticDependencies -InstalledRoot $staticVcpkgInstalledRoot -Prefix $staticVcpkgPrefix -Architecture $Architecture
 $qtPrefix = [System.IO.Path]::GetFullPath((Join-Path $buildEnvironment.Qt6Dir "..\..\.."))
 $qtStamp = Get-ValidatedStaticQtStamp -Prefix $qtPrefix `
     -ExpectedVersion $script:SnowQtVersion -ExpectedConfiguration "Release" -Architecture $Architecture
@@ -667,7 +663,7 @@ if ($unexpectedBinaries.Count -gt 0) {
     throw "Release staging contains unexpected binary files: $($unexpectedBinaries.FullName -join ', ')"
 }
 $applicationPath = Join-Path $installDirectory "bin\snow_shot.exe"
-Assert-NoPeExport -Path $applicationPath
+Assert-NoPeExports -Path $applicationPath
 Write-Output "PE export audit: snow_shot.exe has no export directory or exported symbols"
 $stagedBinDirectory = Join-Path $installDirectory "bin"
 $windowsSystemDirectory = [Environment]::GetFolderPath([Environment+SpecialFolder]::System)
@@ -775,15 +771,11 @@ foreach ($binary in $stagedBinaries) {
             }
             continue
         }
-        # The updater queries Restart Manager for exact installed-file holders.
-        # Permit only this system DLL for the updater; never allow a staged copy.
-        $isUpdaterRestartManager = ($binaryName -eq 'snow-shot-updater.exe' -and
-            $dependencyKey -eq 'rstrtmgr.dll')
         # Windows Event Log is a system dependency of the application only.
         # Keep the System directory resolution check and reject staged copies.
         $isApplicationEventLog = ($binaryName -eq 'snow_shot.exe' -and
             $dependencyKey -eq 'wevtapi.dll')
-        if ($dependencyKey -notin $allowedSystemImports -and -not $isUpdaterRestartManager -and -not $isApplicationEventLog) {
+        if ($dependencyKey -notin $allowedSystemImports -and -not $isApplicationEventLog) {
             $unexpectedImports.Add("$($binary.Name) -> $dependencyName")
             continue
         }
@@ -831,7 +823,7 @@ $linkedFfmpegRegistrations = @(Select-String -LiteralPath $linkMapPath `
 # Native hardware encoding retains the configured parser registrations, so the
 # optimized application must match the same restricted component set as FFmpeg.
 $expectedFfmpegRegistrations = @(
-    foreach ($entry in (Get-SnowShotExpectedFfmpegComponent -Architecture $Architecture).GetEnumerator()) {
+    foreach ($entry in (Get-SnowShotExpectedFfmpegComponents -Architecture $Architecture).GetEnumerator()) {
         foreach ($name in $entry.Value) {
             "ff_$($name.ToLowerInvariant())_$($entry.Key.ToLowerInvariant())"
         }
@@ -1415,32 +1407,17 @@ foreach ($variant in @('online', 'offline')) {
     "$hash  $updateName.zip" | Set-Content -LiteralPath "$updatePath.sha256" -Encoding ascii
     [ordered]@{ SchemaVersion = 3; PackageVersion = $packageVersion; Variant = $variant;
         Architecture = $Architecture; Platform = $ocrPlatform; Preset = $releasePreset;
-        NativeValidationRequired = (-not $nativeTarget); NativeValidation = (Get-SnowNativeValidation $updatePath);
+        NativeValidationRequired = (-not $nativeTarget); NativeValidation = (New-SnowNativeValidation $updatePath);
         InstallFiles = $files; Archive = [ordered]@{ Path = "$updateName.zip";
             Bytes = (Get-Item -LiteralPath $updatePath).Length; Sha256 = $hash } } |
         ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $buildDirectory "$updateName.manifest.json") -Encoding utf8NoBOM
 }
 # NSIS still uses MAX_PATH for payload input, including long third-party license names.
 $nsisWorkDirectory = Join-Path $repoRoot "build\nsis-$Architecture"
-if (-not $communityInno) { New-Item -ItemType Directory -Path $nsisWorkDirectory -Force | Out-Null }
+New-Item -ItemType Directory -Path $nsisWorkDirectory -Force | Out-Null
 foreach ($variant in @("online", "offline")) {
     $packageBaseName = "snow-shot-$packageVersion-$ocrPlatform-$variant"
     $packagePath = Join-Path $buildDirectory "$packageBaseName.exe"
-    if ($communityInno) {
-        $work = Join-Path $buildDirectory ("inno-" + $variant + "-" + [Guid]::NewGuid().ToString("N"))
-        try {
-            & (Join-Path $PSScriptRoot "build-community-inno-candidate.ps1") `
-                -Compiler $InnoCompiler -BuildDirectory $buildDirectory `
-                -StageDirectory $variantStages[$variant] -Variant $variant -OutputDirectory $work
-            Move-Item -LiteralPath (Join-Path $work "$packageBaseName.exe") -Destination $packagePath -Force
-            $hash = (Get-FileHash -LiteralPath $packagePath -Algorithm SHA256).Hash.ToLowerInvariant()
-            "$hash  $packageBaseName.exe" | Set-Content -LiteralPath "$packagePath.sha256" -Encoding ascii
-            $installerPayloadReport = [ordered]@{ Engine = "Inno Setup"; Version = "7.1.1";
-                UpdateArchiveSha256 = (Get-FileHash -LiteralPath (Join-Path $buildDirectory "$packageBaseName-update.zip") -Algorithm SHA256).Hash.ToLowerInvariant() }
-        } finally {
-            if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force }
-        }
-    } else {
     $variantConfig = Join-Path $buildDirectory "CPackConfig-$variant.cmake"
     $baseConfigPath = $cpackConfig.Replace('\', '/')
     $stagePath = $variantStages[$variant].Replace('\', '/')
@@ -1473,7 +1450,6 @@ string(REPLACE "snow-shot-$packageVersion-$ocrPlatform.exe" "$packageBaseName.ex
         throw "NSIS $variant packaging failed."
     }
     $installerPayloadReport = $nsisPayload.Report
-    }
     $installerVersionInfo = (Get-Item -LiteralPath $packagePath).VersionInfo
     $expectedInstallerMetadata = @{
         CompanyName = "Snow Shot Community"
@@ -1485,13 +1461,9 @@ string(REPLACE "snow-shot-$packageVersion-$ocrPlatform.exe" "$packageBaseName.ex
         ProductName = "Snow Shot"
         ProductVersion = $packageVersion
     }
-    if ($communityInno) {
-        Assert-CommunityInnoInstallerIdentity -Path $packagePath -Version $packageVersion -Variant $variant
-    } else {
-        foreach ($property in $expectedInstallerMetadata.Keys) {
-            if ($installerVersionInfo.$property -ne $expectedInstallerMetadata[$property]) {
-                throw "Snow Shot $variant installer metadata '$property' is '$($installerVersionInfo.$property)'; expected '$($expectedInstallerMetadata[$property])'."
-            }
+    foreach ($property in $expectedInstallerMetadata.Keys) {
+        if ($installerVersionInfo.$property -ne $expectedInstallerMetadata[$property]) {
+            throw "Snow Shot $variant installer metadata '$property' is '$($installerVersionInfo.$property)'; expected '$($expectedInstallerMetadata[$property])'."
         }
     }
     $checksumPath = "$packagePath.sha256"
@@ -1510,7 +1482,7 @@ string(REPLACE "snow-shot-$packageVersion-$ocrPlatform.exe" "$packageBaseName.ex
         Architecture = $Architecture
         Platform = $ocrPlatform
         NativeValidationRequired = (-not $nativeTarget)
-        NativeValidation = (Get-SnowNativeValidation $packagePath)
+        NativeValidation = (New-SnowNativeValidation $packagePath)
         StaticCrt = $true
         StaticQt = $true
         StaticImageCodecBackend = $true
@@ -1520,6 +1492,7 @@ string(REPLACE "snow-shot-$packageVersion-$ocrPlatform.exe" "$packageBaseName.ex
         Qt = $qtStamp
         InstallTreeBytes = [long](($stageFileManifest | Measure-Object -Property Bytes -Sum).Sum)
         InstallFiles = $stageFileManifest
+        InstallerEngine = [ordered]@{ Name = "NSIS"; Version = $nsisVersion }
         InstallerPayload = $installerPayloadReport
         Installer = [ordered]@{
             Path = (Split-Path -Leaf $packagePath)
@@ -1553,7 +1526,7 @@ $portableManifestPath = Join-Path $buildDirectory "$portableBaseName.manifest.js
     Architecture = $Architecture
     Platform = $ocrPlatform
     NativeValidationRequired = (-not $nativeTarget)
-    NativeValidation = (Get-SnowNativeValidation $portableArchivePath)
+    NativeValidation = (New-SnowNativeValidation $portableArchivePath)
     StaticCrt = $true
     StaticQt = $true
     StaticImageCodecBackend = $true

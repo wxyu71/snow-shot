@@ -260,10 +260,20 @@ def verify_candidate(directory: Path, version: str, *, signed: bool = False,
     for variant in ("online", "offline"):
         stem = f"snow-shot-{version}-windows-x64-{variant}"
         manifest = json.loads((directory / f"{stem}.manifest.json").read_text(encoding="utf-8-sig"))
-        engine = manifest.get("InstallerPayload", {})
-        if (engine.get("Engine") != "Inno Setup" or engine.get("Version") != "7.1.1"
-                or engine.get("UpdateArchiveSha256") != file_digest(directory / f"{stem}-update.zip")):
-            raise ValueError(f"Missing verified Inno 7.1.1 packaging evidence: {variant}")
+        engine = manifest.get("InstallerEngine", {})
+        report = manifest.get("InstallerPayload", {})
+        files = manifest["InstallFiles"]
+        if (engine.get("Name") != "NSIS"
+                or not re.fullmatch(r"v?3\.12(?:\.0)?", str(engine.get("Version")), re.I)
+                or report.get("Format") != "7z"
+                or report.get("FileCount") != len(files)
+                or report.get("UnpackedBytes") != sum(row["Bytes"] for row in files)
+                or report.get("EncoderVersion") != "26.05"
+                or not all(re.fullmatch(r"[0-9a-f]{64}", str(report.get(key)))
+                           for key in ("Sha256", "EncoderSha256", "ExtractorSha256"))
+                or not re.search(r"\bBCJ2\b", str(report.get("Methods")))
+                or not re.search(r"\bLZMA2\b", str(report.get("Methods")))):
+            raise ValueError(f"Missing verified upstream NSIS packaging evidence: {variant}")
     payload_for(directory, version, "2000-01-01T00:00:00Z")
 
 
@@ -332,8 +342,12 @@ def selftest() -> None:
                 "NativeValidation": {"Passed": True},
                 "Installer": {"Sha256": digest, "Path": binary.name},
                 "InstallFiles": files,
-                "InstallerPayload": {"Engine": "Inno Setup", "Version": "7.1.1",
-                                     "UpdateArchiveSha256": file_digest(dist / f"{stem}-update.zip")},
+                "InstallerEngine": {"Name": "NSIS", "Version": "v3.12"},
+                "InstallerPayload": {"Format": "7z", "FileCount": len(files),
+                                     "UnpackedBytes": sum(row["Bytes"] for row in files),
+                                     "EncoderVersion": "26.05", "Methods": "LZMA2 BCJ2",
+                                     "Sha256": "a" * 64, "EncoderSha256": "b" * 64,
+                                     "ExtractorSha256": "c" * 64},
             }))
         payload = payload_for(dist, version, "2026-11-24T12:00:00Z")
         assert len(json.loads(payload)["packages"]) == 4

@@ -160,13 +160,16 @@ struct McpApplicationService::Impl {
                              {QStringLiteral("page_id"), field.pageId},
                              {QStringLiteral("section_id"), field.sectionId},
                              {QStringLiteral("kind"), static_cast<int>(field.kind)},
-                             {QStringLiteral("value"), settingsJson(state.acceptedValue)},
+                             {QStringLiteral("value"), settingsPublicValue(field, state.acceptedValue)},
                              {QStringLiteral("enabled"), state.enabled},
                              {QStringLiteral("pending"), state.busy},
                              {QStringLiteral("failed"),
                               state.phase == settings::SettingsWritePhase::Failed ||
                                   state.phase == settings::SettingsWritePhase::Rejected},
                              {QStringLiteral("title"), field.definition->title.translated()}};
+            if (isHttpProxySetting(field))
+                item.insert(QStringLiteral("credential_set"),
+                            proxyCredentialsSet(state.acceptedValue));
             if (const auto* schema = storage::ConfigurationSchema::entry(field.configurationKey)) {
                 if (schema->integerRange)
                     item.insert(
@@ -594,6 +597,8 @@ void McpApplicationService::Impl::handle(const ScreenshotMcpRequest& request,
                 error(QStringLiteral("invalid_parameters"), it.key());
                 return;
             }
+            if (field && isHttpProxySetting(*field))
+                value = proxyDraft(value, ports.settings->state(field->id).acceptedValue);
             drafts.insert(it.key(), value);
         }
         if (drafts.isEmpty()) {

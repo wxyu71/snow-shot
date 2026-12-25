@@ -439,6 +439,38 @@ fn verify_record_inventory(record: &InstallationRecord, package: &UpdatePackage)
     )
 }
 
+fn staged_payload_error(path: &Path, error: UpdateError) -> UpdateError {
+    match fs::symlink_metadata(path) {
+        Err(io) if io.kind() == std::io::ErrorKind::NotFound => UpdateError::new(
+            "update_staged_payload_missing",
+            "An update file disappeared during staging. Check security software logs; do not bypass protection.",
+        ),
+        _ => error,
+    }
+}
+
+fn check_staged_payload(stage: &Path, package: &UpdatePackage) -> Result<()> {
+    for file in &package.files {
+        let path = stage.join(&file.path);
+        let metadata = fs::symlink_metadata(&path).map_err(|error| {
+            staged_payload_error(
+                &path,
+                io_error(
+                    "update_payload_read_failed",
+                    "Could not inspect staged update payload",
+                    error,
+                ),
+            )
+        })?;
+        require(
+            metadata.is_file() && metadata.len() == file.size,
+            "update_payload_mismatch",
+            "Update payload size or checksum does not match the signed release",
+        )?;
+    }
+    Ok(())
+}
+
 fn extract(archive_path: &Path, destination: &Path, package: &UpdatePackage) -> Result<()> {
     extract_with_progress(archive_path, destination, package, None)
 }
@@ -629,7 +661,8 @@ fn extract_with_progress(
             )
         })?;
         drop(file);
-        verify_file(&output, descriptor.size, &descriptor.sha256)?;
+        verify_file(&output, descriptor.size, &descriptor.sha256)
+            .map_err(|error| staged_payload_error(&output, error))?;
     }
     Ok(())
 }
@@ -784,92 +817,9 @@ pub fn apply_transaction(
     report_progress(hooks.progress, ProgressPhase::Preparing, 0, 0);
     validate_root(root)?;
     let _lock = acquire_lock(root, "Another update transaction is running")?;
-    let result = apply_locked(root, archive, release, hooks, None);
+    let result = apply_locked(root, archive, release, hooks);
     prune_finished_work(root);
     result
-}
-
-// The manually executed setup EXE can explicitly select a different full
-// installer variant. Remote in-app updates always preserve the installed variant.
-#[cfg(windows)]
-pub fn apply_local_installer(
-    root: &Path,
-    archive: &Path,
-    manifest: &Path,
-    manifest_hash: &str,
-) -> Result<()> {
-    use sha2::{Digest, Sha256};
-    validate_root(root)?;
-    require(platform::registered_target_matches(root)?, "invalid_installation_root",
-            "The installation directory is not registered")?;
-    let bytes = read_limited(manifest, crate::contract::MAX_METADATA_BYTES as u64)?;
-    require(format!("{:x}", Sha256::digest(&bytes)) == manifest_hash,
-            "update_payload_mismatch", "Installer payload manifest checksum mismatch")?;
-    let (release, variant) = parse_local_installer(&bytes)?;
-    // This entry point never elevates itself. The setup process owns explicit
-    // consent and scope. Unlike network updates, this manifest is embedded in
-    // the manually launched EXE, along with its expected digest.
-    no_links(archive)?;
-    let _lock = acquire_lock(root, "Another update transaction is running")?;
-    platform::require_installer_application_closed(root)?;
-    let result = apply_locked(root, archive, &release, TransactionHooks::default(), Some(&variant));
-    prune_finished_work(root);
-    result
-}
-
-#[cfg(any(windows, test))]
-fn parse_local_installer(bytes: &[u8]) -> Result<(UpdateRelease, String)> {
-    let invalid = || UpdateError::new("invalid_installer_payload", "Invalid local installer payload");
-    let value: Value = serde_json::from_slice(bytes).map_err(|_| invalid())?;
-    let object = value.as_object().ok_or_else(invalid)?;
-    let version = value["version"].as_str().ok_or_else(invalid)?;
-    let parsed = crate::contract::parse_version(version)?;
-    let variant = value["variant"].as_str().ok_or_else(invalid)?;
-    let size = value["size"].as_u64().ok_or_else(invalid)?;
-    let sha256 = value["sha256"].as_str().ok_or_else(invalid)?;
-    require(!crate::edition::MINI && crate::edition::PLATFORM == "windows-x64"
-        && object.len() == 8 && value["schema"] == 1
-        && value["product"] == "snow-shot-community" && value["platform"] == "windows-x64"
-        && parsed.build.is_empty() && parsed.pre.as_str().strip_prefix("beta.")
-            .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
-        && matches!(variant, "online" | "offline")
-        && size > 0 && size <= crate::contract::MAX_PAYLOAD_BYTES
-        && sha256.len() == 64 && sha256.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)),
-        "invalid_installer_payload", "Invalid local installer payload")?;
-    let files = parse_file_inventory(object.get("files"))?;
-    for required in [crate::edition::APP_PATH, crate::edition::UPDATER_PATH, INSTALLATION_RECORD] {
-        require(files.iter().any(|file| file.path == required),
-                "incomplete_update_archive", "Incomplete update archive")?;
-    }
-    require(!files.iter().any(|file| file.path.eq_ignore_ascii_case(crate::edition::MARKER_PATH)),
-        "invalid_installer_payload", "Invalid local installer payload")?;
-    Ok((UpdateRelease {
-        platform: "windows-x64".to_owned(),
-        version: version.to_owned(),
-        envelope: Vec::new(),
-        packages: vec![UpdatePackage {
-            variant: variant.to_owned(), kind: "update".to_owned(),
-            path: format!("setup/snow-shot_windows-x64-{variant}-update.zip"),
-            size, sha256: sha256.to_owned(), files,
-        }],
-    }, variant.to_owned()))
-}
-
-#[cfg(all(test, not(feature = "mini"), not(target_arch = "aarch64")))]
-#[test]
-fn local_installer_manifest_has_no_portable_or_foreign_payload() {
-    let file = |path: &str| serde_json::json!({"path":path,"size":1,"sha256":"a".repeat(64)});
-    let mut value = serde_json::json!({
-        "schema":1,"product":"snow-shot-community","platform":"windows-x64",
-        "version":"1.6.3-beta.2","variant":"offline","size":3,"sha256":"b".repeat(64),
-        "files":[file(crate::edition::APP_PATH),file(crate::edition::UPDATER_PATH),file(INSTALLATION_RECORD)]
-    });
-    assert_eq!(parse_local_installer(&serde_json::to_vec(&value).unwrap()).unwrap().1, "offline");
-    value["variant"] = serde_json::json!("portable");
-    assert!(parse_local_installer(&serde_json::to_vec(&value).unwrap()).is_err());
-    value["variant"] = serde_json::json!("offline");
-    value["files"][0]["path"] = serde_json::json!("bin/../foreign.exe");
-    assert!(parse_local_installer(&serde_json::to_vec(&value).unwrap()).is_err());
 }
 
 fn apply_locked(
@@ -877,7 +827,6 @@ fn apply_locked(
     archive: &Path,
     release: &UpdateRelease,
     hooks: TransactionHooks<'_>,
-    target_variant: Option<&str>,
 ) -> Result<()> {
     if transaction_pending(root) {
         restore_with_progress(root, hooks.progress)?;
@@ -888,9 +837,7 @@ fn apply_locked(
         "update_not_newer",
         "The update must be newer than the installed release",
     )?;
-    let variant = target_variant.unwrap_or(&installed.variant);
-    require(target_variant.is_none() || matches!(installed.variant.as_str(), "online" | "offline"),
-            "invalid_installer_payload", "Unsupported installed variant")?;
+    let variant = installed.variant.as_str();
     let package = release.update_package(variant)?;
     report_progress(hooks.progress, ProgressPhase::Verifying, 0, 0);
     verify_file(archive, package.size, &package.sha256)?;
@@ -917,6 +864,7 @@ fn apply_locked(
         )
     })?;
     extract_with_progress(archive, &stage, package, hooks.progress)?;
+    check_staged_payload(&stage, package)?;
     let staged_record = installation_record(&stage)?;
     verify_record_inventory(&staged_record, package)?;
     require(
@@ -1027,7 +975,9 @@ fn apply_locked(
         for (index, name) in paths.iter().enumerate() {
             let destination = root.join(name);
             if let Some(file) = next.get(name) {
-                atomic_copy(root, &stage.join(name), &destination)?;
+                let staged = stage.join(name);
+                atomic_copy(root, &staged, &destination)
+                    .map_err(|error| staged_payload_error(&staged, error))?;
                 verify_file(&destination, file.size, &file.sha256)?;
             } else if destination.exists() {
                 platform::remove_application_file(&destination, &retired_path(root)?)?;
@@ -2279,6 +2229,96 @@ mod tests {
         assert!(!transaction_pending(&root));
         assert!(!work_path(&root, "stage").exists());
         assert!(!work_path(&root, "backup").exists());
+    }
+
+    #[test]
+    fn security_removal_of_staged_application_stops_and_preserves_previous_release() {
+        for after_journal in [false, true] {
+            let directory = tempfile::tempdir().unwrap();
+            let root = directory.path().join("SnowShot");
+            fs::create_dir_all(root.join("bin")).unwrap();
+            let old_app = b"old application";
+            let new_app = b"new application";
+            fs::write(root.join(crate::edition::APP_PATH), old_app).unwrap();
+            let record = |version: &str, app: &[u8]| InstallationRecord {
+                platform: Some(crate::edition::PLATFORM.to_owned()),
+                product: crate::edition::PRODUCT.to_owned(),
+                schema: 1,
+                variant: "online".to_owned(),
+                version: version.to_owned(),
+                files: vec![descriptor(crate::edition::APP_PATH, app)],
+            };
+            let old_record = serde_json::to_vec(&record("1.0.0", old_app)).unwrap();
+            let new_record = serde_json::to_vec(&record("2.0.0", new_app)).unwrap();
+            fs::write(root.join(INSTALLATION_RECORD), &old_record).unwrap();
+            let archive = directory.path().join("update.zip");
+            write_zip(
+                &archive,
+                &[
+                    (crate::edition::APP_PATH, new_app, None),
+                    (INSTALLATION_RECORD, &new_record, None),
+                ],
+            );
+            let mut update = package(vec![
+                descriptor(crate::edition::APP_PATH, new_app),
+                descriptor(INSTALLATION_RECORD, &new_record),
+            ]);
+            update.size = fs::metadata(&archive).unwrap().len();
+            update.sha256 = sha256_file(&archive).unwrap();
+            let release = UpdateRelease {
+                platform: crate::edition::PLATFORM.to_owned(),
+                version: "2.0.0".to_owned(),
+                packages: vec![update],
+                envelope: Vec::new(),
+            };
+            let staged = work_path(&root, Path::new("stage").join(crate::edition::APP_PATH));
+            let removed = std::cell::Cell::new(false);
+            let backed_up = std::cell::Cell::new(false);
+            let progress = |value: Progress| {
+                if value.phase == ProgressPhase::BackingUp {
+                    backed_up.set(true);
+                }
+                if !after_journal
+                    && value.phase == ProgressPhase::Extracting
+                    && value.completed > new_app.len() as u64
+                    && !removed.replace(true)
+                {
+                    fs::remove_file(&staged).unwrap();
+                }
+            };
+            let checkpoint = |step: &str| {
+                if after_journal && step == "prepared" {
+                    fs::remove_file(&staged).unwrap();
+                    removed.set(true);
+                }
+            };
+            let probe = || panic!("missing staged executable must never be launched");
+            let error = apply_transaction(
+                &root,
+                &archive,
+                &release,
+                TransactionHooks {
+                    probe: Some(&probe),
+                    checkpoint: Some(&checkpoint),
+                    progress: Some(&progress),
+                },
+            )
+            .unwrap_err();
+            assert_eq!(error.code, "update_staged_payload_missing");
+            assert!(removed.get());
+            assert_eq!(backed_up.get(), after_journal);
+            assert_eq!(
+                fs::read(root.join(crate::edition::APP_PATH)).unwrap(),
+                old_app
+            );
+            assert_eq!(
+                fs::read(root.join(INSTALLATION_RECORD)).unwrap(),
+                old_record
+            );
+            assert!(!transaction_pending(&root));
+            assert!(!work_path(&root, "stage").exists());
+            assert!(!work_path(&root, "backup").exists());
+        }
     }
 
     #[test]

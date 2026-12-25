@@ -101,7 +101,7 @@ snow_add_deterministic_test_runner()
 
     def test_nsis_registration_is_not_a_community_native_contract(self):
         # Exercise the same registration function as the Windows application,
-        # without requiring Qt, PowerShell or the obsolete NSIS compiler.
+        # without requiring Qt, PowerShell or the NSIS compiler.
         source = self.source / 'installer-labels'
         source.mkdir()
         build = source / 'build'
