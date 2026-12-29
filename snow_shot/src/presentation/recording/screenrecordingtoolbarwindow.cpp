@@ -1,4 +1,3 @@
-#include "snow_shot/presentation/windowcloseshortcut.h"
 #include "widgets/detail/window_modality.h"
 #include "snow_shot/presentation/screenrecordingtoolbarwindow.h"
 #include "snow_shot/presentation/components/icons/iconrenderutils.h"
@@ -18,13 +17,12 @@
 #include "theme/theme_manager.h"
 #include "widgets/detail/top_level_popup_window.h"
 #include "widgets/popup_interaction_host.h"
+#include "widgets/tooltip.h"
 
 #ifdef Q_OS_MACOS
 #include "snow_shot/platform/screenshotnative.h"
 #endif
-#ifdef Q_OS_WIN
-#include "../../platform/windows/captureexclusioncomposition.h"
-#endif
+#include "snow_shot/platform/windowcaptureexclusion.h"
 
 #include <QScreen>
 #include <QGuiApplication>
@@ -55,12 +53,11 @@ class RecordingToolbarEdgeControl final : public QAbstractButton {
     RecordingToolbarEdgeControl() : QAbstractButton(nullptr) {
         setWindowFlags(screenshot_floating_palette_native::windowFlags());
         setObjectName(QStringLiteral("recordingToolbarAutoHideControl"));
+        adqt::widgets::AdTooltip::useToolbarStyle(this);
         setAttribute(Qt::WA_ShowWithoutActivating);
         setAttribute(Qt::WA_TranslucentBackground);
         setAttribute(Qt::WA_NoSystemBackground);
-#ifdef Q_OS_WIN
-        snow_shot::platform::windows::detail::enableCaptureExclusionCompositionFallback(this);
-#endif
+        snow_shot::platform::prepareWindowForCaptureExclusion(this);
 #ifdef Q_OS_MACOS
         setAttribute(Qt::WA_MacAlwaysShowToolWindow);
         snow_shot::platform::configureScreenRecordingToolbarWindow(this);
@@ -625,10 +622,7 @@ ScreenRecordingToolbarWindow::ScreenRecordingToolbarWindow(QWidget* parent)
     // The toolbar's own Cocoa level keeps it above the area as the capture guide moves.
     : ScreenshotFloatingToolPaletteWindow(recordingToolbarOptions(), parent,
                                           /*attachToMacOwner=*/false) {
-#ifdef Q_OS_WIN
-    snow_shot::platform::windows::detail::enableCaptureExclusionCompositionFallback(this);
-#endif
-    snow_shot::presentation::installWindowCloseShortcut(this, [this] { close(); });
+    snow_shot::platform::prepareWindowForCaptureExclusion(this);
     setWindowFlag(Qt::WindowDoesNotAcceptFocus, false);
     setAttribute(Qt::WA_ShowWithoutActivating, false);
     setFocusPolicy(Qt::StrongFocus);

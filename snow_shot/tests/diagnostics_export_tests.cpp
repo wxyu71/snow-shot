@@ -13,6 +13,7 @@
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTimeZone>
+#include <QtEndian>
 
 #include <mz.h>
 #include <mz_strm.h>
@@ -203,8 +204,13 @@ void captureFollowsWritableLogDirectory() {
     require(!QFileInfo::exists(paths.stableDirectory) &&
                 !QFileInfo::exists(paths.temporaryDirectory),
             "portable mode does not create AppData or temporary log directories");
+    const auto inactive =
+        QDir(paths.stableDirectory)
+            .filePath(QStringLiteral("logs/session-00000000000000000000000000000001.open"));
+    put(inactive, "previous session");
     paths.selectedDirectory = directory.filePath(QStringLiteral("custom"));
     verify(QDir(paths.selectedDirectory).filePath(QStringLiteral("logs")));
+    require(QFileInfo::exists(inactive), "recovery leaves inactive log directories untouched");
     paths.selectedDirectory = directory.filePath(QStringLiteral("blocked-custom"));
     put(paths.selectedDirectory, "blocked");
     verify(QDir(paths.stableDirectory).filePath(QStringLiteral("logs")));
@@ -350,6 +356,99 @@ void concurrentRequestsAndFailedArchives() {
     require(!files.hasNext(), "failed export leaves no final or partial ZIP");
 }
 
+void exportsWhileMaintenanceLocked() {
+    QTemporaryDir root(temporaryTemplate());
+    auto options = optionsFor(root.path());
+    options.totalBytes = 32768;
+    options.clock = [] { return QDateTime(QDate(2026, 12, 26), QTime(12, 0)); };
+#ifdef Q_OS_WIN
+    options.windowsEventReader = [](const QDateTime&, const QDateTime&,
+                                    const WindowsEventVisitor&) { return quint32{0}; };
+#endif
+    DiagnosticsService service;
+    require(service.initialize(options), "initialize export budget fixture");
+    QLockFile lock(root.filePath(QStringLiteral("maintenance.lock")));
+    require(lock.tryLock(0), "hold maintenance lock while exporting");
+    const auto before = service.status().bytes;
+    const auto archive = service.exportLogs().get();
+    require(archive.success && service.status().bytes == before + QFileInfo(archive.path).size(),
+            "account for a ZIP even when cleanup cannot refresh the inventory");
+    const auto afterArchive = service.status().bytes;
+    const auto date = options.clock().date();
+    const auto snapshot = service.exportDay(date).get();
+    require(snapshot.success &&
+                service.status().bytes >= afterArchive + QFileInfo(snapshot.path).size(),
+            "account for the day snapshot during contention");
+    for (int i = 0; i < 3; ++i)
+        service.record(QtInfoMsg, QStringLiteral("test"), QStringLiteral("large"),
+                       QString(6000, u'x'));
+    require(service.flush() && !service.exportDay(date).get().success &&
+                service.status().bytes <= options.totalBytes,
+            "an export requiring reclaimed space cannot bypass the limit");
+}
+
+void rejectedExportPreservesLogging(bool contend) {
+    QTemporaryDir root(temporaryTemplate());
+    auto options = optionsFor(root.path());
+    options.totalBytes = 32768;
+    options.clock = [] { return QDateTime(QDate(2026, 12, 26), QTime(12, 0)); };
+#ifdef Q_OS_WIN
+    options.windowsEventReader = [](const QDateTime&, const QDateTime&,
+                                    const WindowsEventVisitor&) { return quint32{0}; };
+#endif
+    DiagnosticsService service;
+    require(service.initialize(options), "initialize the export reservation fixture");
+    QLockFile lock(root.filePath(QStringLiteral("maintenance.lock")));
+    if (contend)
+        require(lock.tryLock(0), "block reclamation during the failed reservation");
+    for (int i = 0; i < 3; ++i)
+        service.record(QtInfoMsg, QStringLiteral("test"), QStringLiteral("large"),
+                       QString(6000, u'x'));
+    const auto history = root.filePath(
+        QStringLiteral("2026-12-25/snow-shot-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-000001.log"));
+    put(history, QByteArray(2048, 'h'));
+    require(service.flush() && !service.exportDay(options.clock().date()).get().success,
+            "the current segment cannot be copied within the remaining budget");
+    const auto status = service.status();
+    require(QFileInfo::exists(history), "an impossible export must not evict unrelated evidence");
+    require(status.bytes + 1024 < options.totalBytes && status.lastError.isEmpty(),
+            "a refused copy leaves a healthy log with room for smaller records");
+    service.record(QtCriticalMsg, QStringLiteral("test"), QStringLiteral("small.critical"));
+    require(service.flush() && service.status().droppedRecords == 0 &&
+                read(status.currentFile).contains("small.critical"),
+            "a failed export does not suppress subsequent diagnostics");
+    service.shutdown();
+    require(read(status.currentFile).contains("session.clean_shutdown"),
+            "the shutdown marker fits after a failed reservation");
+}
+
+void lockedExportsIncludeExistingAndNewFiles() {
+    QTemporaryDir root(temporaryTemplate());
+    auto options = optionsFor(root.path());
+    options.totalBytes = 32768;
+    options.clock = [] { return QDateTime(QDate(2026, 12, 26), QTime(12, 0)); };
+#ifdef Q_OS_WIN
+    options.windowsEventReader = [](const QDateTime&, const QDateTime&,
+                                    const WindowsEventVisitor&) { return quint32{0}; };
+#endif
+    QLockFile lock(root.filePath(QStringLiteral("maintenance.lock")));
+    require(lock.tryLock(0), "prevent pruning from the start of the export session");
+    const auto old = root.filePath(
+        QStringLiteral("2026-12-26/snow-shot-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-000001.log"));
+    const auto row = QJsonDocument(QJsonObject{{QStringLiteral("message"), QString(6000, u'x')}})
+                         .toJson(QJsonDocument::Compact);
+    put(old, (row + '\n').repeated(3));
+    DiagnosticsService service;
+    require(service.initialize(options) && service.flush(), "start a locked export fixture");
+    require(!service.exportDay(options.clock().date()).get().success && QFileInfo::exists(old),
+            "a day snapshot cannot reserve space already occupied at startup");
+    put(root.filePath(
+            QStringLiteral("2026-12-26/snow-shot-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-000001.log")),
+        QByteArray(15000, 'y'));
+    require(!service.exportLogs().get().success && service.status().bytes >= 33000,
+            "the archive reservation refreshes usage even when another writer holds retention");
+}
+
 void exportsDoNotFollowLinks() {
     QTemporaryDir root(temporaryTemplate());
     QTemporaryDir external(temporaryTemplate());
@@ -391,6 +490,104 @@ void crashOnlyExport() {
                 unzip(exported.path).value(QStringLiteral("crashes/only.dmp")) == "MDMP crash-only",
             "available crash evidence exports even when text logging fails");
 }
+
+#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
+void exportReadsFallbackCrashEvidenceWithoutOwningIt() {
+    QTemporaryDir active(temporaryTemplate());
+    QTemporaryDir fallback(temporaryTemplate());
+    const auto id = QStringLiteral("01234567-89ab-4cde-8012-3456789abcde");
+#ifdef Q_OS_WIN
+    const auto folder = QStringLiteral("crashes/reports/");
+#else
+    const auto folder = QStringLiteral("crashes/completed/");
+#endif
+    // A minidump containing one MiscInfoStream with a process ID.
+    QByteArray dump(56, '\0');
+    dump.replace(0, 4, "MDMP");
+    const auto field = [&](int offset, quint32 value) {
+        qToLittleEndian(value, dump.data() + offset);
+    };
+    field(8, 1);
+    field(12, 32);
+    field(32, 15);
+    field(36, 12);
+    field(40, 44);
+    field(44, 12);
+    field(48, 1);
+    field(52, 1234);
+    const auto name = id + QStringLiteral(".dmp");
+    const auto path = fallback.filePath(folder + name);
+    put(path, dump);
+    put(fallback.filePath(folder + QStringLiteral("unrelated.dmp")), dump);
+    put(fallback.filePath(folder + QStringLiteral("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee.dmp")),
+        "truncated");
+    const auto now = QFileInfo(path).lastModified();
+    const auto oldLog =
+        fallback.filePath(now.date().addDays(-10).toString(Qt::ISODate) +
+                          QStringLiteral("/snow-shot-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-000001.log"));
+    put(oldLog, "older fallback log\n");
+    auto options = optionsFor(active.path());
+    options.directories.append(fallback.path());
+    options.clock = [now] { return now; };
+#ifdef Q_OS_WIN
+    const QString run(32, u'a');
+    const QString session(32, u'b');
+    const QJsonObject checkpoint{
+        {QStringLiteral("run_id"), run},
+        {QStringLiteral("started"), now.toUTC().toString(Qt::ISODateWithMs)},
+        {QStringLiteral("process_id"), 1234}};
+    put(fallback.filePath(QStringLiteral("session-%1.state").arg(session)),
+        QJsonDocument(checkpoint).toJson());
+    put(fallback.filePath(QStringLiteral("crashes/exit-%1.record").arg(run)),
+        "1234 0 " + QByteArray::number(now.toMSecsSinceEpoch()) + " 3758096385\n");
+    options.windowsEventReader = [](const QDateTime&, const QDateTime&,
+                                    const WindowsEventVisitor&) { return quint32{0}; };
+#endif
+    const auto inventory = [&] {
+        QMap<QString, QByteArray> entries;
+        QDirIterator files(fallback.path(), QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden,
+                           QDirIterator::Subdirectories);
+        while (files.hasNext()) {
+            const auto item = files.nextFileInfo();
+            entries.insert(item.filePath(), item.isFile() ? read(item.filePath()) : QByteArray());
+        }
+        return entries;
+    };
+    const auto original = inventory();
+    DiagnosticsService service;
+    require(service.initialize(options) && !service.directories().contains(fallback.path()),
+            "fallback evidence is outside the active inventory");
+    const auto daily = service.exportDay(now.date()).get();
+    require(daily.success && read(daily.path).contains(id.toUtf8()),
+            "a day export includes the previous fallback dump summary");
+    const auto archive = service.exportLogs().get();
+    require(archive.success, "export fallback evidence after the preferred directory recovers");
+    const auto entries = unzip(archive.path);
+    const auto archived = QStringLiteral("crashes/") + name;
+    require(entries.value(archived) == dump &&
+                QJsonDocument::fromJson(entries.value(archived + QStringLiteral(".json")))
+                        .object()
+                        .value(QStringLiteral("process_id"))
+                        .toInt() == 1234 &&
+                entries.keys().filter(QStringLiteral(".dmp")).size() == 2,
+            "only a valid Crashpad dump and its decoded context enter the archive");
+#ifdef Q_OS_WIN
+    const auto summary =
+        QJsonDocument::fromJson(entries.value(QStringLiteral("diagnostics-summary.json"))).object();
+    bool foundExit = false;
+    for (const auto& item : summary.value(QStringLiteral("sessions")).toArray()) {
+        const auto fields = item.toObject();
+        if (fields.value(QStringLiteral("session")).toString() == session)
+            foundExit = fields.value(QStringLiteral("exit_code_hex")).toString() == u"0xe0000001";
+    }
+    require(foundExit, "the fallback checkpoint joins a migrated session to its process exit");
+#endif
+    service.requestMaintenance();
+    require(service.flush(), "finish maintenance after export");
+    service.shutdown();
+    require(inventory() == original, "fallback files and Crashpad metadata remain untouched");
+}
+#endif
 
 #ifdef Q_OS_WIN
 void checkpointStoresSessionMetadata() {
@@ -914,7 +1111,14 @@ int main(int argc, char** argv) {
         captureFollowsWritableLogDirectory();
         archiveIncludesRetainedEvidenceAndSurvivesPublication();
         concurrentRequestsAndFailedArchives();
+        exportsWhileMaintenanceLocked();
+        rejectedExportPreservesLogging(false);
+        rejectedExportPreservesLogging(true);
+        lockedExportsIncludeExistingAndNewFiles();
         crashOnlyExport();
+#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
+        exportReadsFallbackCrashEvidenceWithoutOwningIt();
+#endif
         archiveSnapshotsAnActivelyGrowingLog();
         exportsDoNotFollowLinks();
 #ifdef Q_OS_WIN

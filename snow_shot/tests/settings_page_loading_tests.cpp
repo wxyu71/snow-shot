@@ -1,4 +1,5 @@
 #include "../src/presentation/radialmenu/radialmenurenderer.h"
+#include "physical_key_test_support.h"
 #include "snow_shot/presentation/components/settingspagewidget.h"
 #include "snow_shot/network/communitycloudocrsettings.h"
 #include "snow_shot/customaimodelconfiguration.h"
@@ -12,6 +13,7 @@
 #include "snow_shot/presentation/settings/settingsbackend.h"
 #include "snow_shot/presentation/settings/settingsruntimesession.h"
 #include "snow_shot/presentation/settings/settingsformfield.h"
+#include "widgets/alert.h"
 #include "widgets/descriptions.h"
 #include "widgets/modal.h"
 #include "snow_shot/presentation/styles/thememanager.h"
@@ -67,8 +69,10 @@
 #include <QTranslator>
 
 #include <algorithm>
+#include <atomic>
 #include <cstdlib>
 #include <iostream>
+#include <memory>
 
 namespace settings = snow_shot::presentation::settings;
 
@@ -1001,6 +1005,97 @@ void deferredStateAndKeyboard(const settings::SettingsRegistry& registry,
     require(session.submitDraft(trayId, original), "restore the tray value");
 }
 
+void sectionJumpsAcrossDeferredToolbars(const settings::SettingsRegistry& registry,
+                                        settings::SettingsRuntimeSession& session) {
+    SettingsPageWidget page(registry, QStringLiteral("screenshots"), session);
+    page.resize(880, 420);
+    page.show();
+    drainEvents();
+    auto* scroll = page.findChild<adqt::widgets::AdScrollArea*>();
+    require(scroll, "the settings page has a scroll area");
+    auto* content = scroll->contentWidget();
+    auto* bar = scroll->verticalScrollBar();
+    const auto tools = QStringLiteral("drawing-settings");
+    auto* header = page.findChild<SectionHeaderWidget*>(settings::generatedObjectName(
+        QStringLiteral("settings-section"), page.pageId() + u'-' + tools));
+    const auto preview = QStringLiteral("settings-screenshot-toolbar-surface");
+    require(header && !page.findChild<QWidget*>(preview),
+            "the action toolbar above Annotation tools starts unloaded");
+    QStringList changes;
+    QObject::connect(&page, &SettingsPageWidget::visibleSectionChanged, &page,
+                     [&](const QString& sectionId) { changes.push_back(sectionId); });
+    const auto aligned = [&] {
+        return header->mapTo(scroll->viewport(), QPoint()).y() ==
+               content->layout()->contentsMargins().top();
+    };
+    page.reveal({page.pageId(), tools, {}});
+    require(aligned(), "the tab jump places the requested heading at the content inset");
+    drainEvents();
+    require(aligned() && changes.isEmpty(),
+            "loading the preceding toolbar must not shift the heading or select a different tab");
+    require(!page.findChild<QWidget*>(QStringLiteral("settings-drawing-toolbar-surface")),
+            "a jump leaves distant toolbar previews deferred");
+
+    page.reveal({page.pageId(), QStringLiteral("drawing"), {}});
+    page.reveal({page.pageId(), tools, {}});
+    drainEvents();
+    require(aligned() && changes.isEmpty(), "the latest tab jump wins before layout settles");
+
+    page.reveal({page.pageId(), QStringLiteral("drawing"), {}});
+    bar->setValue(bar->minimum());
+    drainEvents();
+    require(bar->value() == bar->minimum() &&
+                changes == QStringList{QStringLiteral("screenshot-settings")},
+            "manual scrolling resumes section tracking after a jump");
+}
+
+void sectionJumpSurvivesLateLayout(const settings::SettingsRegistry& registry,
+                                   settings::SettingsRuntimeSession& session) {
+    SettingsPageWidget page(registry, QStringLiteral("desktop-tools"), session);
+    page.resize(880, 760);
+    page.show();
+    drainEvents();
+    auto* scroll = page.findChild<adqt::widgets::AdScrollArea*>();
+    auto* header = page.findChild<SectionHeaderWidget*>(
+        QStringLiteral("settings-section-desktop-tools-wheel-menu"));
+    auto* toolbar = page.findChild<QWidget*>(
+        QStringLiteral("settings-section-list-desktop-tools-floating-toolbar"));
+    require(scroll && header && toolbar, "Wheel Menu follows the floating toolbar");
+    auto* bar = scroll->verticalScrollBar();
+    auto* content = scroll->contentWidget();
+    const auto target = [&] {
+        return header->mapTo(content, QPoint()).y() - content->layout()->contentsMargins().top();
+    };
+    page.reveal({page.pageId(), QStringLiteral("wheel-menu"), {}});
+    drainEvents();
+    // Model a later layout request without depending on font metrics or on how
+    // many event-loop turns the platform needs to finish the toolbar preview.
+    const int previousTarget = target();
+    toolbar->setFixedHeight(toolbar->height() + 40);
+    QCoreApplication::sendPostedEvents(content, QEvent::LayoutRequest);
+    if (target() <= previousTarget || bar->value() != qMin(target(), bar->maximum())) {
+        std::cerr << "Wheel Menu moved from " << previousTarget << " to " << target()
+                  << ", scroll position " << bar->value() << "/" << bar->maximum() << '\n';
+    }
+    require(target() > previousTarget && bar->value() == qMin(target(), bar->maximum()),
+            "the last tab follows a late toolbar layout before the next paint");
+    drainEvents();
+    require(bar->value() == qMin(target(), bar->maximum()),
+            "queued viewport updates preserve the adjusted position");
+
+    page.resize(880, 300);
+    drainEvents();
+    require(bar->value() == target() && bar->value() < bar->maximum(),
+            "a previously clamped jump aligns the heading once there is room");
+    page.resize(880, 900);
+    drainEvents();
+    require(bar->value() == bar->maximum() && target() > bar->maximum(),
+            "an enlarged viewport clamps the requested heading to the end");
+    page.resize(880, 300);
+    drainEvents();
+    require(bar->value() == target(), "range clamping does not cancel a tab jump");
+}
+
 void scrollingLoadsSections(const settings::SettingsRegistry& registry,
                             settings::SettingsRuntimeSession& session) {
     SettingsPageWidget page(registry, QStringLiteral("files-history"), session);
@@ -1514,16 +1609,20 @@ void shutterSoundSelection(const settings::SettingsRegistry& registry,
 void multiSettingsSelectsSearch(const settings::SettingsRegistry& registry,
                                 settings::SettingsRuntimeSession& session) {
     int count = 0;
+    std::unique_ptr<SettingsPageWidget> page;
     for (const auto& field : registry.fields()) {
         if (field.kind != settings::SettingsFieldKind::MultiSelect) {
             continue;
         }
-        SettingsPageWidget page(registry, field.pageId, session);
-        page.resize(880, 760);
-        page.show();
-        page.reveal({field.pageId, field.sectionId, field.id});
+        // Several export actions share one page. Exercise them together as in the settings UI.
+        if (!page || page->pageId() != field.pageId) {
+            page = std::make_unique<SettingsPageWidget>(registry, field.pageId, session);
+            page->resize(880, 760);
+            page->show();
+        }
+        page->reveal({field.pageId, field.sectionId, field.id});
         drainEvents();
-        auto* select = page.findChild<adqt::widgets::AdSelect*>(
+        auto* select = page->findChild<adqt::widgets::AdSelect*>(
             settings::generatedObjectName(QStringLiteral("settings-control"), field.id));
         ++count;
         require(select != nullptr && select->mode() == adqt::widgets::AdSelect::Mode::Multiple &&
@@ -2117,6 +2216,108 @@ void skinControlsCommitAndRetranslate(const settings::SettingsRegistry& registry
                 session.reset(settings::SettingsSectionReset::Skin),
             "skin controls must restore English and the independent Skin defaults");
 }
+
+void globalShortcutInfoNavigates(const settings::SettingsRegistry& registry) {
+    using namespace snow_shot::presentation;
+    using adqt::widgets::AdAlert;
+    GlobalShortcutManager shortcuts(std::make_unique<SettingsTestShortcutBackend>(), nullptr,
+                                    [] { return false; });
+    settings::BuiltInSettingsBackend backend(shortcuts);
+    settings::SettingsRuntimeSession session(registry, backend);
+    SettingsPageWidget page(registry, QStringLiteral("global-hotkeys"), session);
+    page.resize(880, 760);
+    page.show();
+    page.reveal({page.pageId(), QStringLiteral("screenshot"),
+                 QStringLiteral("quick.screenshot-pin-window-to-screen")});
+    drainEvents();
+    auto* row = page.findChild<ShortcutKeyRow*>(
+        QStringLiteral("settings-item-quick-screenshot-pin-window-to-screen"));
+    auto* button =
+        row ? row->findChild<adqt::widgets::AdButton*>(QStringLiteral("shortcutKeyButton"))
+            : nullptr;
+    require(button, "the global shortcut action must have a configuration button");
+    button->click();
+    drainEvents();
+    auto* modal = row->findChild<adqt::widgets::AdModal*>();
+    require(modal && modal->isOpen(), "the shortcut configuration dialog must open");
+    auto* content =
+        modal->contentWidget()->findChild<QWidget*>(QStringLiteral("shortcutConfigContent"));
+    auto* alert =
+        modal->contentWidget()->findChild<AdAlert*>(QStringLiteral("globalShortcutInfoAlert"));
+    require(content && alert && alert->isVisible() &&
+                content->layout()->itemAt(0)->widget() == alert &&
+                alert->severity() == AdAlert::Severity::Info && alert->closable(),
+            "global shortcut configuration must start with a dismissible info alert");
+    auto* message = qobject_cast<QLabel*>(alert->textWidget());
+    const QString english = QStringLiteral(
+        "Global shortcuts let you trigger configured actions at any time, from any application. "
+        "If you only want to trigger an action within the screenshot window, configure it under "
+        "Application shortcuts instead.");
+    require(message && message->accessibleName() == english && message->wordWrap() &&
+                message->textInteractionFlags().testFlag(Qt::LinksAccessibleByMouse) &&
+                message->textInteractionFlags().testFlag(Qt::LinksAccessibleByKeyboard) &&
+                !message->openExternalLinks(),
+            "the complete message must include an accessible internal link");
+    auto& language = LanguageManager::instance();
+    for (const auto& locale : {QStringLiteral("zh_CN"), QStringLiteral("zh_TW"),
+                               QStringLiteral("ru"), QStringLiteral("en_US")}) {
+        require(language.setLanguage(locale), "change language with the shortcut editor open");
+        drainEvents();
+        const QString title =
+            registry.catalog().page(QStringLiteral("shortcuts-mouse"))->title.translated();
+        require(message->text().contains(title) && message->accessibleName().contains(title) &&
+                    message->accessibleName().startsWith(QStringLiteral("Global shortcuts")) ==
+                        (locale == QStringLiteral("en_US")) &&
+                    message->height() >= message->heightForWidth(message->width()),
+                "the alert must translate and fit the entire message and link");
+    }
+
+    PhysicalKeyEvent key(QEvent::KeyPress, Qt::Key_F12, Qt::ControlModifier | Qt::AltModifier);
+    QCoreApplication::sendEvent(content, &key);
+    drainEvents();
+    require(modal->acceptButton()->isEnabled() && QWidget::keyboardGrabber() == content,
+            "record a valid unsaved global shortcut while the editor owns the keyboard");
+    int navigations = 0;
+    QObject::connect(
+        &page, &SettingsPageWidget::commandRequested, &page,
+        [&](const settings::SettingsCommand& command) {
+            require(!modal->isOpen() && QWidget::keyboardGrabber() != content &&
+                        command.kind == settings::SettingsCommandKind::Navigate &&
+                        command.location ==
+                            settings::SettingsLocation{QStringLiteral("shortcuts-mouse"), {}, {}},
+                    "release the recorder before navigating to Application shortcuts");
+            ++navigations;
+        });
+    // Locate the wrapped link by hit testing so the click is independent of the platform font.
+    QPoint linkPoint;
+    for (int y = 4; y < message->height() && linkPoint.isNull(); y += 8) {
+        for (int x = 4; x < message->width(); x += 8) {
+            const QPoint point(x, y);
+            QMouseEvent move(QEvent::MouseMove, point, message->mapToGlobal(point), Qt::NoButton,
+                             Qt::NoButton, Qt::NoModifier);
+            QCoreApplication::sendEvent(message, &move);
+            if (message->cursor().shape() == Qt::PointingHandCursor) {
+                linkPoint = point;
+                break;
+            }
+        }
+    }
+    require(!linkPoint.isNull(), "the wrapped text must contain a clickable link");
+    QTest::mouseClick(message, Qt::LeftButton, Qt::NoModifier, linkPoint);
+    drainEvents();
+    require(navigations == 1 &&
+                snow_shot::storage::ShortcutSettings().screenshotPinWindowToScreen().isEmpty(),
+            "following the link must discard the draft without a confirmation prompt");
+    button->click();
+    drainEvents();
+    modal = row->findChild<adqt::widgets::AdModal*>();
+    require(modal && modal->contentWidget()->findChild<AdAlert*>(
+                         QStringLiteral("globalShortcutInfoAlert")),
+            "following the link must leave the alert available on the next visit");
+    modal->reject();
+    drainEvents();
+}
+
 void inputSettingsPanelsNavigate(const settings::SettingsRegistry& registry,
                                  settings::SettingsRuntimeSession& session) {
     const QString shortcuts = QStringLiteral("shortcuts-mouse");
@@ -2128,6 +2329,21 @@ void inputSettingsPanelsNavigate(const settings::SettingsRegistry& registry,
         drainEvents();
         auto* panel = page.findChild<QWidget*>(QStringLiteral("settings-related-") + pageId);
         require(panel && panel->isVisible(), "both input settings pages show related settings");
+        if (pageId == shortcuts) {
+            page.reveal({pageId, QStringLiteral("shared-shortcuts"), {}});
+            drainEvents();
+            auto* copy = page.findChild<ShortcutKeyRow*>(
+                QStringLiteral("settings-item-screenshot-shortcut-copy-to-clipboard"));
+            auto* button =
+                copy
+                    ? copy->findChild<adqt::widgets::AdButton*>(QStringLiteral("shortcutKeyButton"))
+                    : nullptr;
+            require(button && copy->isVisible() &&
+                        !button->text().contains(QStringLiteral("Enter")) &&
+                        copy->toolTip().contains(QStringLiteral("Enter")) &&
+                        copy->accessibleDescription() == copy->toolTip(),
+                    "the shared Copy row explains screenshot Enter outside the editable keys");
+        }
 
         settings::SettingsLocation destination;
         QObject::connect(&page, &SettingsPageWidget::commandRequested, &page,
@@ -2573,6 +2789,88 @@ void pinnedSettingsGroups(const settings::SettingsRegistry& registry,
     session.refreshAll();
 }
 
+void recordingMicrophoneSettings(const settings::SettingsRegistry& registry,
+                                 settings::SettingsRuntimeSession& session,
+                                 settings::BuiltInSettingsBackend& backend) {
+    using namespace snow_shot::presentation;
+    enum class Scan { Connected, Failed, Empty };
+    static std::atomic<Scan> scan{Scan::Connected};
+    backend.setMicrophoneProvider([]() -> RecordingMicrophoneList {
+        if (scan == Scan::Failed)
+            return std::nullopt;
+        if (scan == Scan::Empty)
+            return QVector<RecordingMicrophone>{};
+        return QVector<RecordingMicrophone>{
+            {QStringLiteral(" USB \u03a9 "), QStringLiteral("USB headset")},
+            {QStringLiteral("USB \u03a9"), QStringLiteral("Built-in audio")}};
+    });
+    SettingsPageWidget page(registry, QStringLiteral("screen-recording"), session);
+    page.resize(880, 760);
+    page.show();
+    drainEvents();
+    auto* microphone = page.findChild<adqt::widgets::AdSelect*>(
+        QStringLiteral("settings-control-screen-recording-microphone-device"));
+    auto* audioQuality = page.findChild<adqt::widgets::AdSelect*>(
+        QStringLiteral("settings-control-screen-recording-audio-quality"));
+    require(microphone && audioQuality &&
+                QTest::qWaitFor([&] { return microphone->options().size() == 3; }) &&
+                microphone->mapTo(&page, microphone->rect().bottomLeft()).y() <
+                    audioQuality->mapTo(&page, QPoint()).y(),
+            "the microphone selector appears above audio quality in the main settings");
+    require(microphone->currentIndex() == 0,
+            "an empty saved preference selects the explicit default");
+    const QString preferred = QStringLiteral(" USB \u03a9 ");
+    const QString id = QStringLiteral("screen-recording.microphone-device");
+    const snow_shot::storage::RecordingSettings settings;
+    const auto showsDefaultPlaceholder = [&] {
+        const auto* input = microphone->lineEdit();
+        return microphone->currentIndex() == -1 && !microphone->currentValue().isValid() &&
+               input->text().isEmpty() && !input->placeholderText().isEmpty() &&
+               input->placeholderText() == microphone->options().first().label;
+    };
+    const auto refresh = [&](Scan result) {
+        scan = result;
+        microphone->popupOpening();
+        require(QTest::qWaitFor([&] { return !microphone->loading(); }),
+                "the microphone scan completes");
+    };
+    microphone->popupOpening();
+    microphone->setCurrentIndex(1);
+    require(QTest::qWaitFor([&] { return !microphone->loading(); }) &&
+                microphone->currentIndex() == 1 &&
+                microphone->currentValue().toByteArray() == preferred.toUtf8() &&
+                settings.microphoneDeviceId() == preferred,
+            "refresh preserves the newer selection including whitespace and non-ASCII bytes");
+    refresh(Scan::Failed);
+    require(!session.options(id).error.isEmpty() && microphone->options().size() == 3 &&
+                microphone->currentIndex() == 1 && settings.microphoneDeviceId() == preferred,
+            "a failed query reports the error and keeps the last successful list");
+    refresh(Scan::Empty);
+    require(session.options(id).error.isEmpty() && microphone->options().size() == 1 &&
+                showsDefaultPlaceholder() && session.state(id).draftValue == preferred &&
+                settings.microphoneDeviceId() == preferred,
+            "a missing input shows the default label and keeps the saved preference");
+    refresh(Scan::Connected);
+    require(microphone->currentIndex() == 1 &&
+                microphone->lineEdit()->text() == QStringLiteral("USB headset"),
+            "reconnection restores the exact input and its display name");
+    const QString unknown = QStringLiteral("never-connected-id");
+    require(settings.setMicrophoneDeviceId(unknown), "save an unknown input outside the page");
+    session.refreshAll();
+    require(showsDefaultPlaceholder() && session.state(id).draftValue == unknown &&
+                settings.microphoneDeviceId() == unknown,
+            "an external preference change never displays a raw device ID");
+    microphone->setCurrentIndex(0);
+    require(settings.microphoneDeviceId().isEmpty() && microphone->currentIndex() == 0,
+            "selecting the explicit default clears an unavailable preference");
+    microphone->setCurrentIndex(2);
+    require(settings.microphoneDeviceId() == preferred.trimmed(),
+            "device IDs differing only in whitespace remain independently selectable");
+    require(session.reset(settings::SettingsSectionReset::ScreenRecordingVideo) &&
+                settings.microphoneDeviceId().isEmpty() && microphone->currentIndex() == 0,
+            "reset selects the explicit default microphone");
+}
+
 void featureLinksAdvancedControlsAndResets(const settings::SettingsRegistry& registry,
                                            settings::SettingsRuntimeSession& session) {
     SettingsPageWidget page(registry, QStringLiteral("screen-recording"), session);
@@ -2669,6 +2967,32 @@ void featureLinksAdvancedControlsAndResets(const settings::SettingsRegistry& reg
             "advanced capture reset preserves cursor visibility");
 #endif
 }
+void toolbarTooltipDelaySetting(const settings::SettingsRegistry& registry,
+                                settings::SettingsRuntimeSession& session) {
+    const auto id = QStringLiteral("interface.screenshot.toolbar-tooltip-delay");
+    const auto key = QStringLiteral("screenshot_ui/toolbar_tooltip_delay");
+    const auto normal = QStringLiteral("normal");
+    const auto immediate = QStringLiteral("immediate");
+    SettingsPageWidget page(registry, QStringLiteral("general-appearance"), session);
+    page.resize(880, 760);
+    page.show();
+    page.reveal({QStringLiteral("general-appearance"), QStringLiteral("toolbar"), id});
+    drainEvents();
+    auto* select = page.findChild<adqt::widgets::AdSelect*>(
+        settings::generatedObjectName(QStringLiteral("settings-control"), id));
+    require(select && select->currentValue() == normal &&
+                select->accessibleName() == QStringLiteral("Tooltip delay"),
+            "the appearance page starts with Normal tooltip delay");
+    select->setCurrentValue(immediate);
+    drainEvents();
+    auto& configuration = snow_shot::storage::ApplicationStorage::instance().configuration();
+    require(configuration.value(key) == immediate, "the dropdown commits Immediate");
+    require(session.reset(settings::SettingsSectionReset::Toolbar), "reset the toolbar section");
+    drainEvents();
+    require(select->currentValue() == normal && configuration.value(key) == normal,
+            "reset restores Normal in both the dropdown and storage");
+}
+
 void floatingToolbarDropSetting(const settings::SettingsRegistry& registry,
                                 settings::SettingsRuntimeSession& session) {
     const auto id = QStringLiteral("floating-toolbar.drop-behavior");
@@ -3098,6 +3422,7 @@ int main(int argc, char** argv) {
         return 0;
     }
     if (application.arguments().contains(QStringLiteral("--catalog-resets-only"))) {
+        toolbarTooltipDelaySetting(registry, session);
         floatingToolbarDropSetting(registry, session);
         catalogResetsPreserveOtherSections(session);
         storage.shutdown();
@@ -3158,7 +3483,15 @@ int main(int argc, char** argv) {
         storage.shutdown();
         return 0;
     }
+    if (application.arguments().contains(QStringLiteral("--microphone-only"))) {
+        recordingMicrophoneSettings(registry, session, backend);
+        storage.shutdown();
+        return 0;
+    }
     if (application.arguments().contains(QStringLiteral("--navigation-only"))) {
+        globalShortcutInfoNavigates(registry);
+        sectionJumpsAcrossDeferredToolbars(registry, session);
+        sectionJumpSurvivesLateLayout(registry, session);
         inputSettingsPanelsNavigate(registry, session);
         relatedSettingsLayoutAndKeyboard(registry, session);
         reorganizedSettingsPreserveIndependentState(registry, session);

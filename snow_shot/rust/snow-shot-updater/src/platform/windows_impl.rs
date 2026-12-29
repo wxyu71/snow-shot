@@ -1,8 +1,8 @@
+use super::absolute_clean;
 use crate::error::{Result, UpdateError, io_error, require};
-use path_clean::PathClean;
 use std::ffi::OsStr;
 use std::os::windows::ffi::OsStrExt;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf, Prefix};
 use std::time::Duration;
 use windows::Win32::Foundation::{
     CloseHandle, ERROR_ACCESS_DENIED, ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND, ERROR_SUCCESS,
@@ -10,7 +10,8 @@ use windows::Win32::Foundation::{
 };
 use windows::Win32::Globalization::{CSTR_EQUAL, CompareStringOrdinal};
 use windows::Win32::Storage::FileSystem::{
-    FILE_ATTRIBUTE_REPARSE_POINT, GetFileAttributesW, INVALID_FILE_ATTRIBUTES, MOVE_FILE_FLAGS,
+    FILE_ATTRIBUTE_REPARSE_POINT, GetFileAttributesW, GetLongPathNameW, INVALID_FILE_ATTRIBUTES,
+    MOVE_FILE_FLAGS,
     MOVEFILE_DELAY_UNTIL_REBOOT, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH, MoveFileExW,
 };
 use windows::Win32::System::Registry::{
@@ -42,22 +43,93 @@ fn wide(value: impl AsRef<OsStr>) -> Vec<u16> {
         .collect()
 }
 
-fn absolute(path: &Path) -> PathBuf {
-    let path = if path.is_absolute() {
-        path.to_path_buf()
-    } else {
-        std::env::current_dir().unwrap_or_default().join(path)
-    };
-    path.clean()
+// canonicalize returns extended paths, while process queries return DOS paths.
+// Normalize only drive and UNC prefixes, preserving other namespaces and all
+// UTF-16 code units. Keep the original paths for I/O and reparse-point checks.
+fn comparison_path(path: &Path) -> Vec<u16> {
+    let path = absolute_clean(path);
+    let units = path.as_os_str().encode_wide();
+    if let Some(Component::Prefix(prefix)) = path.components().next() {
+        match prefix.kind() {
+            Prefix::VerbatimDisk(_) => return units.skip(r"\\?\".len()).collect(),
+            Prefix::VerbatimUNC(..) => {
+                return r"\\"
+                    .encode_utf16()
+                    .chain(units.skip(r"\\?\UNC\".len()))
+                    .collect();
+            }
+            _ => {}
+        }
+    }
+    units.collect()
+}
+
+fn same_name(left: &[u16], right: &[u16]) -> bool {
+    unsafe { CompareStringOrdinal(left, right, true) == CSTR_EQUAL }
+}
+
+// Expand DOS 8.3 names without following reparse points. A comparison may
+// include a file which has not been created yet, so retain its missing suffix.
+fn expanded_comparison_path(path: &Path) -> Vec<u16> {
+    let mut ancestor = absolute_clean(path);
+    if !matches!(
+        ancestor.components().next(),
+        Some(Component::Prefix(prefix))
+            if matches!(prefix.kind(), Prefix::Disk(_) | Prefix::UNC(..)
+                | Prefix::VerbatimDisk(_) | Prefix::VerbatimUNC(..))
+    ) {
+        return comparison_path(path);
+    }
+    let mut suffix = Vec::new();
+    loop {
+        let input = wide(&ancestor);
+        let required = unsafe { GetLongPathNameW(PCWSTR(input.as_ptr()), None) };
+        if required != 0 {
+            let mut buffer = vec![0u16; required as usize];
+            let written = unsafe {
+                GetLongPathNameW(PCWSTR(input.as_ptr()), Some(&mut buffer))
+            };
+            if written != 0 && written < required {
+                use std::os::windows::ffi::OsStringExt;
+                let mut expanded = PathBuf::from(std::ffi::OsString::from_wide(
+                    &buffer[..written as usize],
+                ));
+                for part in suffix.iter().rev() {
+                    expanded.push(part);
+                }
+                return comparison_path(&expanded);
+            }
+        }
+        let Some(name) = ancestor.file_name() else {
+            return comparison_path(path);
+        };
+        suffix.push(name.to_os_string());
+        if !ancestor.pop() {
+            return comparison_path(path);
+        }
+    }
 }
 
 pub fn path_eq(left: &Path, right: &Path) -> bool {
-    let left = absolute(left).as_os_str().encode_wide().collect::<Vec<_>>();
-    let right = absolute(right)
-        .as_os_str()
-        .encode_wide()
-        .collect::<Vec<_>>();
-    unsafe { CompareStringOrdinal(&left, &right, true) == CSTR_EQUAL }
+    same_name(&comparison_path(left), &comparison_path(right))
+        || same_name(&expanded_comparison_path(left), &expanded_comparison_path(right))
+}
+
+fn comparison_is_within(path: &[u16], parent: &[u16]) -> bool {
+    let separator = u16::from(b'\\');
+    path.len() >= parent.len()
+        && (path.len() == parent.len()
+            || parent.last() == Some(&separator)
+            || path[parent.len()] == separator)
+        && same_name(&path[..parent.len()], parent)
+}
+
+pub(crate) fn path_is_within(path: &Path, parent: &Path) -> bool {
+    comparison_is_within(&comparison_path(path), &comparison_path(parent))
+        || comparison_is_within(
+            &expanded_comparison_path(path),
+            &expanded_comparison_path(parent),
+        )
 }
 
 fn move_file(
@@ -65,8 +137,8 @@ fn move_file(
     destination: &Path,
     flags: MOVE_FILE_FLAGS,
 ) -> windows::core::Result<()> {
-    let source = wide(absolute(source));
-    let destination = wide(absolute(destination));
+    let source = wide(absolute_clean(source));
+    let destination = wide(absolute_clean(destination));
     unsafe { MoveFileExW(PCWSTR(source.as_ptr()), PCWSTR(destination.as_ptr()), flags) }
 }
 
@@ -142,7 +214,7 @@ pub fn remove_application_file(destination: &Path, retired: &Path) -> Result<()>
 }
 
 pub fn delete_on_restart(path: &Path) -> Result<()> {
-    let path = wide(absolute(path));
+    let path = wide(absolute_clean(path));
     unsafe {
         MoveFileExW(
             PCWSTR(path.as_ptr()),
@@ -160,9 +232,24 @@ pub fn delete_on_restart(path: &Path) -> Result<()> {
 }
 
 pub fn path_has_reparse(path: &Path) -> bool {
-    let path = wide(absolute(path));
+    let path = wide(absolute_clean(path));
     let attributes = unsafe { GetFileAttributesW(PCWSTR(path.as_ptr())) };
     attributes != INVALID_FILE_ATTRIBUTES && attributes & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0
+}
+
+#[cfg(test)]
+pub(crate) fn create_test_junction(link: &Path, target: &Path) {
+    let status = std::process::Command::new("powershell.exe")
+        .args(["-NoProfile", "-NonInteractive", "-Command"])
+        .arg(concat!(
+            "$ErrorActionPreference='Stop'; ",
+            "New-Item -ItemType Junction -Path $env:TEST_LINK -Target $env:TEST_TARGET | Out-Null"
+        ))
+        .env("TEST_LINK", link)
+        .env("TEST_TARGET", target)
+        .status()
+        .unwrap();
+    assert!(status.success());
 }
 
 const INSTALL_KEY: &str = crate::edition::INSTALL_KEY;
@@ -551,6 +638,68 @@ mod tests {
     use windows::Win32::System::Registry::{KEY_ALL_ACCESS, RegDeleteKeyExW, RegSetKeySecurity};
 
     const VIEWS: [RegistryView; 2] = [RegistryView::Native64, RegistryView::Legacy32];
+
+    #[test]
+    fn process_identity_accepts_the_canonical_executable_path() {
+        let current = std::env::current_exe().unwrap();
+        let canonical = std::fs::canonicalize(&current).unwrap();
+        let actual = process_path_for_pid(std::process::id()).unwrap();
+        assert!(path_eq(&current, &canonical));
+        assert!(path_eq(&actual, &canonical));
+        assert!(!path_eq(&actual, &canonical.with_extension("other")));
+    }
+
+    #[test]
+    fn path_identity_accepts_dos_short_names_without_resolving_links() {
+        use std::os::windows::ffi::OsStringExt;
+        use windows::Win32::Storage::FileSystem::GetShortPathNameW;
+
+        let fixture = tempfile::tempdir().unwrap();
+        let long = fixture.path().join("Snow Shot Long Directory");
+        std::fs::create_dir(&long).unwrap();
+        let input = wide(&long);
+        let required = unsafe { GetShortPathNameW(PCWSTR(input.as_ptr()), None) };
+        assert_ne!(required, 0);
+        let mut output = vec![0u16; required as usize];
+        let written = unsafe { GetShortPathNameW(PCWSTR(input.as_ptr()), Some(&mut output)) };
+        assert!(written != 0 && written < required);
+        let short = PathBuf::from(std::ffi::OsString::from_wide(&output[..written as usize]));
+        let canonical = std::fs::canonicalize(&long).unwrap();
+        assert!(path_eq(&short, &canonical));
+        assert!(path_eq(
+            &short.join("missing").join("coordinator.exe"),
+            &canonical.join("missing").join("coordinator.exe")
+        ));
+        assert!(path_is_within(&short.join("missing").join("coordinator.exe"), &canonical));
+        assert!(!path_is_within(
+            &short.with_file_name("Unrelated Directory").join("missing"),
+            &canonical
+        ));
+    }
+
+    #[test]
+    fn path_comparison_distinguishes_namespaces_and_directory_boundaries() {
+        for (extended, ordinary) in [
+            (r"\\?\C:\Données", r"c:\DONNÉES"),
+            (r"\\?\UNC\host\share\Données", r"\\HOST\share\DONNÉES"),
+        ] {
+            let root = Path::new(extended);
+            let other = Path::new(ordinary);
+            assert!(path_eq(root, other));
+            assert!(path_is_within(root, other));
+            assert!(path_is_within(&other.join("temp"), root));
+            assert!(!path_is_within(
+                Path::new(&format!("{ordinary}-other")),
+                root
+            ));
+        }
+        assert!(!path_eq(Path::new(r"\\.\C:\app"), Path::new(r"C:\app")));
+        assert!(!path_eq(Path::new(r"\\?\C:\app"), Path::new(r"D:\app")));
+        assert!(!path_eq(
+            Path::new(r"\\?\UNC\host\a"),
+            Path::new(r"\\host\b")
+        ));
+    }
 
     struct RegistrationFixture {
         path: String,

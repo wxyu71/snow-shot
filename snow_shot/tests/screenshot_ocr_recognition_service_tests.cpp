@@ -2,6 +2,7 @@
 #include "snow_shot/presentation/screenshotocrpresentation.h"
 #include "snow_shot/diagnostics/diagnostics.h"
 #include "../src/presentation/ocr/screenshotocrprotocol.h"
+#include "warning_counter.h"
 
 #include <QCoreApplication>
 #include <QCryptographicHash>
@@ -129,6 +130,113 @@ void processEventsFor(int durationMs) {
     loop.exec();
 }
 
+void assetWarningsIdentifyFailuresWithoutDetails() {
+    using namespace snow_shot::diagnostics;
+    QTemporaryDir root(QDir(QDir::tempPath()).canonicalPath() +
+                       QStringLiteral("/snow-ocr-diagnostics-XXXXXX"));
+    DiagnosticsOptions logging;
+    logging.directories = {root.path()};
+    logging.clock = [] { return QDateTime(QDate(2026, 12, 26), QTime(12, 0)); };
+    logging.enableCrashCapture = false;
+    logging.mirrorToConsole = false;
+    DiagnosticsService diagnostics;
+    require(root.isValid() && diagnostics.initialize(logging), "start OCR asset diagnostics");
+    ScreenshotOcrRecognitionService::Options options;
+    options.offlineRoot = root.path();
+    options.modelType = ScreenshotOcrModelType::Small;
+    ScreenshotOcrRecognitionService service(options);
+    auto* manager = service.findChild<ScreenshotOcrAssets*>();
+    require(manager != nullptr, "OCR uses the asset manager");
+    using Cause = ScreenshotOcrAssetFailure::Cause;
+    manager->failed({Cause::BundledRuntime, {}});
+    manager->failed({Cause::BundledRuntime, {}});
+    manager->failed({Cause::StoreRuntime, {}});
+    manager->failed({Cause::Manifest, QStringLiteral("missing descriptor")});
+    require(diagnostics.flush(), "flush OCR asset warnings");
+    QFile log(diagnostics.status().currentFile);
+    require(log.open(QIODevice::ReadOnly), "read OCR asset warnings");
+    const auto records = log.readAll();
+    require(records.count("bundled_runtime_invalid") == 1 &&
+                records.count("store_runtime_invalid") == 1 &&
+                records.count("manifest_invalid") == 1 && records.contains("missing descriptor") &&
+                records.count("model: small") == 3,
+            "each distinct cause retains its identifier, model and any available detail");
+}
+
+void residentAssetRetriesReportTransitions() {
+    QTemporaryDir root;
+    require(root.isValid(), "an empty OCR asset directory is required");
+    snow_shot::test::WarningCounter warnings(QStringLiteral("OCR asset preparation failed:"));
+    ScreenshotOcrRecognitionService::Options options;
+    options.offlineRoot = root.path();
+    options.modelType = ScreenshotOcrModelType::Small;
+    options.retryTimeUnitMilliseconds = 5;
+    ScreenshotOcrRecognitionService service(options);
+    auto* manager = service.findChild<ScreenshotOcrAssets*>();
+    require(manager != nullptr, "resident OCR uses the asset manager");
+    using Cause = ScreenshotOcrAssetFailure::Cause;
+    int attempts = 0;
+    std::optional<ScreenshotOcrAssetFailure> last;
+    QObject::connect(manager, &ScreenshotOcrAssets::failed, &service,
+                     [&](const ScreenshotOcrAssetFailure& failure) {
+                         ++attempts;
+                         last = failure;
+                         if (attempts == 1)
+                             require(!failure.retryAutomatically(),
+                                     "a missing manifest requires repair");
+                     });
+    auto configuration = service.runtimeConfiguration();
+    configuration.residentProcess = true;
+    service.setRuntimeConfiguration(configuration);
+    processEventsFor(150);
+    require(attempts == 0, "resident settings must not schedule work before first use");
+    const QImage firstImage = whiteImage();
+    bool firstCompleted = false;
+    const auto first = service.recognize(
+        ScreenshotOcrRequest{firstImage, QRectF(QPointF(), QSizeF(firstImage.size()))}, &service,
+        [&](const ScreenshotOcrRecognitionResult& result) {
+            require(!result.error.isEmpty(), "first use reports its missing descriptor");
+            firstCompleted = true;
+        });
+    require(first != 0 && waitUntil([&] { return firstCompleted && attempts == 1; }, 5000),
+            "observe a missing descriptor on interactive use");
+    processEventsFor(150);
+    require(attempts == 1 && warnings.count() == 1,
+            "resident mode suspends idle checks of a broken installation");
+
+    int completions = 0;
+    const QImage image = whiteImage();
+    const auto token = service.recognize(
+        ScreenshotOcrRequest{image, QRectF(QPointF(), QSizeF(image.size()))}, &service,
+        [&](ScreenshotOcrRecognitionResult result) {
+            require(!result.error.isEmpty(), "the request receives its own asset failure");
+            ++completions;
+        });
+    require(token != 0 && waitUntil([&] { return completions == 1; }, 5000) && attempts == 2 &&
+                warnings.count() == 1,
+            "a new request retries without duplicating a persistent warning");
+
+    const auto original = *last;
+    manager->failed({Cause::CacheAccess, original.detail});
+    require(waitUntil([&] { return attempts >= 4; }, 5000) && warnings.count() == 3,
+            "a transient cause with the same detail is reported and automatically retried");
+    manager->failed({Cause::InvalidProxy, QStringLiteral("invalid proxy")});
+    service.setProxyUrl(QStringLiteral("http://127.0.0.1:1"));
+    require(waitUntil([&] { return attempts >= 6; }, 5000) && warnings.count() == 5,
+            "a proxy change resumes resident preparation after an invalid configuration");
+    ScreenshotOcrResolvedAssets ready;
+    ready.modelType = configuration.modelType;
+    manager->ready(ready);
+    manager->failed(original);
+    require(warnings.count() == 6, "asset recovery re-arms the warning");
+    configuration.modelType = ScreenshotOcrModelType::Medium;
+    service.setRuntimeConfiguration(configuration);
+    const int previous = attempts;
+    require(waitUntil([&] { return attempts > previous; }, 5000),
+            "a configuration change resumes resident asset preparation");
+    require(warnings.count() == 7, "the same cause for a different model is reported");
+}
+
 void explicitAssetsControlReadiness() {
     QTemporaryDir directory;
     require(directory.isValid(), "temporary OCR asset directory should be available");
@@ -198,7 +306,7 @@ void modelInitializationFailureIsReportedOnRequestsAndRetries() {
         "a later OCR request should retry and report the selected model initialization failure");
 }
 
-void oneEngineIsInitializedAfterReadyAndReused() {
+void workerReusesRecognitionEngineAfterGroupingFailure() {
     using namespace snow_shot::diagnostics;
     QTemporaryDir directory;
     DiagnosticsOptions logging;
@@ -208,7 +316,14 @@ void oneEngineIsInitializedAfterReadyAndReused() {
     auto& diagnostics = DiagnosticsService::instance();
     require(diagnostics.initialize(logging), "engine reuse diagnostics must initialize");
     {
-        ScreenshotOcrRecognitionService service(sourceRuntimeOptions());
+        auto options = sourceRuntimeOptions();
+        // A failed grouping operation must leave the recognition session usable.
+        options.paragraphModelPath = directory.filePath(QStringLiteral("invalid-paragraph.onnx"));
+        QFile invalid(options.paragraphModelPath);
+        require(invalid.open(QIODevice::WriteOnly) && invalid.write("invalid") == 7,
+                "create the invalid paragraph model");
+        invalid.close();
+        ScreenshotOcrRecognitionService service(options);
         QObject receiver;
         const QImage image = whiteImage();
         int completions = 0;
@@ -222,9 +337,17 @@ void oneEngineIsInitializedAfterReadyAndReused() {
                 ++completions;
             });
         });
-        require(waitUntil([&] { return completions == 2 && service.processId() == 0; },
-                          kRecognitionTimeoutMs),
-                "both requests must finish and release the engine");
+        const QPolygonF quad{{1, 1}, {7, 1}, {7, 3}, {1, 3}};
+        const auto paragraphToken = service.groupParagraphs(
+            {image, request.canvasRect, {quad, quad.translated(0, 3)}}, &receiver,
+            [&](auto result) {
+                require(!result.error.isEmpty(), "invalid paragraph model must fail grouping");
+                ++completions;
+            });
+        require(paragraphToken &&
+                    waitUntil([&] { return completions == 3 && service.processId() == 0; },
+                              kRecognitionTimeoutMs),
+                "recognition and grouping requests must finish and release the engine");
         require(diagnostics.flush(), "engine reuse diagnostics must flush");
         QFile log(diagnostics.status().currentFile);
         require(log.open(QIODevice::ReadOnly), "engine reuse log must be readable");
@@ -239,9 +362,10 @@ void oneEngineIsInitializedAfterReadyAndReused() {
             if (event == QStringLiteral("ocr.engine_ready")) {
                 ++initializations;
                 require(readyCount == 1, "process readiness must precede model loading");
-                require(fields.value(QStringLiteral("operation")) == QStringLiteral("0") &&
+                require(fields.value(QStringLiteral("operation")) == QStringLiteral("1") &&
+                            fields.value(QStringLiteral("backend")) == QStringLiteral("cpu") &&
                             fields.value(QStringLiteral("outcome")) == QStringLiteral("succeeded"),
-                        "the real engine must initialize for a session");
+                        "the runtime must log the session operation and selected CPU backend");
             }
             if (event == QStringLiteral("ocr.process_ready"))
                 ++readyCount;
@@ -252,7 +376,7 @@ void oneEngineIsInitializedAfterReadyAndReused() {
             }
         }
         require(starts == 1 && initializations == 1 && workers == 2 && readyCount == 1,
-                "one worker engine must serve both requests after successful readiness");
+                "the worker must reuse its recognition engine across independent grouping");
     }
     diagnostics.shutdown();
 }
@@ -342,6 +466,23 @@ void residentRuntimeRebuildsWarmSessions() {
     }
     diagnostics.shutdown();
 }
+
+// Cleanup may remove and recreate the staging directory. Observe the actual
+// download phase even when the loopback proxy rejects the request immediately.
+struct ModelDownloadObserver final : QObject {
+    explicit ModelDownloadObserver(const ScreenshotOcrRecognitionService& service) {
+        for (auto* assets : service.findChildren<ScreenshotOcrAssets*>()) {
+            connect(assets, &ScreenshotOcrAssets::statusChanged, this,
+                    [this](const ScreenshotOcrAssetStatus& status) {
+                        if (status.phase == ScreenshotOcrAssetPhase::Downloading &&
+                            status.component == u"models")
+                            started = true;
+                    });
+        }
+    }
+
+    bool started = false;
+};
 
 void diskBackedEngineCompletesThroughTheQtWorker(bool managedRuntime = false) {
     QTemporaryDir cache;
@@ -965,6 +1106,7 @@ void actualOcrCrashAfterInference() {
 
 int runOcrLifecycleChild();
 void ocrProcessLifecycleTests();
+void ocrGpuRecoveryTests();
 
 void storageRelocationPreservesServiceIdentity() {
     QTemporaryDir root;
@@ -1184,7 +1326,13 @@ int main(int argc, char** argv) {
     }
     if (qEnvironmentVariableIsSet("SNOW_TEST_OCR_LIFECYCLE_CHILD"))
         return runOcrLifecycleChild();
+    if (application.arguments().contains(QStringLiteral("--gpu-recovery"))) {
+        ocrGpuRecoveryTests();
+        return 0;
+    }
     if (application.arguments().contains(QStringLiteral("--process-lifecycle"))) {
+        assetWarningsIdentifyFailuresWithoutDetails();
+        residentAssetRetriesReportTransitions();
         ocrProcessLifecycleTests();
         return 0;
     }
@@ -1210,7 +1358,7 @@ int main(int argc, char** argv) {
     diskBackedEngineCompletesThroughTheQtWorker();
     residentRuntimeRebuildsWarmSessions();
     {
-        oneEngineIsInitializedAfterReadyAndReused();
+        workerReusesRecognitionEngineAfterGroupingFailure();
         recognitionRenderIntentCanChangeWhileQueued();
         concurrentRequestsCompleteExactlyOnce();
         recognitionRequestsKeepSubmissionOrder();

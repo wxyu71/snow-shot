@@ -304,20 +304,20 @@
     <context>
         <name>ScreenRecordingController</name>
         <message>
-            <source>%1 access was denied.</source>
-            <translation>未获准访问%1。</translation>
+            <source>%1 access was denied</source>
+            <translation>未获准访问%1</translation>
         </message>
         <message>
-            <source>%1 could not start in time.</source>
-            <translation>等待%1启动超时。</translation>
+            <source>%1 could not start in time</source>
+            <translation>等待%1启动超时</translation>
         </message>
         <message>
-            <source>%1 is unavailable.</source>
-            <translation>%1不可用。</translation>
+            <source>%1 is unavailable</source>
+            <translation>%1不可用</translation>
         </message>
         <message>
-            <source>Enable the microphone or system audio before starting an M4A recording.</source>
-            <translation>请先启用麦克风或系统音频，再开始录制 M4A。</translation>
+            <source>Enable the microphone or system audio before starting an M4A recording</source>
+            <translation>请先启用麦克风或系统音频，再开始录制 M4A</translation>
         </message>
         <message>
             <source>Keyboard recording failed: %1</source>
@@ -332,8 +332,8 @@
             <translation>无法预览动效：%1</translation>
         </message>
         <message>
-            <source>Recorded audio was saved to %1.</source>
-            <translation>已将录制的音频保存到 %1。</translation>
+            <source>Recorded audio was saved to %1</source>
+            <translation>已将录制的音频保存到 %1</translation>
         </message>
         <message>
             <source>Screen recording</source>
@@ -354,8 +354,12 @@ Keep this folder to recover the recording</source>
 请保留此文件夹，以便恢复录制内容</translation>
         </message>
         <message>
-            <source>The recording could not be finalized. Recoverable media was saved to %1.</source>
-            <translation>无法完成录制。可恢复的媒体文件已保存到 %1。</translation>
+            <source>The recording could not be finalized. Recoverable media was saved to %1</source>
+            <translation>无法完成录制。可恢复的媒体文件已保存到 %1</translation>
+        </message>
+        <message>
+            <source>The recording may include on-screen controls</source>
+            <translation>录制内容中可能会出现屏幕上的控件</translation>
         </message>
         <message>
             <source>The recording operation failed</source>
@@ -368,10 +372,6 @@ Keep this folder to recover the recording</source>
         <message>
             <source>Unable to create the recording directory</source>
             <translation>无法创建录制目录</translation>
-        </message>
-        <message>
-            <source>Unable to exclude toolbar controls from recording</source>
-            <translation>无法从录制中排除工具栏控件</translation>
         </message>
         <message>
             <source>Unknown recording error</source>

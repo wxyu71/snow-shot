@@ -31,6 +31,7 @@
 #include <mutex>
 #include <thread>
 #include <utility>
+#include <variant>
 
 namespace snow_shot::storage {
 namespace {
@@ -56,9 +57,11 @@ struct Snapshot {
     QMap<QString, qint64> pendingDeletions;
 };
 
+using EncodedFile = std::variant<QByteArray, PreparedPngPayload>;
+
 struct EncodedDraft {
     StoredRecord stored;
-    QMap<QString, QByteArray> files;
+    QMap<QString, EncodedFile> files;
 };
 
 template <typename Result> std::shared_future<Result> readyFuture(Result result) {
@@ -111,6 +114,8 @@ QString sourceText(CaptureHistorySource source) {
         return QStringLiteral("repeat_last_capture");
     case CaptureHistorySource::OpenedInImageEditing:
         return QStringLiteral("opened_in_image_editing");
+    case CaptureHistorySource::OpenedInAnotherApp:
+        return QStringLiteral("opened_in_another_app");
     }
     return {};
 }
@@ -179,9 +184,13 @@ QJsonObject recordJson(const StoredRecord& stored) {
         object.insert(QStringLiteral("cursor_available"), record.cursorAvailable);
     }
     if (record.result.has_value()) {
-        object.insert(QStringLiteral("result"),
-                      imageJson(record.result->imageSize, record.result->encodedBytes,
-                                *stored.resultFileName));
+        auto image = imageJson(record.result->imageSize, record.result->encodedBytes,
+                               *stored.resultFileName);
+        const auto& layout = record.result->layout;
+        image.insert(QStringLiteral("render_scale"), layout.renderScale);
+        image.insert(QStringLiteral("layout_compaction_enabled"), layout.compaction.enabled);
+        image.insert(QStringLiteral("layout_compaction_spacing"), layout.compaction.spacing);
+        object.insert(QStringLiteral("result"), image);
     }
     if (record.contentKind == CaptureHistoryContentKind::ResultOnly) {
         object.insert(QStringLiteral("content_kind"), QStringLiteral("result_only"));
@@ -281,7 +290,7 @@ bool parseRecord(const QJsonObject& object, StoredRecord* stored) {
           CaptureHistorySource::FocusedWindow, CaptureHistorySource::LocalOcr,
           CaptureHistorySource::OnlineOcr,
           CaptureHistorySource::RepeatLastCapture,
-          CaptureHistorySource::OpenedInImageEditing}) {
+          CaptureHistorySource::OpenedInImageEditing, CaptureHistorySource::OpenedInAnotherApp}) {
         if (object.value(QStringLiteral("source")).toString() == sourceText(source)) {
             record.source = source;
             sourceFound = true;
@@ -309,12 +318,31 @@ bool parseRecord(const QJsonObject& object, StoredRecord* stored) {
     qint64 pixels = 0;
     qint64 bytes = record.canvasBytes;
     const QJsonValue result = object.value(QStringLiteral("result"));
+    const auto resultObject = result.toObject();
+    const auto scale = resultObject.value(QStringLiteral("render_scale"));
     if (!result.isUndefined()) {
         CaptureHistoryResultRecord image;
         stored->resultFileName = QStringLiteral("capture_result.png");
-        if (!result.isObject() || !parseImage(result.toObject(), *stored->resultFileName,
+        if (!result.isObject() || !parseImage(resultObject, *stored->resultFileName,
                                               &image.imageSize, &image.encodedBytes, &pixels)) {
             return false;
+        }
+        if (!scale.isUndefined()) {
+            image.layout.renderScale = scale.toDouble();
+            if (!qIsFinite(image.layout.renderScale) || image.layout.renderScale < 1.0)
+                return false;
+        }
+        const auto enabled = resultObject.value(QStringLiteral("layout_compaction_enabled"));
+        const auto spacing = resultObject.value(QStringLiteral("layout_compaction_spacing"));
+        if (enabled.isUndefined() && spacing.isUndefined()) {
+            // Older results stored only the capture session's layout preference.
+            image.layout.compaction = record.selection.layoutCompaction;
+        } else {
+            qint64 gap = 0;
+            if (!enabled.isBool() ||
+                !integer(spacing, 0, ScreenshotLayoutCompaction::maximumSpacing, &gap))
+                return false;
+            image.layout.compaction = {enabled.toBool(), static_cast<int>(gap)};
         }
         record.result = image;
         bytes += image.encodedBytes;
@@ -383,6 +411,12 @@ bool parseRecord(const QJsonObject& object, StoredRecord* stored) {
                                                         image.imageSize.height() / double(rh)));
             if (!std::isfinite(image.backingScale) || image.backingScale <= 0)
                 return false;
+            // Older sessions kept the source displays but omitted the render
+            // scale. Match the highest backing scale used by the selection.
+            if (record.result && scale.isUndefined() && image.canvasUsesPoints &&
+                image.sourceCanvasRect->intersects(record.selection.rectangle))
+                record.result->layout.renderScale =
+                    std::max(record.result->layout.renderScale, image.backingScale);
         }
         const auto cursor = display.value(QStringLiteral("cursor_patch"));
         if (!cursor.isUndefined()) {
@@ -433,9 +467,15 @@ QByteArray indexBytes(const Snapshot& snapshot) {
         .toJson(QJsonDocument::Compact);
 }
 
-StorageResult writeFile(const QString& path, const QByteArray& bytes) {
+StorageResult writeFile(const QString& path, const EncodedFile& contents) {
     QSaveFile file(path);
-    if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit()) {
+    const auto write = [&] {
+        if (const auto* png = std::get_if<PreparedPngPayload>(&contents))
+            return png->writeTo(file);
+        const auto& bytes = std::get<QByteArray>(contents);
+        return file.write(bytes) == bytes.size();
+    };
+    if (!file.open(QIODevice::WriteOnly) || !write() || !file.commit()) {
         return StorageResult::failure(
             QCoreApplication::translate("CaptureHistoryRepository",
                                         "Unable to write screenshot history file %1: %2")
@@ -503,35 +543,38 @@ bool encodeDraft(const CaptureHistoryDraft& draft, qint64 quota, EncodedDraft* r
     if (!resultOnly)
         result->files.insert(stored.canvasFileName, draft.canvasHistory);
     qint64 pixels = 0;
-    const auto addImage = [&](const QSize& size, const QString& name,
-                              const std::function<QByteArray()>& encode) -> qint64 {
+    const auto addImage = [&](const QSize& size, const QString& name, auto encode) -> qint64 {
         const qint64 count = static_cast<qint64>(size.width()) * size.height();
         if (!CaptureHistoryRepository::supportsImageSize(size) ||
             pixels > kMaximumPixelsPerRecord - count) {
             return 0;
         }
         pixels += count;
-        QByteArray bytes = encode();
-        if (bytes.isEmpty() || record.totalBytes > quota - bytes.size()) {
+        EncodedFile contents = encode();
+        const auto* png = std::get_if<PreparedPngPayload>(&contents);
+        const qint64 length = png ? png->byteCount() : std::get<QByteArray>(contents).size();
+        if (length <= 0 || record.totalBytes > quota - length)
             return 0;
-        }
-        const qint64 length = bytes.size();
         record.totalBytes += length;
-        result->files.insert(name, std::move(bytes));
+        result->files.insert(name, std::move(contents));
         return length;
     };
     if (draft.resultImage.has_value() || draft.preparedResultImage.has_value()) {
+        const auto& layout = draft.resultLayout;
+        if (!std::isfinite(layout.renderScale) || layout.renderScale < 1.0 ||
+            layout.compaction != layout.compaction.normalized())
+            return false;
         const QSize size = draft.preparedResultImage ? draft.preparedResultImage->pixelSize()
                                                      : draft.resultImage->size();
         stored.resultFileName = QStringLiteral("capture_result.png");
-        const qint64 bytes = addImage(size, *stored.resultFileName, [&]() {
-            return draft.preparedResultImage ? draft.preparedResultImage->bytes()
-                                             : snow_shot::image_codec::encodePng(
-                                                   *draft.resultImage, draft.pngCompressionLevel);
+        const qint64 bytes = addImage(size, *stored.resultFileName, [&]() -> EncodedFile {
+            if (draft.preparedResultImage)
+                return *draft.preparedResultImage;
+            return snow_shot::image_codec::encodePng(*draft.resultImage, draft.pngCompressionLevel);
         });
         if (bytes == 0)
             return false;
-        record.result = CaptureHistoryResultRecord{size, bytes};
+        record.result = CaptureHistoryResultRecord{size, bytes, layout};
     }
     for (qsizetype i = 0; i < draft.displays.size(); ++i) {
         const auto& display = draft.displays[i];

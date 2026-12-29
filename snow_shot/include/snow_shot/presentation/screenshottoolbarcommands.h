@@ -39,6 +39,7 @@ class ScreenshotToolbarCommandSink {
     virtual void setSelectionBackgroundBlurPercent(int) {}
     virtual void previewSelectionBackgroundBlur(std::optional<int>) {}
     virtual void adjustSelectionBackgroundOpacityFromWheel(int) {}
+    virtual void adjustSelectionBackgroundBlurFromWheel(int) {}
     virtual void setSelectionBackgroundPreviewVisible(bool) {}
     virtual void addScreenshotRegion() {}
     virtual void subtractScreenshotRegion() {}
@@ -112,6 +113,7 @@ class ScreenshotToolbarCommandSink {
     virtual void pinWindowSelectionToScreen() {}
     virtual void printSelection() {}
     virtual void airDropSelection() {}
+    virtual void openSelectionInAnotherApp() {}
     virtual void saveSelectionToFile() {}
     virtual void openSelectionInImageEditor() {}
     virtual void quickSaveSelection() {}

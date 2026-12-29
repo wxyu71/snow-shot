@@ -1,5 +1,5 @@
-#[cfg(not(windows))]
-use std::path::Path;
+use path_clean::PathClean;
+use std::path::{Path, PathBuf};
 
 #[cfg(not(windows))]
 use crate::error::{Result, UpdateError, io_error};
@@ -13,6 +13,18 @@ mod windows_startup;
 
 #[cfg(windows)]
 pub use windows_impl::*;
+
+// Lexical cleanup must leave links visible to the caller's reparse-point checks.
+pub(crate) fn absolute_clean(path: &Path) -> PathBuf {
+    if path.is_absolute() {
+        path.clean()
+    } else {
+        std::env::current_dir()
+            .unwrap_or_default()
+            .join(path)
+            .clean()
+    }
+}
 
 #[cfg(not(windows))]
 pub fn replace_file(source: &Path, destination: &Path) -> Result<()> {
@@ -97,4 +109,16 @@ pub fn launch_elevated(_executable: &Path, _arguments: &[String]) -> Result<bool
 #[cfg(not(windows))]
 pub fn path_eq(left: &Path, right: &Path) -> bool {
     left == right
+}
+
+#[cfg(not(windows))]
+pub(crate) fn path_is_within(path: &Path, parent: &Path) -> bool {
+    fn comparable(path: &Path) -> PathBuf {
+        absolute_clean(path)
+            .to_string_lossy()
+            .replace('\\', "/")
+            .to_ascii_lowercase()
+            .into()
+    }
+    comparable(path).starts_with(comparable(parent))
 }

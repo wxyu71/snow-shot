@@ -17,7 +17,8 @@ namespace snow_shot::app {
         id == QStringLiteral("convert-to-html")) {
         return false;
     }
-    if (id == QStringLiteral("pin-window-to-screen")) {
+    if (id == QStringLiteral("pin-window-to-screen") ||
+        id == QStringLiteral("open-in-another-app")) {
 #if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
         return true;
 #else

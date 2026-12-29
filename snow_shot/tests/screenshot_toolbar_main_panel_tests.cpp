@@ -1152,6 +1152,69 @@ void mainToolbarTooltipsUseNormalHoverDelay() {
     }
 }
 
+void toolbarTooltipCyclesFollowToolsAndSettings() {
+    using adqt::widgets::AdTooltip;
+    using Tool = ScreenshotToolPalette::Tool;
+    AdTooltip::installApplicationTooltips();
+    const snow_shot::storage::ScreenshotUiSettings preferences;
+    const auto saved = preferences.toolbarTooltipDelay();
+    const auto restore = qScopeGuard([&] { preferences.setToolbarTooltipDelay(saved); });
+    require(preferences.setToolbarTooltipDelay(QStringLiteral("immediate")),
+            "enable immediate tooltips before creating the toolbar");
+    ScreenshotToolPalette::Options options;
+    options.showBrushTool = true;
+    options.actions = ScreenshotToolPalette::CopyAction;
+    ScreenshotToolPalette toolbar(options);
+    toolbar.setActiveTool(Tool::Brush);
+    prepare(toolbar);
+    toolbar.resize(toolbar.contentSizeHint());
+    toolbar.show();
+    flushEvents();
+    auto* row = toolbar.findChild<QWidget*>(QStringLiteral("screenshotRectangleStylePanel"));
+    auto* copy =
+        toolbar.findChild<adqt::widgets::AdButton*>(QStringLiteral("screenshotCopyButton"));
+    require(row && row->isVisible() && copy && copy->isVisible(), "show brush and main rows");
+    // Reuse one control so the test observes a tool change even when no widget hides.
+    QLabel option(row);
+    option.setGeometry(6, 6, 24, 20);
+    option.setToolTip(QStringLiteral("Style"));
+    option.show();
+    const auto enter = [](QWidget* target) -> AdTooltip* {
+        const auto center = target->rect().center();
+        QEnterEvent event(center, target->mapTo(target->window(), center),
+                          target->mapToGlobal(center));
+        QApplication::sendEvent(target, &event);
+        for (auto* tip : qApp->findChildren<AdTooltip*>()) {
+            if (tip->isVisible() && tip->targetWidget() == target)
+                return tip;
+        }
+        return nullptr;
+    };
+    auto* mainTip = enter(copy);
+    require(mainTip && mainTip->text() == copy->accessibleName() &&
+                !mainTip->shortcutText().isEmpty(),
+            "Immediate shows the main shortcut on entry");
+    auto* optionTip = enter(&option);
+    require(optionTip && !optionTip->arrowVisible() && optionTip->text() == option.toolTip() &&
+                optionTip->shortcutText().isEmpty(),
+            "a subtoolbar label keeps the arrowless style without a shortcut");
+    require(preferences.setToolbarTooltipDelay(QStringLiteral("normal")),
+            "switch a visible toolbar to Normal");
+    toolbar.setActiveTool(Tool::Brush);
+    require(enter(&option), "refreshing the same tool retains its cycle");
+    toolbar.setActiveTool(Tool::Arrow);
+    flushEvents();
+    require(row->isVisible() && option.isVisible() && !enter(&option),
+            "switching Brush to Arrow resets the visible subtoolbar");
+    require(enter(copy), "changing tools keeps the main toolbar immediate");
+    toolbar.hide();
+    toolbar.show();
+    flushEvents();
+    require(!enter(copy), "Normal waits again after hiding and reopening the main toolbar");
+    require(preferences.setToolbarTooltipDelay(QStringLiteral("immediate")) && enter(copy),
+            "an open toolbar uses the updated delay on its next hover");
+}
+
 void cornerRadiusTextKeepsItsPhysicalSizeAcrossDpiChanges() {
     ScreenshotToolPalette toolbar(ScreenshotToolPalette::Options{});
     toolbar.setActiveTool(ScreenshotToolPalette::Tool::Shape);
@@ -2005,8 +2068,14 @@ void airDropToolbarRoutingAndLayoutMigration() {
     const QString air = QStringLiteral("airdrop"), print = QStringLiteral("print"),
                   save = QStringLiteral("save-as-file"), quick = QStringLiteral("quick-save"),
                   cloud = QStringLiteral("upload-to-cloud");
-    const QStringList stored = supported ? QStringList{cloud, air, print, quick, save}
-                                         : QStringList{cloud, print, quick, save};
+    QStringList stored{QStringLiteral("open-in-another-app"),
+                       QStringLiteral("image-editing"),
+                       cloud,
+                       print,
+                       quick,
+                       save};
+    if (supported)
+        stored.insert(3, air);
     for (const auto kind : {Kind::ActionTools, Kind::PinnedActionTools}) {
         require(layout::defaultPositions(kind).contains(stored),
                 "default save stack has AirDrop after Print");
@@ -2054,8 +2123,10 @@ void airDropToolbarRoutingAndLayoutMigration() {
             require(layout::normalizedLayout(Layout{{}, {save}}, kind).hidden.contains(air),
                     "AirDrop inherits a hidden Save group");
             auto movedPrint = layout::normalizedLayout(Layout{{{print}, {save}}, {}}, kind);
+            auto expected = stored;
+            expected.removeAll(print);
             require(movedPrint.positions.first() == QStringList{print} &&
-                        movedPrint.positions[1] == QStringList{cloud, air, quick, save},
+                        movedPrint.positions[1] == expected,
                     "custom Print placement stays intact while AirDrop joins Save");
         }
         for (const bool enabled : {false, true}) {
@@ -2136,9 +2207,14 @@ void printToolbarRoutingAndLayoutMigration() {
     const QString upload = QStringLiteral("upload-to-cloud");
     const QString quick = QStringLiteral("quick-save");
     const QString save = QStringLiteral("save-as-file");
-    QStringList saveStack{upload, print, quick, save};
+    QStringList saveStack{QStringLiteral("open-in-another-app"),
+                          QStringLiteral("image-editing"),
+                          upload,
+                          print,
+                          quick,
+                          save};
 #ifdef Q_OS_MACOS
-    saveStack.insert(1, QStringLiteral("airdrop"));
+    saveStack.insert(3, QStringLiteral("airdrop"));
 #endif
     for (const auto kind : {Kind::ActionTools, Kind::PinnedActionTools}) {
         const auto verifyStorage = [kind](
@@ -2224,7 +2300,8 @@ void liveWindowPinToolbarGroupAndLayoutMigration() {
     const QString live = QStringLiteral("pin-window-to-screen");
     const bool supported = snow_shot::app::editionActionToolAvailable(live);
     const QStringList group = supported ? QStringList{live, pin} : QStringList{pin};
-    require(layout::actionDefaultPositions().contains(group),
+    require(layout::defaultPositions(snow_shot::storage::ScreenshotToolbarLayoutKind::ActionTools)
+                .contains(group),
             "live pin shares the default Pin to Screen position");
     for (const Layout& input :
          {Layout{{{pin}}, {}}, Layout{{{pin, QStringLiteral("save-as-file")}}, {}},
@@ -2264,7 +2341,10 @@ void liveWindowPinToolbarGroupAndLayoutMigration() {
         auto options = screenshotOptions();
         options.actions = ScreenshotToolPalette::PinAction;
         if (configured)
-            options.actionToolsLayout = Layout{layout::actionDefaultPositions(), {}};
+            options.actionToolsLayout =
+                Layout{layout::defaultPositions(
+                           snow_shot::storage::ScreenshotToolbarLayoutKind::ActionTools),
+                       {}};
         ScreenshotToolPalette palette(options);
         prepare(palette);
         palette.show();
@@ -2301,8 +2381,9 @@ void liveWindowPinToolbarGroupAndLayoutMigration() {
                 "Pin primary leads the live pin option in the standard popup");
         const auto liveShortcut =
             snow_shot::presentation::formatShortcutListDisplayText({QStringLiteral("Alt+W")});
-        require(liveOption->toolTip().contains(liveShortcut),
-                "the live pin popup option must display its default Alt+W shortcut");
+        require(liveOption->toolTip().contains(liveShortcut) &&
+                    adqt::widgets::AdTooltip::widgetContent(liveOption).shortcut == liveShortcut,
+                "the live pin popup option must display its default Alt+W badge");
         liveOption->click();
         require(pins == 1 && lives == 1 && trigger->property("screenshotToolbarItemId") == live,
                 "live popup action dispatches once and becomes the group primary");
@@ -2331,6 +2412,9 @@ void liveWindowPinToolbarGroupAndLayoutMigration() {
         require(QApplication::installTranslator(&translator), "install live pin test translator");
         flushEvents();
         require(liveOption->accessibleName() == QStringLiteral("Translated live pin") &&
+                    adqt::widgets::AdTooltip::widgetContent(trigger).text ==
+                        u"Translated live pin" &&
+                    adqt::widgets::AdTooltip::widgetContent(trigger).shortcut == liveShortcut &&
                     trigger->accessibleName() == QStringLiteral("Translated live pin"),
                 "the selected live primary and materialized option retranslate on LanguageChange");
         QApplication::removeTranslator(&translator);
@@ -2353,6 +2437,7 @@ void liveWindowPinToolbarGroupAndLayoutMigration() {
                 !trigger->toolTip().contains(liveShortcut),
             "the selected window pin tooltip must refresh immediately after rebinding");
         require(shortcutSettings.setShortcuts(shortcutId, {}) &&
+                    adqt::widgets::AdTooltip::widgetContent(trigger).shortcut.isEmpty() &&
                     trigger->toolTip() == QStringLiteral("Pin window to screen"),
                 "disabling the shortcut must remove its hint from the window pin tooltip");
         require(shortcutSettings.setShortcuts(shortcutId, defaults),
@@ -2658,6 +2743,7 @@ int main(int argc, char** argv) {
     if (application.arguments().contains(QStringLiteral("--tooltips-only"))) {
         toolbarTooltipsUseApplicationBridge();
         mainToolbarTooltipsUseNormalHoverDelay();
+        toolbarTooltipCyclesFollowToolsAndSettings();
         return 0;
     }
     if (application.arguments().contains(QStringLiteral("--recording-audio-only"))) {
@@ -2723,5 +2809,6 @@ int main(int argc, char** argv) {
     filterValuesDoNotRelayoutTheStableControlSet();
     spotlightConfigSurvivesStyleRowEviction();
     mainToolbarTooltipsUseNormalHoverDelay();
+    toolbarTooltipCyclesFollowToolsAndSettings();
     return 0;
 }

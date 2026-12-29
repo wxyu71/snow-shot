@@ -11,6 +11,7 @@
 #include "../src/presentation/recording/recordingexportprofile.h"
 #include "../src/presentation/recording/recordingrenderdialog.h"
 #include "snow_shot/app/distribution.h"
+#include "snow_shot/storage/internalpaths.h"
 #include "snow_shot/app/mcp/recordingoptioncontracts.h"
 #include <QFontDatabase>
 #include <QFontMetrics>
@@ -32,6 +33,7 @@
 #include <QSlider>
 #include <QToolButton>
 #include <QFileDialog>
+#include <QHash>
 #include "../src/presentation/recording/recordingtrimtoolbar.h"
 #include "snow_shot/presentation/styles/thememanager.h"
 #include <QAbstractButton>
@@ -58,14 +60,13 @@
 #include "snow_shot/platform/windowcaptureexclusion.h"
 #include "snow_shot/platform/screenshotwindownames.h"
 #include "snow_recording.h"
-#ifdef Q_OS_MACOS
-#include "snow_recording_macos.h"
-#endif
 #include "widgets/button.h"
 #include "widgets/detail/window_modality.h"
 #include "antd_icons.h"
 #include "../src/presentation/recording/recordingaudiogainpopover.h"
 #include "widgets/popover.h"
+#include "toolbar_tooltip_test_support.h"
+#include "widgets/tooltip.h"
 #include "widgets/radio.h"
 #include "widgets/popup_surface_guard.h"
 #include "widgets/dpi_stable_window_controller.h"
@@ -112,6 +113,8 @@
 #include "widgets/input_number.h"
 #include "widgets/switch.h"
 #include "snow_shot/presentation/settings/settingsregistry.h"
+#include "snow_shot/presentation/globalshortcutmanager.h"
+#include "snow_shot/presentation/settings/settingsbackend.h"
 #include "snow_shot/presentation/settings/settingsformfield.h"
 #include <future>
 #ifdef Q_OS_MACOS
@@ -209,7 +212,10 @@ struct SnowRecordingCaptureImpl {
     qint64 originalSize;
 };
 struct SnowRecordingSessionImpl {
+    std::shared_ptr<std::atomic_bool> canceled = std::make_shared<std::atomic_bool>(false);
     SnowRecordingFollowSnapshot follow{};
+    SnowRecordingExclusionStatus exclusionStatus{};
+    std::vector<uint32_t> requiredWindows;
     QByteArray capturePath;
     QString stagingFile;
     QString temporaryDirectory;
@@ -270,6 +276,10 @@ QString clipPath;
 quint64 clipFirst = 0, clipEnd = 0;
 std::atomic<int> starts = 0;
 std::atomic<int> audioMonitorCreates = 0;
+std::atomic<bool> microphoneConnected = true;
+std::atomic<int> microphoneEnumerations = 0;
+QByteArray lastMonitorMicrophoneId;
+QByteArray lastRecordingMicrophoneId;
 std::atomic<int> audioMonitorDestroys = 0;
 std::atomic<int> audioMonitorsActive = 0;
 std::atomic<bool> holdAudioMonitorDestroy = false;
@@ -322,9 +332,10 @@ std::shared_future<void> sessionDestroyGate;
 std::atomic<bool> sessionDestroyEntered = false;
 std::shared_future<void> sessionCreateGate;
 std::atomic<bool> sessionCreateEntered = false;
-#ifdef Q_OS_MACOS
 std::atomic<int> startupCancellations = 0;
-#endif
+std::shared_future<void> microphoneOpenGate;
+std::atomic_bool microphoneOpenEntered = false;
+std::atomic_bool microphoneFallbackAttempted = false;
 std::atomic<bool> observeFollowAreaVisibility = false;
 std::atomic<bool> observedFollowAreaVisible = false;
 std::atomic<bool> observedFollowAreaTransparent = false;
@@ -863,9 +874,7 @@ void recordingDeleteOnCloseTests(const QString& directory) {
             const QString output =
                 QDir(directory).filePath(QStringLiteral("starting-%1.mp4").arg(++fixture));
             const int beforeExports = exports, beforeDestroyed = destroyedSessions;
-#ifdef Q_OS_MACOS
             const int beforeCancellations = startupCancellations;
-#endif
             auto controller = std::make_unique<ScreenRecordingController>(testEffectsSource);
             std::promise<void> releaseStart, releaseDestroy;
             sessionCreateGate = releaseStart.get_future().share();
@@ -893,10 +902,8 @@ void recordingDeleteOnCloseTests(const QString& directory) {
                 return enabled ? sessionDestroyEntered.load() : destroyedSessions > beforeDestroyed;
             });
             sessionCreateGate = {};
-#ifdef Q_OS_MACOS
             require(startupCancellations == beforeCancellations + (enabled ? 1 : 0),
                     "only discard cancels native acquisition before its first picture");
-#endif
             if (enabled) {
                 controller.reset();
                 requireMemoryAdmissionBlocked(
@@ -1349,6 +1356,170 @@ void recordingToolbarOwnershipSurvivesSurfaceRecreation() {
 }
 
 #ifdef Q_OS_WIN
+bool setRecordingExclusionWithComposition(QWidget* window, bool excluded) {
+    namespace composition = snow_shot::platform::windows::detail;
+    // Simulate the Windows 10 raster failure even when the host accepts affinity.
+    // Offscreen we can check eligibility without creating a GPU surface.
+    if (QGuiApplication::platformName() == QStringLiteral("offscreen"))
+        return !excluded || composition::allowsCaptureExclusionComposition(window);
+    if (excluded && !composition::usesCaptureExclusionComposition(window) &&
+        !composition::applyCaptureExclusionCompositionFallback(window))
+        return false;
+    return snow_shot::platform::setWindowExcludedFromCapture(window, excluded);
+}
+
+void recordingFollowAreaCompositionPreservesControls() {
+    namespace composition = snow_shot::platform::windows::detail;
+    const snow_shot::storage::RecordingSettings settings;
+    require(settings.setFollowMouse(true) && settings.setStartDelaySeconds(0) &&
+                settings.setCaptureToolbarInRecording(true) && settings.setAutoHideToolbar(false),
+            "exercise follow area exclusion independently of the toolbar");
+    ScreenRecordingController controller(testEffectsSource);
+    controller.setCaptureExclusionForTests(true, setRecordingExclusionWithComposition);
+    controller.open({100, 100, 320, 240});
+    auto* area = recordingAreaWindow();
+    auto* toolbar = qobject_cast<ScreenRecordingToolbarWindow*>(palette()->window());
+    require(toolbar, "follow capture requires the recording toolbar");
+    auto* edge = toolbar->autoHideControlWindow();
+    controller.startRecording();
+    waitForRecording(controller);
+    const HWND handle = reinterpret_cast<HWND>(area->winId());
+    DWORD affinity = WDA_NONE;
+    require(composition::usesCaptureExclusionComposition(area) && area->isVisible() &&
+                GetWindowDisplayAffinity(handle, &affinity) && affinity == WDA_EXCLUDEFROMCAPTURE,
+            "the composed follow area must stay visible and excluded");
+    require((GetWindowLongPtrW(handle, GWL_EXSTYLE) & WS_EX_TRANSPARENT) != 0,
+            "the composed follow area must pass mouse input through");
+    for (QWidget* control : {static_cast<QWidget*>(toolbar), edge}) {
+        require(control->windowHandle()->transientParent() == area->windowHandle() &&
+                    GetWindow(reinterpret_cast<HWND>(control->winId()), GW_OWNER) == handle,
+                "the replacement area must own both recording controls");
+    }
+    palette()->recordingStopRequested();
+    waitForIdle(controller);
+    require(GetWindowDisplayAffinity(handle, &affinity) && affinity == WDA_NONE,
+            "stopping must restore capture of the composed area");
+    palette()->recordingCloseRequested();
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+}
+
+void recordingFollowToolbarPopupExclusion() {
+    const snow_shot::storage::RecordingSettings settings;
+    require(settings.setFollowMouse(true) && settings.setStartDelaySeconds(0) &&
+                settings.setCaptureToolbarInRecording(false) &&
+                settings.setAutoHideToolbar(false) && settings.setMicrophoneEnabled(true),
+            "exclude the toolbar during follow mouse recording");
+    ScreenRecordingController controller(testEffectsSource);
+    controller.setCaptureExclusionForTests(true, setRecordingExclusionWithComposition);
+    controller.open({100, 100, 520, 350});
+    controller.startRecording();
+    waitForRecording(controller);
+    auto* toolbar = palette()->window();
+    auto* stop =
+        toolbar->findChild<adqt::widgets::AdButton*>(QStringLiteral("screenRecordingStop"));
+    require(stop && stop->isVisible(), "Stop replaces Start under the pointer");
+    const auto verifyPopup = [toolbar](QWidget* popup) {
+        require(popup && popup->isWindow(), "the toolbar popup must have a top-level surface");
+        require(popup->isVisible(), "an excluded popup must remain usable");
+        if (QGuiApplication::platformName() == QStringLiteral("windows")) {
+            const HWND handle = reinterpret_cast<HWND>(popup->winId());
+            DWORD affinity = WDA_NONE;
+            require(GetWindowDisplayAffinity(handle, &affinity) &&
+                        affinity == WDA_EXCLUDEFROMCAPTURE,
+                    "the replacement popup surface must be excluded");
+            require(popup->windowHandle()->transientParent() == toolbar->windowHandle(),
+                    "the toolbar must still be the popup's transient parent");
+            require(GetWindow(handle, GW_OWNER) == reinterpret_cast<HWND>(toolbar->winId()),
+                    "the toolbar must still own the replacement popup");
+        }
+    };
+    auto* guard = toolbar->findChild<adqt::widgets::AdPopupSurfaceGuard*>();
+    require(guard, "the recording toolbar guards its popups");
+    QPointer<QWidget> tooltip;
+    QObject::connect(
+        guard, &adqt::widgets::AdPopupSurfaceGuard::surfaceRequested, &controller,
+        [&](QWidget* surface) { tooltip = surface; }, Qt::SingleShotConnection);
+    adqt::widgets::AdTooltip::showText(stop, stop->toolTip());
+    verifyPopup(tooltip);
+    auto* gain = palette()->recordingAudioGainPopover(true);
+    require(gain, "recording with microphone input provides a gain popover");
+    gain->openAndFocus();
+    verifyPopup(gain->popover()->surfaceWidget());
+    gain->close();
+    for (auto* message : recordingAreaWindow()->findChildren<adqt::widgets::AdMessageHandle*>())
+        require(message->key() != QStringLiteral("recording-toolbar-exclusion-error"),
+                "successful popup exclusion must not warn");
+    palette()->recordingStopRequested();
+    waitForIdle(controller);
+    palette()->recordingCloseRequested();
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+}
+
+void recordingControlsWhenExclusionUnavailable(bool supported) {
+    const snow_shot::storage::RecordingSettings settings;
+    // Isolate toolbar failures on supported systems. On unsupported systems
+    // request both the moving frame and the toolbar to exercise both bypasses.
+    require(settings.setFollowMouse(!supported) && settings.setStartDelaySeconds(0) &&
+                settings.setCaptureToolbarInRecording(false) && settings.setAutoHideToolbar(true) &&
+                settings.setMicrophoneEnabled(true),
+            "request exclusion while recording with auto-hide enabled");
+    ScreenRecordingController controller(testEffectsSource);
+    int attempts = 0;
+    controller.setCaptureExclusionForTests(supported, [&](QWidget*, bool) {
+        ++attempts;
+        return false;
+    });
+    controller.open({100, 100, 520, 350});
+    auto* toolbar = qobject_cast<ScreenRecordingToolbarWindow*>(palette()->window());
+    require(toolbar, "recording requires a toolbar");
+    controller.startRecording();
+    waitForRecording(controller);
+    auto* guard = toolbar->findChild<adqt::widgets::AdPopupSurfaceGuard*>();
+    require((attempts > 0) == supported && (guard != nullptr) == supported &&
+                lastExcludedWindows.empty() && !settings.captureToolbarInRecording(),
+            "only supported systems attempt exclusion and the saved preference stays unchanged");
+    const auto initialWarnings =
+        recordingAreaWindow()->findChildren<adqt::widgets::AdMessageHandle*>();
+    require(initialWarnings.size() == (supported ? 1 : 0),
+            "supported exclusion failures must warn before the first popup opens");
+    if (guard) {
+        auto* stop =
+            toolbar->findChild<adqt::widgets::AdButton*>(QStringLiteral("screenRecordingStop"));
+        require(stop && stop->isVisible(), "recording has a stop button");
+        QPointer<QWidget> tooltip;
+        QObject::connect(
+            guard, &adqt::widgets::AdPopupSurfaceGuard::surfaceRequested, &controller,
+            [&](QWidget* surface) { tooltip = surface; }, Qt::SingleShotConnection);
+        adqt::widgets::AdTooltip::showText(stop, stop->toolTip());
+        require(tooltip && tooltip->isVisible(), "failed exclusion must not hide tooltips");
+        adqt::widgets::AdTooltip::showText(stop, {});
+    }
+    auto* gain = palette()->recordingAudioGainPopover(true);
+    require(gain, "recording with microphone input provides a gain popover");
+    gain->openAndFocus();
+    require(gain->popover()->surfaceWidget() && gain->popover()->surfaceWidget()->isVisible(),
+            "recording popovers remain usable without exclusion");
+    gain->close();
+    const QRect row = toolbar->paletteHost()->mainToolbarContentRect();
+    const QRect monitor = toolbar->screen()->geometry();
+    toolbar->moveContentTo(QPoint(monitor.left() - row.left(), toolbar->contentPosition().y()));
+    setRecordingToolbarAutoHideTestCursor(*toolbar, monitor.bottomRight() + QPoint(100, 100));
+    auto* retreat = toolbar->findChild<QTimer*>(QStringLiteral("recordingToolbarRetreatTimer"));
+    require(retreat && QMetaObject::invokeMethod(retreat, "timeout", Qt::DirectConnection) &&
+                toolbar->autoHideControlWindow()->isVisible(),
+            "the auto-hide control remains usable without exclusion");
+    const auto warnings = recordingAreaWindow()->findChildren<adqt::widgets::AdMessageHandle*>();
+    require(warnings.size() == (supported ? 1 : 0) &&
+                (!supported ||
+                 warnings.front()->key() == QStringLiteral("recording-toolbar-exclusion-error")) &&
+                !toolbar->findChild<adqt::widgets::AdMessageHandle*>(),
+            "only an actual exclusion failure warns, once per recording");
+    toolbar->palette()->recordingStopRequested();
+    waitForIdle(controller);
+    toolbar->palette()->recordingCloseRequested();
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+}
+
 void recordingCaptureExclusionPreservesToolbarStacking() {
     namespace composition = snow_shot::platform::windows::detail;
     require(QGuiApplication::platformName() == QStringLiteral("windows"),
@@ -1994,7 +2165,10 @@ void effectsPreviewPhysicalPixels() {
     const qreal dpr = area.devicePixelRatioF();
     const QSize canvasSize(qRound(640 * dpr), qRound(480 * dpr));
     for (const QSize exportSize : {QSize(320, 240), QSize(1920, 1080)}) {
-        preview.configure(area.recordingRegion(), exportSize, Qt::red, Qt::transparent, true);
+        preview.configure({.capture = area.recordingRegion(),
+                           .output = exportSize,
+                           .trail = Qt::red,
+                           .keyboard = {.visible = true}});
         preview.setEligible(true);
         pumpPreview();
         require(state->output == canvasSize,
@@ -2071,9 +2245,10 @@ void playbackPreviewAtZero() {
     area.show();
     pumpPreview();
     const auto configure = [&](uint32_t overlay, const QSize& output, int size = 12) {
-        preview.configure(area.recordingRegion(), output, Qt::transparent, Qt::transparent, false,
-                          500, QColor(0, 0, 0, 204), Qt::white, 64, Qt::transparent, false, 41,
-                          overlay, QColor(22, 119, 255), size);
+        preview.configure({.capture = area.recordingRegion(),
+                           .output = output,
+                           .playbackOverlay = overlay,
+                           .progressBarSize = size});
         preview.setEligible(true);
         pumpPreview();
         require(previewError.isEmpty(),
@@ -2165,9 +2340,10 @@ void playbackPreviewAtZero() {
         configure(SNOW_RECORDING_PLAYBACK_OVERLAY_NONE, output);
         require(visibleBounds(render()).isEmpty(), "disabling playback preview must erase it");
     }
-    preview.configure(area.recordingRegion(), QSize(320, 240), Qt::red, Qt::transparent, false, 500,
-                      QColor(0, 0, 0, 204), Qt::white, 64, Qt::transparent, false, 41,
-                      SNOW_RECORDING_PLAYBACK_OVERLAY_PROGRESS_BAR);
+    preview.configure({.capture = area.recordingRegion(),
+                       .output = QSize(320, 240),
+                       .trail = Qt::red,
+                       .playbackOverlay = SNOW_RECORDING_PLAYBACK_OVERLAY_PROGRESS_BAR});
     pumpPreview();
     require(state->active && render() != referenceProgress,
             "mouse effects and playback must share the preview canvas");
@@ -2210,8 +2386,9 @@ void effectsPreviewLifecycle() {
     ScreenRecordingAreaWindow area;
     area.setRecordingRegion(QRect(40, 40, 640, 480));
     RecordingEffectPreview preview(area, std::make_unique<RecordingEffectTestSource>(state));
-    preview.configure(area.recordingRegion(), QSize(640, 480), QColor(255, 0, 0, 128),
-                      Qt::transparent, false);
+    preview.configure({.capture = area.recordingRegion(),
+                       .output = QSize(640, 480),
+                       .trail = QColor(255, 0, 0, 128)});
     preview.setEligible(true);
     require(!state->active, "hidden window must not observe input");
     area.show();
@@ -2254,7 +2431,10 @@ void effectsPreviewLifecycle() {
     for (const QSize captureSize : {QSize(640, 480), QSize(960, 720)}) {
         area.setRecordingRegion(QRect(QPoint(40, 40), captureSize));
         for (const QSize exportSize : {QSize(320, 240), QSize(1920, 1080)}) {
-            preview.configure(area.recordingRegion(), exportSize, Qt::red, Qt::transparent, true);
+            preview.configure({.capture = area.recordingRegion(),
+                               .output = exportSize,
+                               .trail = Qt::red,
+                               .keyboard = {.visible = true}});
             pumpPreview();
             state->publish(false);
             QImage keycap(64, 64, QImage::Format_RGBA8888_Premultiplied);
@@ -2285,7 +2465,8 @@ void effectsPreviewLifecycle() {
         }
     }
     area.setRecordingRegion(QRect(40, 40, 640, 480));
-    preview.configure(area.recordingRegion(), QSize(640, 480), Qt::red, Qt::transparent, false);
+    preview.configure(
+        {.capture = area.recordingRegion(), .output = QSize(640, 480), .trail = Qt::red});
     pumpPreview();
     const auto history = area.canvas()->canvasHistoryState();
     const QImage visible = previewImage(*area.canvas());
@@ -2298,12 +2479,14 @@ void effectsPreviewLifecycle() {
             "preview must not change undo history");
     state->publish();
     const auto stale = state->frame;
-    preview.configure(area.recordingRegion(), QSize(640, 480), Qt::transparent, Qt::transparent,
-                      false);
+    preview.configure({.capture = area.recordingRegion(), .output = QSize(640, 480)});
     require(!state->active && !preview.hasFrame() && !label->isVisible(),
             "disabling all effects must clear synchronously");
     pumpPreview();
-    preview.configure(area.recordingRegion(), QSize(640, 480), Qt::red, Qt::transparent, true);
+    preview.configure({.capture = area.recordingRegion(),
+                       .output = QSize(640, 480),
+                       .trail = Qt::red,
+                       .keyboard = {.visible = true}});
     pumpPreview();
     require(state->active, "enabling an effect must restart preview");
     state->frame = stale;
@@ -2379,8 +2562,7 @@ void effectsPreviewLifecycle() {
     state->frame->error = QStringLiteral("late native failure");
     state->notify();
     preview.setEligible(false);
-    preview.configure(area.recordingRegion(), QSize(320, 240), Qt::transparent, Qt::transparent,
-                      false);
+    preview.configure({.capture = area.recordingRegion(), .output = QSize(320, 240)});
     area.hide();
     area.show();
     pumpPreview();
@@ -2395,8 +2577,9 @@ void recordingKeyboardFontFollowsApplication() {
     area.setRecordingRegion(QRect(32, 32, 320, 240));
     auto state = std::make_shared<RecordingEffectTestState>();
     RecordingEffectPreview preview(area, std::make_unique<RecordingEffectTestSource>(state));
-    preview.configure(area.recordingRegion(), QSize(320, 240), Qt::transparent, Qt::transparent,
-                      true);
+    preview.configure({.capture = area.recordingRegion(),
+                       .output = QSize(320, 240),
+                       .keyboard = {.visible = true}});
     preview.setEligible(true);
     area.show();
     pumpPreview();
@@ -2448,7 +2631,8 @@ void previewIgnoresEventsOtherThanDialogVisibility() {
     area.setRecordingRegion(QRect(32, 32, 320, 240));
     auto state = std::make_shared<RecordingEffectTestState>();
     RecordingEffectPreview preview(area, std::make_unique<RecordingEffectTestSource>(state));
-    preview.configure(area.recordingRegion(), QSize(320, 240), Qt::red, Qt::transparent, false);
+    preview.configure(
+        {.capture = area.recordingRegion(), .output = QSize(320, 240), .trail = Qt::red});
     preview.setEligible(true);
     area.show();
     pumpPreview();
@@ -2567,14 +2751,15 @@ void m4aRecordingLifecycle() {
     QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
     controls->recordingMicrophoneToggled(true);
     checkPrompt(true, false);
+    require(settings.setMicrophoneDeviceId(QStringLiteral("usb-b")), "select M4A microphone");
     controller.startRecording();
     waitForRecording(controller);
     checkPrompt(true, false);
     require(lastDirectConfig.output_format == SNOW_RECORDING_OUTPUT_FORMAT_M4A &&
-                lastDirectConfig.enable_microphone && !lastDirectConfig.enable_system_audio &&
-                !lastDirectConfig.width && !lastDirectConfig.height &&
-                !lastDirectConfig.capture_fps && !lastDirectConfig.output_fps &&
-                !lastDirectConfig.maximum_width &&
+                lastRecordingMicrophoneId == "usb-b" && lastDirectConfig.enable_microphone &&
+                !lastDirectConfig.enable_system_audio && !lastDirectConfig.width &&
+                !lastDirectConfig.height && !lastDirectConfig.capture_fps &&
+                !lastDirectConfig.output_fps && !lastDirectConfig.maximum_width &&
                 !controller.automationState().contains(QStringLiteral("effective_frame_rate")) &&
                 !controller.automationState().contains(QStringLiteral("maximum_output_size")) &&
                 !controller.automationState().contains(QStringLiteral("region")) &&
@@ -2629,9 +2814,9 @@ void m4aRecordingLifecycle() {
         return !automated.automationState().value(QStringLiteral("error")).toString().isEmpty();
     });
     const QString message = automated.automationState().value(QStringLiteral("error")).toString();
-    require(message.contains(QStringLiteral("System audio is unavailable.")) &&
-                message.contains(QStringLiteral("Microphone access was denied.")) &&
-                message.contains(QStringLiteral("Recorded audio was saved to partial.m4a.")),
+    require(message.contains(QStringLiteral("System audio is unavailable")) &&
+                message.contains(QStringLiteral("Microphone access was denied")) &&
+                message.endsWith(QStringLiteral("Recorded audio was saved to partial.m4a")),
             "audio failures identify each device and retain the saved recording path");
     audioInputError = false;
     failStartOperation = false;
@@ -3173,6 +3358,10 @@ void recordingToolbarAutoHideFollowsSession() {
         require(QMetaObject::invokeMethod(retreat, "timeout", Qt::DirectConnection) &&
                     !toolbar->isVisible() && toolbar->autoHideControlWindow()->isVisible(),
                 "active recording can collapse its toolbar");
+        adqt::widgets::AdTooltip collapsed;
+        collapsed.setAnchorWidget(toolbar->autoHideControlWindow());
+        require(!collapsed.arrowVisible(),
+                "the recording toolbar keeps its tooltip style when collapsed");
         toolbar->palette()->recordingPauseRequested();
         QCoreApplication::processEvents();
         require(toolbar->isVisible() && !toolbar->autoHideControlWindow()->isVisible() &&
@@ -3203,6 +3392,95 @@ void recordingToolbarAutoHideFollowsSession() {
     QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
 }
 
+void recordingTooltipWaitsForCaptureExclusion() {
+    using adqt::widgets::AdTooltip;
+    AdTooltip::installApplicationTooltips();
+    const snow_shot::storage::RecordingSettings settings;
+    const snow_shot::storage::ScreenshotUiSettings ui;
+    const auto delay = ui.toolbarTooltipDelay();
+    const auto startDelay = settings.startDelaySeconds();
+    const bool captureToolbar = settings.captureToolbarInRecording();
+    const auto restore = qScopeGuard([&] {
+        ui.setToolbarTooltipDelay(delay);
+        settings.setStartDelaySeconds(startDelay);
+        settings.setCaptureToolbarInRecording(captureToolbar);
+    });
+    require(settings.setCaptureToolbarInRecording(false) && settings.setStartDelaySeconds(0) &&
+                ui.setToolbarTooltipDelay(QStringLiteral("immediate")),
+            "exclude the recording toolbar and request tooltips on entry");
+
+    // Use real WindowServer IDs on Cocoa and model the same asynchronous path offscreen.
+    QHash<QWidget*, uint32_t> ids;
+    ScreenRecordingController controller(testEffectsSource);
+    if (QGuiApplication::platformName() != QStringLiteral("cocoa")) {
+        controller.setCaptureExclusionForTests(
+            true, [](QWidget*, bool) { return true; },
+            [&](QWidget* window) {
+                if (!ids.contains(window))
+                    ids.insert(window, static_cast<uint32_t>(ids.size() + 1));
+                return ids.value(window);
+            });
+    }
+    controller.open({40, 40, 320, 240});
+    controller.startRecording();
+    waitForRecording(controller);
+    auto* toolbar = palette()->window();
+    auto* guard = toolbar->findChild<adqt::widgets::AdPopupSurfaceGuard*>();
+    QPointer<adqt::widgets::AdButton> stop =
+        toolbar->findChild<adqt::widgets::AdButton*>(QStringLiteral("screenRecordingStop"));
+    require(guard && stop && stop->isVisible() && !stop->toolTip().isEmpty(),
+            "the live recording toolbar has a guarded Stop button");
+    QPointer<QWidget> tooltip;
+    QObject::connect(
+        guard, &adqt::widgets::AdPopupSurfaceGuard::surfaceRequested, &controller,
+        [&](QWidget* surface) { tooltip = surface; }, Qt::SingleShotConnection);
+    const auto hoverStop = [&] {
+        require(stop && stop->isVisible(), "Stop remains available while recording");
+        const QPoint center = stop->rect().center();
+        QEnterEvent enter(center, stop->mapTo(toolbar, center), stop->mapToGlobal(center));
+        QApplication::sendEvent(stop, &enter);
+    };
+    hoverStop();
+    require(tooltip && !tooltip->isVisible(), "the tooltip must wait for capture exclusion");
+    const auto tooltipId = [&] {
+        return snow_shot::platform::captureWindowId(tooltip).value_or(ids.value(tooltip));
+    };
+    const auto id = tooltipId();
+    const auto& required = lastCreatedSession->requiredWindows;
+    require(id && std::ranges::find(required, id) != required.end(),
+            "the tooltip stays hidden while its native ID awaits exclusion");
+    require(QTest::qWaitFor([&] { return !tooltip || tooltip->isVisible(); }) && tooltip && stop &&
+                tooltip->accessibleName() == stop->toolTip(),
+            "the same Stop tooltip must appear after acknowledgment without another hover");
+    const auto generation = lastCreatedSession->exclusionStatus.requested_generation;
+    QEvent leave(QEvent::Leave);
+    QApplication::sendEvent(stop, &leave);
+    require(QTest::qWaitFor([&] { return !tooltip || !tooltip->isVisible(); }),
+            "leaving Stop dismisses the tooltip");
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    palette()->recordingPauseRequested();
+    QCoreApplication::processEvents();
+    require(palette()->recordingSession().state() == ScreenshotToolPalette::RecordingState::Paused,
+            "the recording is paused with the tooltip hidden");
+    palette()->recordingResumeRequested();
+    QCoreApplication::processEvents();
+    require(palette()->recordingSession().state() ==
+                    ScreenshotToolPalette::RecordingState::Recording &&
+                tooltip && tooltip->internalWinId() && tooltipId() == id &&
+                std::ranges::find(required, id) != required.end(),
+            "resuming capture must still be able to discover the required tooltip window");
+    hoverStop();
+    require(tooltip && tooltip->isVisible() && tooltipId() == id &&
+                lastCreatedSession->exclusionStatus.requested_generation == generation,
+            "the acknowledged Stop tooltip reopens without another filter request");
+    palette()->recordingStopRequested();
+    waitForIdle(controller);
+    require(QTest::qWaitFor([&] { return !tooltip || !tooltip->internalWinId(); }),
+            "stopping recording releases the retained tooltip window");
+    palette()->recordingCloseRequested();
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+}
+
 void recordingCaptureExclusionWiring() {
     using snow_shot::storage::RecordingSettings;
     const RecordingSettings settings;
@@ -3220,6 +3498,10 @@ void recordingCaptureExclusionWiring() {
         for (int failure : {0, 1, 2}) {
             const bool fail = failure != 0;
             ScreenRecordingController controller(testEffectsSource);
+            if (QGuiApplication::platformName() == QStringLiteral("offscreen")) {
+                // Model a supported platform where the native exclusion request fails.
+                controller.setCaptureExclusionForTests(true, [](QWidget*, bool) { return false; });
+            }
             ErrorObserver observer(&controller);
             qApp->installEventFilter(&observer);
             controller.open({40, 40, 320, 240});
@@ -3304,9 +3586,8 @@ void recordingCaptureExclusionWiring() {
                             requestedSurfaces == (captureToolbar ? 0 : 1),
                         "late drawing popover inherits the recording toolbar capture policy");
                 if (QGuiApplication::platformName() == QStringLiteral("offscreen")) {
-                    require(drawingPopover->surfaceWidget()->isVisible() == captureToolbar,
-                            "unavailable native exclusion keeps drawing popup hidden; capture-on "
-                            "shows it");
+                    require(drawingPopover->surfaceWidget()->isVisible(),
+                            "drawing popup remains usable even when native exclusion fails");
                     if (!captureToolbar) {
                         auto* area = recordingAreaWindow();
                         auto* messages = area->findChild<adqt::widgets::AdMessage*>();
@@ -3846,7 +4127,11 @@ int nativeEffectsPreviewCapture() {
     background.setGeometry(area.geometry());
     background.show();
     RecordingEffectPreview preview(area);
-    preview.configure(region, region.size(), Qt::red, Qt::cyan, true);
+    preview.configure({.capture = region,
+                       .output = region.size(),
+                       .trail = Qt::red,
+                       .click = Qt::cyan,
+                       .keyboard = {.visible = true}});
     area.setInputMode(ScreenRecordingAreaWindow::InputMode::Drawing);
     area.show();
     area.raise();
@@ -3860,7 +4145,11 @@ int nativeEffectsPreviewCapture() {
         const QRect selected(targetBounds.topLeft() + QPoint(50, 50), QSize(641, 479));
         area.setRecordingRegion(selected);
         background.setGeometry(area.geometry());
-        preview.configure(selected.adjusted(0, 0, 1, 1), QSize(642, 480), Qt::red, Qt::cyan, true);
+        preview.configure({.capture = selected.adjusted(0, 0, 1, 1),
+                           .output = QSize(642, 480),
+                           .trail = Qt::red,
+                           .click = Qt::cyan,
+                           .keyboard = {.visible = true}});
         for (const auto mode : {ScreenRecordingAreaWindow::InputMode::PassThrough,
                                 ScreenRecordingAreaWindow::InputMode::Drawing,
                                 ScreenRecordingAreaWindow::InputMode::RegionEditing}) {
@@ -3925,7 +4214,8 @@ int nativeEffectsPreviewCapture() {
                 area.setInputMode(ScreenRecordingAreaWindow::InputMode::Drawing);
                 area.raise();
                 area.activateWindow();
-                preview.configure(capture, exportSize, Qt::transparent, Qt::transparent, true);
+                preview.configure(
+                    {.capture = capture, .output = exportSize, .keyboard = {.visible = true}});
                 preview.setEligible(true);
                 checkNative(waitUntil([&]() {
                                 auto* ready = area.findChild<QLabel*>(
@@ -3986,7 +4276,11 @@ int nativeEffectsPreviewCapture() {
     area.setRecordingRegion(region);
     background.setGeometry(area.geometry());
     area.setInputMode(ScreenRecordingAreaWindow::InputMode::Drawing);
-    preview.configure(region, region.size(), Qt::red, Qt::cyan, true);
+    preview.configure({.capture = region,
+                       .output = region.size(),
+                       .trail = Qt::red,
+                       .click = Qt::cyan,
+                       .keyboard = {.visible = true}});
     // Keep an annotation in the capture baseline; shutdown must preserve it exactly.
     checkNative(area.canvas()->setCanvasTool(SnowCanvasTool::Shape),
                 "native annotation tool must activate");
@@ -4168,7 +4462,13 @@ snow_recording_session_create_direct(const SnowCaptureDirectRecordingConfig* con
         sessionCreateEntered = true;
         gate.wait();
     }
+    require(config->temporary_directory_utf8 &&
+                QDir::isAbsolutePath(QString::fromUtf8(config->temporary_directory_utf8)),
+            "the encoder probe receives the resolved scratch directory");
     lastDirectConfig = *config;
+    lastDirectConfig.temporary_directory_utf8 = nullptr;
+    lastRecordingMicrophoneId = config->microphone_device_id_utf8;
+    lastDirectConfig.microphone_device_id_utf8 = nullptr;
     // The FFI receives native paths; compare captured destinations using Qt's path spelling.
     recordingOutputPath = QDir::fromNativeSeparators(QString::fromUtf8(config->output_file_utf8));
     liveSystemGain = config->system_audio_gain_db;
@@ -4365,24 +4665,29 @@ void snow_recording_session_destroy(SnowRecordingSession* recording) {
     if (completion)
         completion->set_value();
 }
-#ifdef Q_OS_MACOS
-struct SnowMacRecordingCancellation {
-    mutable std::atomic_bool canceled{false};
+struct SnowRecordingCancellation {
+    std::shared_ptr<std::atomic_bool> canceled;
 };
-SnowMacRecordingCancellation* snow_recording_macos_cancellation(const SnowRecordingSession*) {
-    return new SnowMacRecordingCancellation;
+SnowRecordingCancellation*
+snow_recording_session_cancellation(const SnowRecordingSession* session) {
+    return new SnowRecordingCancellation{session->canceled};
 }
-void snow_recording_macos_cancel(const SnowMacRecordingCancellation* token) {
-    if (token && !token->canceled.exchange(true))
+void snow_recording_cancellation_cancel(const SnowRecordingCancellation* token) {
+    if (token && !token->canceled->exchange(true))
         ++startupCancellations;
 }
-void snow_recording_macos_cancellation_destroy(SnowMacRecordingCancellation* token) {
+void snow_recording_cancellation_destroy(SnowRecordingCancellation* token) {
     delete token;
 }
-#endif
-uint8_t snow_recording_session_start(SnowRecordingSession*) {
+uint8_t snow_recording_session_start(SnowRecordingSession* session) {
     ++starts;
-    return failStartOperation ? 0 : 1;
+    if (const auto gate = microphoneOpenGate; gate.valid()) {
+        microphoneOpenEntered = true;
+        gate.wait();
+        if (!session->canceled->load())
+            microphoneFallbackAttempted = true;
+    }
+    return failStartOperation || session->canceled->load() ? 0 : 1;
 }
 uint8_t snow_recording_session_pause(SnowRecordingSession*) {
     return 1;
@@ -4656,19 +4961,36 @@ uint8_t snow_recording_session_follow_snapshot(const SnowRecordingSession* sessi
     *snapshot = session->follow;
     return 1;
 }
-uint8_t snow_recording_session_request_exclusions(SnowRecordingSession*,
-                                                  const SnowCaptureExclusions*, const uint32_t*,
-                                                  uint32_t, uint64_t* generation) {
-    *generation = 1;
+uint8_t snow_recording_session_request_exclusions(SnowRecordingSession* session,
+                                                  const SnowCaptureExclusions* exclusions,
+                                                  const uint32_t* required, uint32_t count,
+                                                  uint64_t* generation) {
+    require(exclusions->window_count == count &&
+                std::equal(required, required + count, exclusions->windows),
+            "every live recording surface must be in the required filter snapshot");
+    session->requiredWindows.assign(required, required + count);
+    *generation = session->exclusionStatus.requested_generation + 1;
+    session->exclusionStatus = {*generation, *generation, 0};
     return 1;
 }
-uint8_t snow_recording_session_exclusion_status(const SnowRecordingSession*,
+uint8_t snow_recording_session_exclusion_status(const SnowRecordingSession* session,
                                                 SnowRecordingExclusionStatus* status) {
-    *status = {1, 1, 0};
+    *status = session->exclusionStatus;
     return 1;
+}
+SnowRecordingResult snow_recording_enumerate_microphones(SnowRecordingMicrophoneCallback callback,
+                                                         void* context) {
+    if (microphoneConnected) {
+        callback(context, "usb-b", "USB microphone");
+        callback(context, "usb-a", "USB microphone");
+    }
+    ++microphoneEnumerations;
+    return SNOW_RECORDING_RESULT_OK;
 }
 SnowRecordingResult snow_recording_audio_monitor_create(uint32_t source, int32_t gain,
+                                                        const char* microphoneId,
                                                         SnowRecordingAudioMonitor** monitor) {
+    lastMonitorMicrophoneId = microphoneId;
     *monitor = new SnowRecordingAudioMonitorImpl{source, gain};
     ++audioMonitorCreates;
     ++audioMonitorsActive;
@@ -4757,9 +5079,9 @@ void webcamPreviewRetainsFramesAcrossLayoutUpdates() {
     RecordingEffectPreview preview(area, std::make_unique<RecordingEffectTestSource>(state));
     SnowWebcam camera;
     const auto configure = [&](int size, const QPoint& offset, uint32_t shape, SnowWebcam* source) {
-        preview.configure(area.recordingRegion(), QSize(640, 480), Qt::transparent, Qt::transparent,
-                          false, 500, QColor(0, 0, 0, 204), Qt::white, 64, Qt::transparent, false,
-                          41, 0, QColor(22, 119, 255), 12, source, size, shape, offset);
+        preview.configure(
+            {.capture = area.recordingRegion(), .output = QSize(640, 480), .webcam = source},
+            {.size = size, .shape = shape, .offset = offset});
     };
     area.show();
     configure(150, QPoint(48, 48), 0, &camera);
@@ -5409,9 +5731,42 @@ void recordingSettingsDialog() {
                 "recording preferences must keep descriptions out of the compact form rows");
     }
     const int apiModeCount = form->field(QStringLiteral("screen-recording.api-mode")) ? 1 : 0;
-    // Video/audio (5), animation (3), encoding (3), capture (1).
-    require(form->items().size() == expectedCount && expectedCount == 12 + apiModeCount,
+    if (!snow_shot::platform::supportsWindowCaptureExclusion()) {
+        require(
+            !form->field(QStringLiteral("screen-recording.capture-toolbar")) &&
+                form->items().size() == 12 + apiModeCount &&
+                !registry.field(QStringLiteral("screen-recording.capture-toolbar")) &&
+                !registry.field(QStringLiteral("screenshot.capture-ui-in-scrolling-screenshot")),
+            "unsupported capture settings are absent from the dialog and main settings");
+        modal->accept();
+        toolbarPalette->recordingCloseRequested();
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        const snow_shot::storage::ScreenshotSettings screenshot;
+        snow_shot::presentation::GlobalShortcutManager shortcuts;
+        settings::BuiltInSettingsBackend backend(shortcuts);
+        require(saved.setCaptureToolbarInRecording(false) &&
+                    screenshot.setCaptureUiInScrollingScreenshot(false) &&
+                    backend.resetSection(settings::SettingsSectionReset::ScreenRecordingCapture) &&
+                    backend.resetSection(settings::SettingsSectionReset::ScreenshotCapture) &&
+                    !saved.captureToolbarInRecording() &&
+                    !screenshot.captureUiInScrollingScreenshot(),
+                "resetting visible capture settings preserves hidden preferences");
+        return;
+    }
+    // Video/audio (6), animation (3), encoding (3), capture (1).
+    require(form->items().size() == expectedCount && expectedCount == 13 + apiModeCount,
             "recording popup must contain exactly the requested settings categories");
+    auto* microphone =
+        form->findChild<AdSelect*>(QStringLiteral("screen-recording.microphone-device"));
+    require(microphone && QTest::qWaitFor([&] { return microphone->options().size() == 3; }),
+            "the dialog lists the default and both connected microphones");
+    require(microphone->currentIndex() == 0 && saved.microphoneDeviceId().isEmpty() &&
+                microphone->options().first().label == QStringLiteral("Default device"),
+            "a fresh installation selects the system default first");
+    require(microphone->options()[1].value == QByteArrayLiteral("usb-a") &&
+                microphone->options()[2].value == QByteArrayLiteral("usb-b") &&
+                microphone->options()[1].label != microphone->options()[2].label,
+            "identically named microphones remain selectable by their opaque IDs");
     auto* recordingToolbar = qobject_cast<ScreenRecordingToolbarWindow*>(toolbarPalette->window());
     require(recordingToolbar != nullptr, "recording settings have their recording toolbar");
     const QRect toolbarMonitor = recordingToolbar->screen()->geometry();
@@ -5446,6 +5801,12 @@ void recordingSettingsDialog() {
             "install recording settings translations");
     QCoreApplication::processEvents();
     require(modal->windowTitle() == QStringLiteral("Translated: Screen recording settings") &&
+                form->field(QStringLiteral("screen-recording.microphone-device"))->label() ==
+                    QStringLiteral("Translated: Microphone device") &&
+                microphone->options().first().label ==
+                    QStringLiteral("Translated: Default device") &&
+                microphone->placeholder() == microphone->options().first().label &&
+                microphone->options()[1].label == QStringLiteral("USB microphone (1)") &&
                 form->field(QStringLiteral("screen-recording.audio-quality"))->label() ==
                     QStringLiteral("Translated: Audio quality") &&
                 form->field(QStringLiteral("screen-recording.audio-quality"))->tooltipText() ==
@@ -5474,12 +5835,14 @@ void recordingSettingsDialog() {
     auto* encoderRow = form->field(QStringLiteral("screen-recording.encoder"));
     auto* presetRow = form->field(QStringLiteral("screen-recording.encoding-preset"));
     auto* exportRow = form->field(QStringLiteral("screen-recording.export-encoding-preset"));
+    auto* microphoneRow = form->field(QStringLiteral("screen-recording.microphone-device"));
     auto* audioRow = form->field(QStringLiteral("screen-recording.audio-quality"));
     auto* tracksRow = form->field(QStringLiteral("screen-recording.separate-audio-tracks"));
     require(items.indexOf(encoderRow) == items.indexOf(videoRow) + 1 &&
                 items.indexOf(presetRow) == items.indexOf(encoderRow) + 1 &&
                 items.indexOf(exportRow) == items.indexOf(presetRow) + 1 &&
-                items.indexOf(audioRow) == items.indexOf(exportRow) + 1 &&
+                items.indexOf(microphoneRow) == items.indexOf(exportRow) + 1 &&
+                items.indexOf(audioRow) == items.indexOf(microphoneRow) + 1 &&
                 items.indexOf(tracksRow) == items.indexOf(audioRow) + 1 &&
                 videoRow->geometry().bottom() < encoderRow->geometry().top() &&
                 videoRow->geometry().left() == encoderRow->geometry().left() &&
@@ -5490,8 +5853,13 @@ void recordingSettingsDialog() {
                 encoderRow->geometry().left() == exportRow->geometry().left() &&
                 encoderRow->geometry().width() == exportRow->geometry().width() &&
                 exportRow->geometry().bottom() < audioRow->geometry().top() &&
-                audioRow->geometry().right() < tracksRow->geometry().left() &&
-                audioRow->geometry().top() == tracksRow->geometry().top(),
+                microphoneRow->geometry().right() < audioRow->geometry().left() &&
+                microphoneRow->geometry().top() == audioRow->geometry().top() &&
+                tracksRow->geometry().top() > audioRow->geometry().bottom() &&
+                tracksRow->geometry().left() == microphoneRow->geometry().left() &&
+                tracksRow->geometry().width() == microphoneRow->geometry().width() &&
+                items.at(items.indexOf(tracksRow) + 1)->geometry().top() >
+                    tracksRow->geometry().bottom(),
             "video quality stays above the encoder, export preset and audio rows");
     for (int index = 0; index < items.size(); ++index) {
         require(form->rect().contains(items[index]->geometry()),
@@ -5521,6 +5889,32 @@ void recordingSettingsDialog() {
         require(control != nullptr, "recording select must exist");
         control->setCurrentValue(value);
     };
+    const auto refreshDevices = [&](bool connected) {
+        microphoneConnected = connected;
+        const int before = microphoneEnumerations;
+        microphone->popupOpening();
+        require(QTest::qWaitFor(
+                    [&] { return microphoneEnumerations > before && !microphone->loading(); }),
+                "reopening the dropdown completes a fresh microphone query");
+    };
+    select("screen-recording.microphone-device", QByteArrayLiteral("usb-b"));
+    require(saved.microphoneDeviceId() == QStringLiteral("usb-b") && microphoneEnumerations == 1,
+            "saving an input and unrelated settings changes do not scan for devices");
+    refreshDevices(false);
+    require(microphone->options().size() == 1 && microphone->currentIndex() == -1 &&
+                microphone->lineEdit()->text().isEmpty() &&
+                microphone->lineEdit()->placeholderText() == microphone->options().first().label &&
+                saved.microphoneDeviceId() == QStringLiteral("usb-b"),
+            "a missing microphone shows the default label without changing storage");
+    refreshDevices(true);
+    require(microphone->currentValue() == QByteArrayLiteral("usb-b"),
+            "a returning input restores the preferred selection");
+    refreshDevices(false);
+    microphone->setCurrentIndex(0);
+    require(saved.microphoneDeviceId().isEmpty(),
+            "the explicit default can clear a missing device preference");
+    refreshDevices(true);
+    select("screen-recording.microphone-device", QByteArrayLiteral("usb-a"));
     select("screen-recording.audio-quality", QStringLiteral("highest"));
     select("screen-recording.clarity", QStringLiteral("4k"));
     select("screen-recording.frame-rate", 60);
@@ -5563,6 +5957,7 @@ void recordingSettingsDialog() {
             saved.exportEncodingPreset() == QStringLiteral("veryslow") &&
             saved.videoQuality() == 65 && saved.mouseEffectsFrameRate() == 85 &&
             !saved.loopAnimatedImages() && saved.separateAudioTracks() &&
+            saved.microphoneDeviceId() == QStringLiteral("usb-a") &&
             !saved.captureToolbarInRecording() && saved.audioQuality() == QStringLiteral("highest"),
         "every recording popup editor must persist through the shared settings backend");
     require(saved.setFrameRate(30) && saved.setAudioQuality(QStringLiteral("medium")),
@@ -5627,6 +6022,11 @@ void recordingSettingsDialog() {
     button->click();
     modal = controller.findChild<AdModal*>(QStringLiteral("screenRecordingSettingsModal"));
     require(modal != nullptr && modal->isOpen(), "recording settings must reopen after dismissal");
+    auto* restored = modal->contentWidget()->findChild<AdSelect*>(
+        QStringLiteral("screen-recording.microphone-device"));
+    require(restored && QTest::qWaitFor(
+                            [&] { return restored->currentValue() == QByteArrayLiteral("usb-a"); }),
+            "reopening preferences restores the saved microphone after enumeration");
     requireModalCenteredOnArea(modal, modal->ownerWindow()->frameGeometry(),
                                modal->ownerWindow()->screen());
     require(modal->contentWidget()
@@ -8911,6 +9311,21 @@ void recordingChooseAtExportTests(const QString& directory) {
                         !popover->arrowVisible() && slider && slider->minimum() == 0 &&
                         slider->maximum() == 200 && slider->value() == 100,
                     "volume uses the toolbar's labeled numeric slider with the full audio range");
+            const auto adjustVolume = [](QWidget* target, int angle) {
+                const QPointF center = target->rect().center();
+                QWheelEvent wheel(center, target->mapToGlobal(center), {}, {0, angle}, Qt::NoButton,
+                                  Qt::NoModifier, Qt::NoScrollPhase, false);
+                wheel.ignore();
+                QApplication::sendEvent(target, &wheel);
+                require(wheel.isAccepted(), "the volume control consumes wheel input");
+            };
+            adjustVolume(slider, 240);
+            require(slider->value() == 102 && volume->accessibleDescription() == u"102%" &&
+                        clipPreviewVolume == 102,
+                    "the detached slider commits coalesced volume steps");
+            adjustVolume(volume, -240);
+            require(slider->value() == 100 && clipPreviewVolume == 100,
+                    "the volume trigger keeps its open slider in sync");
             const auto sendSliderPointer = [](AdSlider* target, QEvent::Type type,
                                               const QPoint& pos) {
                 const auto buttons =
@@ -9299,6 +9714,9 @@ void recordingTrimmingTests(const QString& directory, bool uiOnly = false) {
     visualHost.resize(range.size() + QSize(96, 96));
     visualHost.show();
     range.show();
+    require(snow_shot::tests::showsToolbarTooltip(first) &&
+                snow_shot::tests::showsToolbarTooltip(end),
+            "both trim handles show their timecodes as arrowless labels");
     speed->setFocus(Qt::TabFocusReason);
     QKeyEvent openSpeed(QEvent::KeyPress, Qt::Key_Down, Qt::NoModifier);
     QApplication::sendEvent(speed->lineEdit(), &openSpeed);
@@ -10586,8 +11004,9 @@ void recordingKeyboardFiltersPropagate() {
     prepareWebcamSettings(false);
     const RecordingSettings settings;
     require(settings.recordNumberKeys() && settings.recordLettersAndSymbols() &&
-                settings.recordControlKeys() && settings.preserveKeyboardShortcuts(),
-            "all keyboard filter defaults must be enabled");
+                settings.recordControlKeys() && settings.preserveKeyboardShortcuts() &&
+                !settings.mergeConsecutiveText(),
+            "keyboard filters default on and merging defaults off");
     require(settings.setShowKeyboard(true) && settings.setDeleteFilesOnRecordingClose(true) &&
                 settings.setRecordNumberKeys(false) && settings.setRecordControlKeys(false),
             "prepare persisted keyboard filters");
@@ -10598,11 +11017,19 @@ void recordingKeyboardFiltersPropagate() {
         require(state && QTest::qWaitFor([&] { return state->active; }) &&
                     !state->recordNumberKeys && state->recordLettersAndSymbols &&
                     !state->recordControlKeys && state->preserveKeyboardShortcuts &&
-                    !palette()->recordingRecordNumberKeys() &&
-                    palette()->recordingRecordLettersAndSymbols() &&
-                    !palette()->recordingRecordControlKeys() &&
-                    palette()->recordingPreserveKeyboardShortcuts(),
+                    !palette()->recordingKeyboardOptions().recordNumberKeys &&
+                    palette()->recordingKeyboardOptions().recordLettersAndSymbols &&
+                    !palette()->recordingKeyboardOptions().recordControlKeys &&
+                    palette()->recordingKeyboardOptions().preserveKeyboardShortcuts &&
+                    !palette()->recordingKeyboardOptions().mergeConsecutiveText &&
+                    !state->mergeConsecutiveText,
                 "stored keyboard filters reach the palette and idle preview");
+        const auto initial = state->generation;
+        palette()->recordingMergeConsecutiveTextChanged(true);
+        require(QTest::qWaitFor([&] { return state->generation > initial; }) &&
+                    state->mergeConsecutiveText && settings.mergeConsecutiveText() &&
+                    palette()->recordingKeyboardOptions().mergeConsecutiveText,
+                "text merging alone reconfigures the preview and persists");
         const auto generation = state->generation;
         palette()->recordingRecordNumberKeysChanged(true);
         palette()->recordingRecordLettersAndSymbolsChanged(false);
@@ -10619,8 +11046,9 @@ void recordingKeyboardFiltersPropagate() {
         require(lastDirectConfig.record_number_keys == 1 &&
                     lastDirectConfig.record_letters_and_symbols == 0 &&
                     lastDirectConfig.record_control_keys == 1 &&
-                    lastDirectConfig.preserve_keyboard_shortcuts == 0,
-                "manual startup snapshots all four keyboard filters");
+                    lastDirectConfig.preserve_keyboard_shortcuts == 0 &&
+                    lastDirectConfig.merge_consecutive_text == 1,
+                "manual startup snapshots keyboard filters and merging");
         palette()->recordingCloseRequested();
         waitForIdle(controller);
         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
@@ -10640,7 +11068,8 @@ void recordingKeyboardFiltersPropagate() {
                                   {QStringLiteral("record_number_keys"), false},
                                   {QStringLiteral("record_letters_and_symbols"), true},
                                   {QStringLiteral("record_control_keys"), false},
-                                  {QStringLiteral("preserve_keyboard_shortcuts"), true}};
+                                  {QStringLiteral("preserve_keyboard_shortcuts"), true},
+                                  {QStringLiteral("merge_consecutive_text"), false}};
         require(controller.startAutomation({40, 40, 320, 240}, options, &error),
                 "automation accepts keyboard filter overrides");
         waitForRecording(controller);
@@ -10649,18 +11078,21 @@ void recordingKeyboardFiltersPropagate() {
         require(lastDirectConfig.record_number_keys == 0 &&
                     lastDirectConfig.record_letters_and_symbols == 1 &&
                     lastDirectConfig.record_control_keys == 0 &&
-                    lastDirectConfig.preserve_keyboard_shortcuts == 1,
+                    lastDirectConfig.preserve_keyboard_shortcuts == 1 &&
+                    lastDirectConfig.merge_consecutive_text == 0,
                 "direct and playback automation pass all keyboard overrides to capture");
-        require(!palette()->recordingRecordNumberKeys() &&
-                    palette()->recordingRecordLettersAndSymbols() &&
-                    !palette()->recordingRecordControlKeys() &&
-                    palette()->recordingPreserveKeyboardShortcuts(),
-                "automation synchronizes keyboard filter controls");
+        require(!palette()->recordingKeyboardOptions().recordNumberKeys &&
+                    palette()->recordingKeyboardOptions().recordLettersAndSymbols &&
+                    !palette()->recordingKeyboardOptions().recordControlKeys &&
+                    palette()->recordingKeyboardOptions().preserveKeyboardShortcuts &&
+                    !palette()->recordingKeyboardOptions().mergeConsecutiveText,
+                "automation synchronizes keyboard options");
         require(!actual.value(QStringLiteral("record_number_keys")).toBool() &&
                     actual.value(QStringLiteral("record_letters_and_symbols")).toBool() &&
                     !actual.value(QStringLiteral("record_control_keys")).toBool() &&
-                    actual.value(QStringLiteral("preserve_keyboard_shortcuts")).toBool(),
-                "automation reports all four keyboard filter overrides");
+                    actual.value(QStringLiteral("preserve_keyboard_shortcuts")).toBool() &&
+                    actual.value(QStringLiteral("merge_consecutive_text")) == false,
+                "automation reports the keyboard overrides");
         const auto current = preferences();
         for (auto it = current.cbegin(); it != current.cend(); ++it) {
             if (saved.value(it.key()) != it.value())
@@ -10669,6 +11101,214 @@ void recordingKeyboardFiltersPropagate() {
         require(current == saved, "automation keyboard filters must not overwrite preferences");
         require(controller.controlAutomation(QStringLiteral("close"), {}, &error),
                 "close the keyboard filter automation fixture");
+        waitForIdle(controller);
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    }
+}
+
+void recordingKeyboardOptionsAreSessionScoped() {
+    namespace prefs = snow_shot::presentation::settings;
+    prepareWebcamSettings(false);
+    const snow_shot::storage::RecordingSettings settings;
+    require(settings.setMergeConsecutiveText(false) &&
+                settings.setDeleteFilesOnRecordingClose(true),
+            "prepare manual keyboard preferences");
+    const QRect region(40, 40, 320, 240);
+    const QJsonObject overrides{{QStringLiteral("show_keyboard"), true},
+                                {QStringLiteral("merge_consecutive_text"), true}};
+    ScreenRecordingController controller(testEffectsSource);
+    const auto original = controller.automationState();
+    bool checkedInput = false;
+    controller.setPermissionCheck([&](bool, bool, bool input, bool) {
+        checkedInput = input;
+        return false;
+    });
+    QString error;
+    require(!controller.startAutomation(region, overrides, &error) && checkedInput &&
+                error == QStringLiteral("permission_required") &&
+                controller.automationState() == original,
+            "a denied request checks the candidate and leaves the entire selection unchanged");
+    controller.setPermissionCheck({});
+    controller.open(region);
+    require(!palette()->recordingKeyboardOptions().visible &&
+                !palette()->recordingKeyboardOptions().mergeConsecutiveText,
+            "a denied request leaves the manual toolbar unchanged");
+    controller.startRecording();
+    waitForRecording(controller);
+    require(!lastDirectConfig.show_keyboard && !lastDirectConfig.merge_consecutive_text,
+            "a denied request cannot enable keystroke capture in a later manual recording");
+    const auto closeManual = [&] {
+        palette()->recordingCloseRequested();
+        waitForIdle(controller);
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    };
+    closeManual();
+
+    require(controller.startAutomation(region, overrides, &error), "start with keyboard overrides");
+    waitForRecording(controller);
+    require(lastDirectConfig.show_keyboard && lastDirectConfig.merge_consecutive_text &&
+                !settings.showKeyboard() && !settings.mergeConsecutiveText(),
+            "only the automated session uses its overrides");
+    require(settings.setShowKeyboard(true) && settings.setRecordNumberKeys(false) &&
+                palette()->recordingKeyboardOptions().recordNumberKeys,
+            "external preferences cannot change the active automation selection");
+    require(controller.controlAutomation(QStringLiteral("close"), {}, &error),
+            "close the automated keyboard recording");
+    waitForIdle(controller);
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+
+    controller.open(region);
+    auto state = effectSources.back().lock();
+    require(state && QTest::qWaitFor([&] { return state->active; }) &&
+                !state->mergeConsecutiveText && !state->recordNumberKeys &&
+                !palette()->recordingKeyboardOptions().mergeConsecutiveText &&
+                !palette()->recordingKeyboardOptions().recordNumberKeys,
+            "manual reopen restores the latest preferences before preview");
+    palette()->recordingMergeConsecutiveTextChanged(true);
+    require(QTest::qWaitFor([&] { return state->mergeConsecutiveText; }),
+            "preview shows the changed preference before reset");
+    snow_shot::presentation::GlobalShortcutManager shortcuts;
+    prefs::BuiltInSettingsBackend backend(shortcuts);
+    require(backend.resetSection(prefs::SettingsSectionReset::ScreenRecordingActionToolbar) &&
+                !settings.mergeConsecutiveText() &&
+                palette()->recordingKeyboardOptions() ==
+                    snow_shot::presentation::RecordingKeyboardOptions{.visible = true} &&
+                QTest::qWaitFor(
+                    [&] { return !state->mergeConsecutiveText && state->recordNumberKeys; }),
+            "reset refreshes all keyboard options in the open toolbar and preview");
+    controller.startRecording();
+    waitForRecording(controller);
+    require(!lastDirectConfig.merge_consecutive_text && lastDirectConfig.record_number_keys,
+            "manual capture uses the reset preferences");
+    require(settings.setMergeConsecutiveText(true) &&
+                !palette()->recordingKeyboardOptions().mergeConsecutiveText,
+            "active manual recording retains its keyboard snapshot");
+    closeManual();
+    controller.open(region);
+    require(palette()->recordingKeyboardOptions().mergeConsecutiveText,
+            "edits during capture apply to the next manual session");
+    closeManual();
+}
+
+void discardDuringMicrophoneOpenCancelsFallback() {
+    const snow_shot::storage::RecordingSettings settings;
+    const bool previous = settings.deleteFilesOnRecordingClose();
+    require(settings.setDeleteFilesOnRecordingClose(true) && settings.setStartDelaySeconds(0) &&
+                settings.setMicrophoneEnabled(true) &&
+                settings.setMicrophoneDeviceId(QStringLiteral("blocked")),
+            "prepare a recording with a preferred microphone and discard on close");
+    std::promise<void> release;
+    microphoneOpenGate = release.get_future().share();
+    const int before = startupCancellations;
+    ScreenRecordingController controller(testEffectsSource);
+    controller.open(QRect(10, 10, 320, 240));
+    controller.startRecording();
+    require(QTest::qWaitFor([] { return microphoneOpenEntered.load(); }),
+            "the native worker waits inside microphone startup");
+    palette()->recordingCloseRequested();
+    require(startupCancellations == before + 1 && !controller.isOpen(),
+            "discard signals the independent cancellation handle while start is blocked");
+    release.set_value();
+    waitForIdle(controller);
+    microphoneOpenGate = {};
+    require(!microphoneFallbackAttempted && settings.setDeleteFilesOnRecordingClose(previous),
+            "closing a blocked input cannot initiate a new default microphone acquisition");
+}
+
+void microphonePreviewAfterAutomationUsesSavedDevice() {
+    const snow_shot::storage::RecordingSettings settings;
+    require(settings.setMicrophoneEnabled(true) && settings.setStartDelaySeconds(0) &&
+                settings.setAutoExitAfterRecordingEnds(false) &&
+                settings.setMicrophoneDeviceId(QStringLiteral("usb-a")),
+            "prepare the microphone for an automated recording");
+    ScreenRecordingController controller(testEffectsSource);
+    QString error;
+    require(controller.startAutomation({40, 40, 320, 240}, {}, &error),
+            "start an automated recording with the saved microphone");
+    waitForRecording(controller);
+    require(lastRecordingMicrophoneId == "usb-a" && settings.setMicrophoneDeviceId({}),
+            "select the default microphone while automation owns the recording");
+    require(controller.controlAutomation(QStringLiteral("stop"), {}, &error),
+            "stop automation without closing the recording window");
+    waitForIdle(controller);
+
+    auto* microphone = palette()->recordingAudioGainPopover(true);
+    microphone->popover()->setPopupLayerMode(adqt::widgets::AdPopover::PopupLayerMode::InWindow);
+    const int before = audioMonitorCreates;
+    microphone->openAndFocus();
+    require(QTest::qWaitFor([before] { return audioMonitorCreates > before; }) &&
+                lastMonitorMicrophoneId.isEmpty(),
+            "the first idle preview uses the preference saved during automation");
+    require(settings.setMicrophoneDeviceId(QStringLiteral("usb-b")) &&
+                QTest::qWaitFor([] { return lastMonitorMicrophoneId == "usb-b"; }),
+            "a manual selection after automation replaces the open microphone preview");
+
+    controller.startRecording();
+    waitForRecording(controller);
+    require(lastRecordingMicrophoneId == "usb-b" && audioMonitorsActive == 0,
+            "the manual recording takes over the microphone that was previewed");
+    palette()->recordingCloseRequested();
+    waitForIdle(controller);
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+}
+
+void keyboardEditsAfterAutomationRestoreManualOptions() {
+    const snow_shot::storage::RecordingSettings settings;
+    // Switching off can change the saved value or match it without emitting valueChanged.
+    for (const bool savedVisibility : {true, false}) {
+        prepareWebcamSettings(false);
+        require(settings.setShowKeyboard(savedVisibility) &&
+                    settings.setMergeConsecutiveText(false) &&
+                    settings.setDeleteFilesOnRecordingClose(true),
+                "prepare manual preferences for an automated recording");
+        ScreenRecordingController controller(testEffectsSource);
+        const QJsonObject overrides{{QStringLiteral("show_keyboard"), true},
+                                    {QStringLiteral("merge_consecutive_text"), true},
+                                    {QStringLiteral("show_cursor"), true}};
+        bool editedDuringStart = false;
+        controller.setPermissionCheck([&](bool, bool, bool, bool notify) {
+            if (notify && !editedDuringStart) {
+                // A permission prompt can dispatch UI events before the controller is busy.
+                editedDuringStart = true;
+                palette()->recordingKeyboardVisibleChanged(false);
+            }
+            return true;
+        });
+        QString error;
+        require(controller.startAutomation({40, 40, 320, 240}, overrides, &error),
+                "start an automated recording with the keyboard visible");
+        controller.setPermissionCheck({});
+        waitForRecording(controller);
+        require(editedDuringStart && settings.showKeyboard() == savedVisibility &&
+                    lastDirectConfig.show_keyboard && lastDirectConfig.merge_consecutive_text,
+                "edits during permission checks cannot take ownership of the automated start");
+        palette()->recordingKeyboardVisibleChanged(false);
+        require(settings.showKeyboard() == savedVisibility &&
+                    palette()->recordingKeyboardOptions().visible,
+                "edits during capture cannot change the automated session or preferences");
+        require(controller.controlAutomation(QStringLiteral("stop"), {}, &error),
+                "stop automation without closing the recording window");
+        waitForIdle(controller);
+        const auto preview = effectSources.back().lock();
+        auto* button = palette()->findChild<adqt::widgets::AdButton*>(
+            QStringLiteral("screenRecordingShowKeyboard"));
+        require(button && button->isEnabled() && preview &&
+                    QTest::qWaitFor([&] { return preview->active && preview->showKeyboard; }) &&
+                    controller.automationState().value(QStringLiteral("automated")).toBool(),
+                "the idle window retains the automated preview until a manual edit");
+
+        button->click();
+        require(!controller.automationState().value(QStringLiteral("automated")).toBool() &&
+                    !settings.showKeyboard() && !palette()->recordingKeyboardOptions().visible &&
+                    !palette()->recordingKeyboardOptions().mergeConsecutiveText &&
+                    !palette()->recordingCursorVisible() && !preview->active,
+                "the first manual edit stops keyboard preview and releases automation overrides");
+        controller.startRecording();
+        waitForRecording(controller);
+        require(!lastDirectConfig.show_keyboard && !lastDirectConfig.merge_consecutive_text &&
+                    !lastDirectConfig.show_cursor,
+                "the next manual recording uses the edit and the other saved preferences");
+        palette()->recordingCloseRequested();
         waitForIdle(controller);
         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
     }
@@ -10690,25 +11330,74 @@ void recordingFollowAreaExclusionTests() {
         for (const bool excludeSucceeds : {false, true}) {
             QVector<QWidget*> excluded;
             QVector<QWidget*> restored;
+            QHash<QWidget*, uint32_t> identities;
             ScreenRecordingController controller(testEffectsSource);
-            controller.setCaptureExclusionSetterForTests([&](QWidget* window, bool enabled) {
-                (enabled ? excluded : restored).push_back(window);
-                return !enabled || excludeSucceeds;
-            });
+            controller.setCaptureExclusionForTests(
+                true,
+                [&](QWidget* window, bool enabled) {
+                    (enabled ? excluded : restored).push_back(window);
+                    return !enabled || excludeSucceeds;
+                },
+                [&](QWidget* window) -> std::optional<uint32_t> {
+                    const auto it = identities.constFind(window);
+                    if (it == identities.cend())
+                        return std::nullopt;
+                    return it.value();
+                });
             controller.open({40, 40, 320, 240});
             auto* area = recordingAreaWindow();
-            auto* toolbar = palette()->window();
+            auto* toolbar = qobject_cast<ScreenRecordingToolbarWindow*>(palette()->window());
+            require(toolbar, "follow capture requires the recording toolbar");
+            auto* edge = toolbar->autoHideControlWindow();
+            identities = {{area, 1}, {toolbar, 2}, {edge, 3}};
+#ifdef Q_OS_WIN
+            namespace composition = snow_shot::platform::windows::detail;
+            require(composition::allowsCaptureExclusionComposition(area) &&
+                        !composition::usesCaptureExclusionComposition(area),
+                    "the follow area must opt into composition without enabling it eagerly");
+#endif
             controller.startRecording();
             waitForRecording(controller);
             require(excluded.contains(area) && excluded.contains(toolbar) == !captureToolbar,
                     "area exclusion is attempted independently of toolbar capture");
+            const auto expectedIds = [&](uint32_t areaId) {
+                if (!excludeSucceeds)
+                    return std::vector<uint32_t>{};
+                std::vector<uint32_t> ids{areaId};
+                if (!captureToolbar)
+                    ids.insert(ids.end(), {2, 3});
+                std::sort(ids.begin(), ids.end());
+                return ids;
+            };
+            auto startupIds = lastExcludedWindows;
+            std::sort(startupIds.begin(), startupIds.end());
+            require(startupIds == expectedIds(1) &&
+                        lastCreatedSession->requiredWindows == expectedIds(1),
+                    "startup and the live filter share the same deterministic window IDs");
+            const auto warnings = area->findChildren<adqt::widgets::AdMessageHandle*>();
+            require(warnings.size() == (excludeSucceeds ? 0 : 1),
+                    "failed area exclusion warns once regardless of the toolbar preference");
             require(area->isVisible() && area->windowOpacity() == 1.0 && restored.isEmpty(),
                     "success and failure preserve the visible overlay and its active lease");
             const qsizetype attempts = excluded.count(area);
+            // Simulate the transient parents Qt clears when it replaces the area surface.
+            toolbar->windowHandle()->setTransientParent(nullptr);
+            edge->windowHandle()->setTransientParent(nullptr);
+            identities[area] = 4;
             area->captureSurfaceChanged();
             QCoreApplication::processEvents();
-            require(excluded.count(area) > attempts && area->isVisible(),
-                    "a replaced native area surface revalidates exclusion without hiding");
+            require(lastCreatedSession->requiredWindows == expectedIds(4),
+                    "the replacement filter retires the old area ID and keeps live controls");
+            require(excluded.count(area) == attempts + 1 && area->isVisible() &&
+                        toolbar->windowHandle()->transientParent() == area->windowHandle() &&
+                        edge->windowHandle()->transientParent() == area->windowHandle(),
+                    "area replacement must restore ownership and revalidate exclusion once");
+            edge->windowHandle()->setTransientParent(nullptr);
+            area->captureSurfaceChanged();
+            QCoreApplication::processEvents();
+            require(edge->windowHandle()->transientParent() == area->windowHandle() &&
+                        warnings == area->findChildren<adqt::widgets::AdMessageHandle*>(),
+                    "an orphaned edge control is reattached without repeating the warning");
             palette()->recordingStopRequested();
             waitForIdle(controller);
             require(restored.contains(area) == excludeSucceeds &&
@@ -11448,6 +12137,9 @@ void recordingFollowDisplayHandoff() {
     auto now = std::chrono::steady_clock::time_point{};
     ScreenRecordingController controller(testEffectsSource);
     controller.setFollowClockForTests([&] { return now; });
+    // Exercise the complete painted guide without an offscreen affinity failure
+    // placing an animated warning over the top border.
+    controller.setCaptureExclusionForTests(true, [](QWidget*, bool) { return true; });
     const QRect selected(firstBounds.topLeft() + QPoint(40, 40), QSize(320, 240));
     controller.open(selected);
     auto* area = recordingAreaWindow();
@@ -11617,6 +12309,8 @@ template <typename Application> int runRecordingControllerTests(Application& app
     }
 #ifdef Q_OS_WIN
     if (app.arguments().contains(QStringLiteral("--follow-area-native-only"))) {
+        recordingFollowAreaCompositionPreservesControls();
+        recordingFollowToolbarPopupExclusion();
         ScreenRecordingAreaWindow area;
         const QRect screen =
             ScreenshotGeometryMapper::physicalRectForScreen(*QGuiApplication::primaryScreen());
@@ -11625,7 +12319,7 @@ template <typename Application> int runRecordingControllerTests(Application& app
         area.setFollowCaptureActive(true);
         area.setRecordingState(ScreenshotToolPalette::RecordingState::Recording);
         return verifyFollowAreaCaptureExclusion(
-            area, [&] { area.setCaptureViewport(QRectF(selected.translated(60, 40))); });
+            area, [&] { area.setCaptureViewport(area.captureViewport().translated(60, 40)); });
     }
     if (app.arguments().contains(QStringLiteral("--toolbar-exclusion-stacking-only"))) {
         recordingCaptureExclusionPreservesToolbarStacking();
@@ -11791,6 +12485,44 @@ template <typename Application> int runRecordingControllerTests(Application& app
         recordingAutoExitAfterSuccessfulFinalization(true);
         return 0;
     }
+    if (app.arguments().contains(QStringLiteral("--microphone-only"))) {
+        const RecordingSettings settings;
+        microphoneConnected = false;
+        require(settings.setCaptureToolbarInRecording(true),
+                "avoid unrelated capture exclusion warnings");
+        for (const int delay : {0, 1}) {
+            require(settings.setMicrophoneEnabled(true) && settings.setStartDelaySeconds(delay) &&
+                        settings.setMicrophoneDeviceId(QStringLiteral("usb-a")),
+                    "prepare a preferred microphone before requesting a start");
+            ScreenRecordingController controller(testEffectsSource);
+            controller.open(QRect(10, 10, 320, 240));
+            controller.startRecording();
+            require(settings.setMicrophoneDeviceId(QStringLiteral("usb-b")),
+                    "change the preference before native startup runs");
+            waitForRecording(controller);
+            require(lastRecordingMicrophoneId == "usb-a",
+                    "queued and delayed recordings keep the input requested at Start");
+            require(!recordingAreaWindow()->findChild<adqt::widgets::AdMessageHandle*>() &&
+                        settings.microphoneDeviceId() == QStringLiteral("usb-b"),
+                    "starting with a missing microphone stays silent and preserves the preference");
+            require(microphoneEnumerations == 0 && audioLevelReads == 0 && audioMeterMask == 0,
+                    "starting a recording does not probe devices or activate the meter");
+            controller.stopRecordingAndCopy();
+            waitForIdle(controller);
+            controller.startRecording();
+            waitForRecording(controller);
+            require(lastRecordingMicrophoneId == "usb-b",
+                    "the next recording picks up the newer preference");
+            controller.stopRecordingAndCopy();
+            waitForIdle(controller);
+            palette()->recordingCloseRequested();
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        }
+        microphoneConnected = true;
+        discardDuringMicrophoneOpenCancelsFallback();
+        microphonePreviewAfterAutomationUsesSavedDevice();
+        return 0;
+    }
     if (app.arguments().contains(QStringLiteral("--audio-gain-only"))) {
         const auto waitFor = [](auto predicate) {
             QElapsedTimer deadline;
@@ -11803,6 +12535,7 @@ template <typename Application> int runRecordingControllerTests(Application& app
         };
         require(RecordingSettings().setMicrophoneEnabled(true) &&
                     RecordingSettings().setSystemAudioEnabled(true) &&
+                    RecordingSettings().setMicrophoneDeviceId(QStringLiteral("usb-a")) &&
                     RecordingSettings().setMicrophoneGainDb(-6) &&
                     RecordingSettings().setSystemAudioGainDb(9),
                 "recording audio fixture preferences save");
@@ -11822,10 +12555,15 @@ template <typename Application> int runRecordingControllerTests(Application& app
                     "recording UI reloads independent gain preferences");
             microphone->openAndFocus();
             waitFor([] { return audioMonitorCreates == 1; });
+            require(lastMonitorMicrophoneId == "usb-a",
+                    "the meter previews the preferred microphone");
             auto* slider =
                 microphone->popover()->contentWidget()->findChild<adqt::widgets::AdSlider*>(
                     QStringLiteral("recordingAudioGainSlider"));
             require(slider != nullptr, "microphone gain slider exists");
+            waitFor([&] { return slider->trackFillRatio() > 0; });
+            require(microphone->popover()->title().isEmpty(),
+                    "the microphone preview shows only the gain slider");
             slider->setValue(12);
             require(RecordingSettings().microphoneGainDb() == 12 && system->gainDb() == 9,
                     "gain changes save independently before recording");
@@ -11857,6 +12595,10 @@ template <typename Application> int runRecordingControllerTests(Application& app
             microphone->trigger()->click();
             slider->setValue(12);
             waitFor([offMonitorCreates] { return audioMonitorCreates == offMonitorCreates + 1; });
+            require(RecordingSettings().setMicrophoneDeviceId(QStringLiteral("usb-b")),
+                    "change the previewed microphone externally");
+            waitFor([offMonitorCreates] { return audioMonitorCreates == offMonitorCreates + 2; });
+            require(lastMonitorMicrophoneId == "usb-b", "an idle meter follows settings changes");
             holdAudioMonitorDestroy = true;
             const int oldStarts = starts;
             controller.startRecording();
@@ -11866,10 +12608,13 @@ template <typename Application> int runRecordingControllerTests(Application& app
             holdAudioMonitorDestroy = false;
             waitForRecording(controller);
             require(lastDirectConfig.system_audio_gain_db == 9 &&
+                        lastRecordingMicrophoneId == "usb-b" &&
                         lastDirectConfig.microphone_gain_db == 12 && audioMonitorsActive == 0,
                     "native configuration captures gains after preview retirement");
             microphone->openAndFocus();
-            waitFor([] { return audioMeterMask == 2; });
+            waitFor([] { return audioMeterMask == 2 && audioLevelReads > 0; });
+            require(slider->trackFillRatio() > 0 && microphone->popover()->title().isEmpty(),
+                    "the live microphone meter shows only the gain slider");
             QKeyEvent escapePress(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
             QApplication::sendEvent(slider, &escapePress);
             QKeyEvent escapeRelease(QEvent::KeyRelease, Qt::Key_Escape, Qt::NoModifier);
@@ -11980,12 +12725,29 @@ template <typename Application> int runRecordingControllerTests(Application& app
         return 0;
     }
     if (app.arguments().contains(QStringLiteral("--m4a-only"))) {
+        PathInputs inputs{temporary.path(), temporary.filePath(QStringLiteral("system"))};
+        inputs.packaged = false;
+        QFile marker(temporary.filePath(inputs.markerName));
+        require(marker.open(QIODevice::WriteOnly) && marker.write("portable") == 8,
+                "write portable recording fixture");
+        marker.close();
+        initializeStorageLayout(inputs);
+        const auto& paths = storageLayout();
+        // Unix keeps the runtime lock outside the portable device-state directory.
+        require(paths.portable() && QDir().mkpath(paths.deviceStateDirectory),
+                "prepare the portable recording fixture");
+        QFile blocked(paths.temporary);
+        require(blocked.open(QIODevice::WriteOnly), "block the portable hardware probe directory");
+        blocked.close();
         m4aRecordingLifecycle();
+        require(QFileInfo(blocked).isFile(),
+                "audio recording never prepares the hardware probe directory");
         return 0;
     }
     if (app.arguments().contains(QStringLiteral("--settings-dialog-only"))) {
         recordingSettingsDialog();
-        recordingActionToolbarPreferenceUpdatesOpenWindow();
+        if (snow_shot::platform::supportsWindowCaptureExclusion())
+            recordingActionToolbarPreferenceUpdatesOpenWindow();
         return 0;
     }
     if (app.arguments().contains(QStringLiteral("--color-sampling-only"))) {
@@ -12119,6 +12881,11 @@ template <typename Application> int runRecordingControllerTests(Application& app
                         !options.value(QStringLiteral("preserve_keyboard_shortcuts")).toBool(),
                         [](const QJsonValue& value) {
                             palette()->recordingPreserveKeyboardShortcutsChanged(value.toBool());
+                        });
+            checkOption(QStringLiteral("merge_consecutive_text"),
+                        !options.value(QStringLiteral("merge_consecutive_text")).toBool(),
+                        [](const QJsonValue& value) {
+                            palette()->recordingMergeConsecutiveTextChanged(value.toBool());
                         });
             checkOption(QStringLiteral("keyboard_size"), 96, [](const QJsonValue& value) {
                 palette()->recordingKeyboardSizeChanged(value.toInt());
@@ -12362,6 +13129,8 @@ template <typename Application> int runRecordingControllerTests(Application& app
     }
     if (app.arguments().contains(QStringLiteral("--keyboard-filter-only"))) {
         recordingKeyboardFiltersPropagate();
+        recordingKeyboardOptionsAreSessionScoped();
+        keyboardEditsAfterAutomationRestoreManualOptions();
         return 0;
     }
     if (app.arguments().contains(QStringLiteral("--effects-preview-only"))) {
@@ -12409,7 +13178,13 @@ template <typename Application> int runRecordingControllerTests(Application& app
     }
     if (app.arguments().contains(QStringLiteral("--capture-exclusion-only"))) {
         recordingPopupExclusionTests();
+        recordingTooltipWaitsForCaptureExclusion();
         recordingCaptureExclusionWiring();
+#ifdef Q_OS_WIN
+        recordingFollowToolbarPopupExclusion();
+        recordingControlsWhenExclusionUnavailable(false);
+        recordingControlsWhenExclusionUnavailable(true);
+#endif
         return 0;
     }
     if (app.arguments().contains(QStringLiteral("--toolbar-auto-hide-only"))) {

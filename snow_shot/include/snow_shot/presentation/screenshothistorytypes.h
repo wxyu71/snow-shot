@@ -40,7 +40,8 @@ struct ScreenshotHistoryEntry {
     QByteArray canvasHistory;
     QVector<ScreenshotHistoryDisplay> displays;
     std::optional<QImage> resultImage;
-    std::optional<snow_shot::storage::PreparedPngImage> preparedResultImage;
+    snow_shot::storage::CaptureHistoryResultLayout resultLayout = {};
+    std::optional<snow_shot::storage::PreparedPngPayload> preparedResultImage;
     snow_shot::storage::CaptureHistorySource source =
         snow_shot::storage::CaptureHistorySource::CopiedToClipboard;
     // Absent on entries restored from records persisted before the scrolling marker existed.

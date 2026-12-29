@@ -1,18 +1,22 @@
 #include "snow_shot/storage/settingsadapters.h"
+#include "snow_shot/storage/applicationstorage.h"
 #include "physical_key_test_support.h"
 #include "shortcut_layout_test_support.h"
 #include "snow_shot/presentation/components/shortcutkeyrow.h"
 #include "snow_shot/presentation/components/formfields.h"
+#include "snow_shot/presentation/windowcloseshortcut.h"
 #include "snow_shot/presentation/windowshortcutmanager.h"
 #include "snow_shot/presentation/wheeladjustmentcursor.h"
 #include "snow_shot/shortcuts/shortcutdisplayservice.h"
 #include "snow_shot/shortcuts/menuaccesskey.h"
+#include "snow_shot/shortcuts/localshortcutcontext.h"
 
 #include "snow_shot/presentation/components/infotooltipicon.h"
 #include "snow_shot/presentation/styles/mainwindowcomponenttoken.h"
 #include "snow_shot/presentation/styles/thememanager.h"
 #include "snow_shot/presentation/styles/actionrowstyle.h"
 
+#include "widgets/alert.h"
 #include "widgets/button.h"
 #include "widgets/button_style.h"
 #include "theme/theme.h"
@@ -36,6 +40,7 @@
 #include <QLabel>
 #include <QLayout>
 #include <QString>
+#include <QTemporaryDir>
 #include <QTranslator>
 #include <QVector>
 #include <QWheelEvent>
@@ -143,6 +148,8 @@ void shortcutPopupLayoutRemainsStable() {
                 "the shortcut editor must expose its content and panel");
         require(content->height() == content->sizeHint().height(),
                 "the shortcut controls must have their full height when the popup opens");
+        require(!content->findChild<adqt::widgets::AdAlert*>(),
+                "application shortcut dialogs must not show the global shortcut alert");
         const int openingHeight = panel->height();
         for (int stage = 0; stage < 6; ++stage) {
             QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
@@ -1057,16 +1064,19 @@ void recorderCapturesPhysicalKeysAndRejectsPhysicalDuplicates() {
     existing.physicalKeys.insert(platform, c);
     auto reserved = existing;
     reserved.portableText = QStringLiteral("Ctrl+Q");
-    require(snow_shot::storage::ScreenshotShortcutSettings::isReservedShortcut(reserved) &&
-                snow_shot::storage::ScreenshotShortcutSettings::isReservedShortcutAllowed(
-                    QStringLiteral("copy_to_clipboard"), reserved),
+    const auto allowed = [](QStringView key, const auto& binding) {
+        return shortcut_domain::canvasShortcutAllowed(key,
+                                                      shortcut_domain::resolveShortcut(binding));
+    };
+    require(!allowed(u"screenshot_shortcuts/print", reserved) &&
+                allowed(u"screenshot_shortcuts/copy_to_clipboard", reserved),
             "physical C must remain reserved for copy regardless of its recorded legend");
     reserved.portableText = QStringLiteral("Ctrl+C");
     reserved.physicalKeys[platform] = q;
-    require(!snow_shot::storage::ScreenshotShortcutSettings::isReservedShortcut(reserved),
+    require(allowed(u"screenshot_shortcuts/print", reserved),
             "a C legend at physical Q must not reserve the copy position");
-    require(!snow_shot::storage::ScreenshotShortcutSettings::isReservedShortcut(
-                shortcut_domain::ShortcutBinding{QStringLiteral("Num+.")}),
+    require(allowed(u"screenshot_shortcuts/print",
+                    shortcut_domain::ShortcutBinding{QStringLiteral("Num+.")}),
             "the keypad decimal key must remain distinct from the reserved period key");
 
     config.shortcuts = {existing};
@@ -1109,9 +1119,45 @@ void recorderCapturesPhysicalKeysAndRejectsPhysicalDuplicates() {
             "recording must replace the binding and attach the current physical key");
 }
 
+void globalShortcutInfoDismissalPersists(const QString& devicePath) {
+    using namespace adqt::widgets;
+    auto& storage = snow_shot::storage::ApplicationStorage::instance();
+    const auto scheme = styles::ThemeManager::instance().themeColorScheme();
+    const auto metric = styles::buildMainWindowComponentMetricToken(scheme);
+    for (const bool restarted : {false, true}) {
+        if (restarted) {
+            storage.shutdown();
+            require(storage.initialize({devicePath, devicePath, 60000}).success,
+                    "reopen storage on the same device");
+        }
+        ShortcutKeyRowConfig config;
+        config.title = restarted ? QStringLiteral("Pin window") : QStringLiteral("Screenshot");
+        ShortcutKeyRow row(config, scheme.metricAlias, metric);
+        row.show();
+        row.findChild<AdButton*>(QStringLiteral("shortcutKeyButton"))->click();
+        QApplication::processEvents();
+        auto* modal = row.findChild<AdModal*>();
+        auto* alert = row.findChild<AdAlert*>(QStringLiteral("globalShortcutInfoAlert"));
+        require(modal && modal->isOpen() && (alert != nullptr) == !restarted,
+                "one dismissal must hide the alert for other global actions after restart");
+        if (alert) {
+            auto* close = alert->findChild<QAbstractButton*>(QStringLiteral("ad-alert-close"));
+            require(close && close->isVisible(), "the alert must have a visible close button");
+            close->click();
+            require(alert->isHidden() && modal->isOpen() &&
+                        !snow_shot::storage::ScreenshotSettings()
+                             .scrollingInterfacePromptAcknowledged(),
+                    "closing the alert must leave the editor open and unrelated prompts unchanged");
+        }
+        modal->reject();
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    }
+}
+
 void globalRecorderRestoresRegistrationOnEveryExitPath() {
-    enum class Exit { Accept, Cancel, Hide, Close, Destroy };
-    for (const Exit exit : {Exit::Accept, Exit::Cancel, Exit::Hide, Exit::Close, Exit::Destroy}) {
+    enum class Exit { Accept, Cancel, Navigate, Hide, Close, Destroy };
+    for (const Exit exit :
+         {Exit::Accept, Exit::Cancel, Exit::Navigate, Exit::Hide, Exit::Close, Exit::Destroy}) {
         const styles::ThemeColorScheme scheme = styles::ThemeManager::instance().themeColorScheme();
         int suspensions = 0;
         int resumptions = 0;
@@ -1142,6 +1188,20 @@ void globalRecorderRestoresRegistrationOnEveryExitPath() {
         case Exit::Cancel:
             modal->rejectButton()->click();
             break;
+        case Exit::Navigate: {
+            auto* alert = row->findChild<adqt::widgets::AdAlert*>();
+            auto* message = alert ? qobject_cast<QLabel*>(alert->textWidget()) : nullptr;
+            require(message, "global shortcuts must offer a link to application shortcuts");
+            int navigations = 0;
+            QObject::connect(row.get(), &ShortcutKeyRow::applicationShortcutsRequested, modal,
+                             [&] { ++navigations; });
+            message->setFocus(Qt::TabFocusReason);
+            QKeyEvent enter(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+            QCoreApplication::sendEvent(message, &enter);
+            require(navigations == 1 && resumptions == 1 && !modal->isOpen(),
+                    "keyboard navigation must close the editor and resume registrations");
+            break;
+        }
         case Exit::Hide:
             modal->setOpen(false);
             break;
@@ -1261,6 +1321,7 @@ class PrintScreenRecordingSession {
         ShortcutKeyRowConfig config;
         config.title = QStringLiteral("Screenshot");
         config.validationScope = scope;
+        globalShortcut = scope == ShortcutKeyRowConfig::ValidationScope::GlobalShortcut;
         config.shortcuts = bindings(initialShortcuts);
         config.shortcutValidator = [this](const shortcut_domain::ShortcutBinding& shortcut) {
             validated.push_back(shortcut.portableText);
@@ -1285,12 +1346,15 @@ class PrintScreenRecordingSession {
         content = row->findChild<QWidget*>(QStringLiteral("shortcutConfigContent"));
         modal = row->findChild<adqt::widgets::AdModal*>();
         require(content != nullptr && modal != nullptr, "the Print Screen recorder must open");
-        require(content->layout() != nullptr && content->layout()->count() == 2 &&
-                    content->layout()->itemAt(0)->layout() != nullptr &&
-                    content->layout()->itemAt(1)->widget() ==
+        const int listIndex = globalShortcut ? 1 : 0;
+        require(content->layout() && content->layout()->count() == listIndex + 2 &&
+                    (!globalShortcut || qobject_cast<adqt::widgets::AdAlert*>(
+                                            content->layout()->itemAt(0)->widget())) &&
+                    content->layout()->itemAt(listIndex)->layout() != nullptr &&
+                    content->layout()->itemAt(listIndex + 1)->widget() ==
                         row->findChild<adqt::widgets::AdButton*>(
                             QStringLiteral("shortcutConfigAddButton")),
-                "the recorder must contain only the binding list and the add-binding control");
+                "only global recorders show an alert before the binding list and add button");
     }
 
     static void flush() {
@@ -1306,6 +1370,7 @@ class PrintScreenRecordingSession {
     QStringList validated;
     shortcut_domain::ShortcutBindingList saved;
     bool supported = true;
+    bool globalShortcut = false;
     std::unique_ptr<ShortcutKeyRow> row;
     QWidget* content = nullptr;
     adqt::widgets::AdModal* modal = nullptr;
@@ -1533,6 +1598,14 @@ void localShortcutRecordersUseOnlyNormalKeyEvents() {
     }
 }
 
+void sharedRecorderForwardsBareShiftToValidation() {
+    PrintScreenRecordingSession session(ShortcutKeyRowConfig::ValidationScope::SharedShortcut);
+    session.key(QEvent::KeyPress, Qt::Key_Shift, Qt::ShiftModifier);
+    session.flush();
+    require(session.validated == QStringList{QStringLiteral("Shift")},
+            "shared actions must validate the same bare Shift binding as screenshot actions");
+}
+
 void recordingShortcutRecorderAcceptsControlKeysAndEscape() {
     for (const auto combination :
          {QKeyCombination(Qt::ControlModifier, Qt::Key_E),
@@ -1662,6 +1735,25 @@ void contextMenuRecorderAcceptsOnlyOneLogicalCharacter() {
     require(saved.isEmpty(), "clearing the recorder commits an empty assignment");
 }
 
+void shortcutRecorderCapturesStandardClose() {
+#ifdef Q_OS_MACOS
+    PrintScreenRecordingSession session(ShortcutKeyRowConfig::ValidationScope::DrawingShortcut);
+    int closes = 0;
+    shortcuts::installWindowCloseShortcut(session.row.get(), [&] { ++closes; });
+    session.key(QEvent::KeyPress, Qt::Key_F4, Qt::ControlModifier);
+    session.key(QEvent::KeyRelease, Qt::Key_F4, Qt::ControlModifier);
+    require(closes == 0 && session.validated == QStringList{QStringLiteral("Ctrl+F4")},
+            "recording Command+F4 must not close Settings");
+    session.modal->acceptButton()->click();
+    session.flush();
+    require(portableText(session.saved) == QStringList{QStringLiteral("Ctrl+F4")},
+            "the recorded close shortcut must be saved as a drawing shortcut");
+    PhysicalKeyEvent press(QEvent::KeyPress, Qt::Key_W, Qt::ControlModifier);
+    QApplication::sendEvent(session.row.get(), &press);
+    require(closes == 1, "Settings must resume standard Close after recording");
+#endif
+}
+
 void shortcutRecordersOwnFocusNavigationKeysWhileRecording() {
     using Scope = ShortcutKeyRowConfig::ValidationScope;
     enum class Entry { Empty, Existing, Added };
@@ -1677,8 +1769,8 @@ void shortcutRecordersOwnFocusNavigationKeysWhileRecording() {
         KeyCase{Qt::Key_Backtab, Qt::ShiftModifier, QStringLiteral("Shift+Backtab")},
     };
     for (const Scope scope :
-         {Scope::GlobalShortcut, Scope::ScreenshotShortcut, Scope::DrawingShortcut,
-          Scope::PinnedWindowShortcut, Scope::RecordingShortcut}) {
+         {Scope::GlobalShortcut, Scope::SharedShortcut, Scope::ScreenshotShortcut,
+          Scope::DrawingShortcut, Scope::PinnedWindowShortcut, Scope::RecordingShortcut}) {
         for (const Entry entry : {Entry::Empty, Entry::Existing, Entry::Added}) {
             PrintScreenRecordingSession session(
                 scope, entry == Entry::Empty ? QStringList() : QStringList{QStringLiteral("F3")});
@@ -2131,6 +2223,8 @@ void shortcutConflictCanBeClearedWithoutAcceptingDraft() {
     auto* content = row.findChild<QWidget*>(QStringLiteral("shortcutConfigContent"));
     auto* modal = row.findChild<adqt::widgets::AdModal*>();
     require(content && modal, "open the conflict fixture");
+    shortcuts::installWindowCloseShortcut(
+        &row, [] { require(false, "a replacement shortcut must not close the settings window"); });
     content->window()->activateWindow();
     content->setFocus();
     PrintScreenRecordingSession::flush();
@@ -2147,6 +2241,7 @@ void shortcutConflictCanBeClearedWithoutAcceptingDraft() {
     for (const auto& [key, modifiers, expected] :
          {std::tuple{Qt::Key_Tab, Qt::NoModifier, "Tab"},
           std::tuple{Qt::Key_Tab, Qt::ShiftModifier, "Shift+Tab"},
+          std::tuple{Qt::Key_F4, Qt::ControlModifier, "Ctrl+F4"},
           std::tuple{Qt::Key_Shift, Qt::ShiftModifier, "Shift"}}) {
         PhysicalKeyEvent replacement(QEvent::KeyPress, key, modifiers);
         QApplication::sendEvent(content, &replacement);
@@ -2491,6 +2586,10 @@ int main(int argc, char** argv) {
         return 0;
     }
 
+    QTemporaryDir device;
+    auto& storage = snow_shot::storage::ApplicationStorage::instance();
+    require(device.isValid() && storage.initialize({device.path(), device.path(), 60000}).success,
+            "use isolated storage for shortcut dialogs");
     shortcutPopupLayoutRemainsStable();
     keyDisplayUsesCanonicalLabels();
     sharedShortcutFieldTracksDraftAndCommitsOnAcceptance();
@@ -2508,8 +2607,10 @@ int main(int argc, char** argv) {
     printScreenRecordingPreservesEventOrderAndLifecycle();
     localShortcutRecordersUseOnlyNormalKeyEvents();
     applicationEnterRecorderUnifiesBothKeys();
+    sharedRecorderForwardsBareShiftToValidation();
     recordingShortcutRecorderAcceptsControlKeysAndEscape();
     contextMenuRecorderAcceptsOnlyOneLogicalCharacter();
+    shortcutRecorderCapturesStandardClose();
     shortcutRecordersOwnFocusNavigationKeysWhileRecording();
     nativePrintScreenRecordingPreservesModifiers();
     drawingRecorderUsesLocalValidationLanguage();
@@ -2519,5 +2620,7 @@ int main(int argc, char** argv) {
     closedShortcutEditorCannotReacquireKeyboard();
     compactTitleAndKeyButtonStylesMatchReference();
     adjustableDelayUsesWheelAndClampsRange();
+    globalShortcutInfoDismissalPersists(device.path());
+    storage.shutdown();
     return 0;
 }

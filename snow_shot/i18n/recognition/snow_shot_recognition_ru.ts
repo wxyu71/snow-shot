@@ -105,6 +105,10 @@
             <translation>Перед запуском онлайн-OCR укажите токен доступа PaddleOCR в настройках.</translation>
         </message>
         <message>
+            <source>Hardware acceleration failed. Text recognition will use the CPU until Snow Shot restarts</source>
+            <translation>Сбой аппаратного ускорения. До перезапуска Snow Shot для распознавания текста будет использоваться ЦП</translation>
+        </message>
+        <message>
             <source>Online OCR completed (%1). The result was copied to the clipboard.</source>
             <translation>Онлайн-OCR завершено (%1). Результат скопирован в буфер обмена.</translation>
         </message>
@@ -306,10 +310,6 @@
         <message>
             <source>Text recognition request could not be prepared</source>
             <translation>Не удалось подготовить запрос на распознавание текста</translation>
-        </message>
-        <message>
-            <source>The document file could not be opened</source>
-            <translation>Не удалось открыть файл документа</translation>
         </message>
         <message>
             <source>The selected recognition model is unavailable. Choose another model or retry</source>

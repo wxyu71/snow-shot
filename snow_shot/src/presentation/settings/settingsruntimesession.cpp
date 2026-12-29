@@ -19,6 +19,26 @@
 
 namespace snow_shot::presentation::settings {
 namespace {
+// Reserve every original label (including the translated default) before
+// numbering duplicates. A real device can itself be named "USB (1)".
+void distinguishDevices(QVector<SettingsRuntimeOption>& values, qsizetype firstDevice) {
+    QHash<QString, int> counts;
+    for (const auto& option : std::as_const(values))
+        ++counts[option.label];
+    QHash<QString, int> suffixes;
+    for (auto i = firstDevice; i < values.size(); ++i) {
+        auto& label = values[i].label;
+        if (counts.value(label) < 2)
+            continue;
+        auto& suffix = suffixes[label];
+        QString candidate;
+        do {
+            candidate = label + QStringLiteral(" (%1)").arg(++suffix);
+        } while (counts.contains(candidate));
+        label = std::move(candidate);
+    }
+}
+
 SettingsCustomRenderer toolbarRenderer(storage::ScreenshotToolbarLayoutKind kind) {
     switch (kind) {
     case storage::ScreenshotToolbarLayoutKind::DrawingTools:
@@ -75,7 +95,8 @@ bool sameStorageStatus(const storage::StorageStatus& first, const storage::Stora
     return first.paths == second.paths && first.directoryChanging == second.directoryChanging &&
            first.requestedDirectory == second.requestedDirectory &&
            first.effectiveDirectory == second.effectiveDirectory &&
-           first.fallbackReason == second.fallbackReason &&
+           first.fallbackReasons == second.fallbackReasons &&
+           first.unavailableSelector == second.unavailableSelector &&
            first.effectiveMode == second.effectiveMode &&
            first.configurationCompatibility == second.configurationCompatibility &&
            first.readAvailable == second.readAvailable &&
@@ -115,6 +136,11 @@ SettingsRuntimeSession::SettingsRuntimeSession(const SettingsRegistry& registry,
             &SettingsRuntimeSession::operationMessage);
     connect(&m_backend, &SettingsBackend::actionFinished, this,
             &SettingsRuntimeSession::actionFinished);
+    connect(&m_backend, &SettingsBackend::selectOptionsChanged, this,
+            [this](SettingsSelectBinding binding) {
+                if (const auto* descriptor = descriptorForSelect(binding))
+                    refreshOptions(*descriptor);
+            });
     connect(&m_backend, &SettingsBackend::synchronized, this, [this] {
         // A reset/import may notify once per key. Read the final backend snapshot once
         // after the burst, without reentering the write that emitted the notification.
@@ -1118,7 +1144,8 @@ bool SettingsRuntimeSession::writeValue(const SettingsFieldDescriptor& descripto
                                value.value<storage::ScreenshotToolbarLayout>());
                 case SettingsCustomRenderer::RadialMenuEditor:
                     return value.canConvert<storage::RadialMenuLayout>() &&
-                           m_backend.applyRadialMenuLayout(value.value<storage::RadialMenuLayout>());
+                           m_backend.applyRadialMenuLayout(
+                               value.value<storage::RadialMenuLayout>());
                 case SettingsCustomRenderer::PinnedToolbarEditor:
                     return value.canConvert<storage::ScreenshotToolbarLayout>() &&
                            m_backend.applyToolbarLayout(
@@ -1322,6 +1349,8 @@ SettingsRuntimeSession::buildOptions(const SettingsFieldDescriptor& descriptor) 
             result.values.push_back({option.value, option.label.translated()});
         }
         result.values.append(dynamicSelectOptions(select->binding));
+        if (select->source == SettingsSelectSource::LocalDevices)
+            distinguishDevices(result.values, select->options.size());
         result.loading = m_backend.selectOptionsLoading(select->binding);
         result.error = m_backend.selectOptionsError(select->binding);
     } else if (const auto* multi =

@@ -3,6 +3,8 @@
 #include "snow_shot/presentation/imageeditingcanvas.h"
 #include "snow_shot/presentation/screenshotexportartifact.h"
 #include "snow_shot/storage/applicationstorage.h"
+#include "snow_canvas_renderer.h"
+#include "../src/presentation/imageediting/imagecropcoverage_p.h"
 #include "../../test-support/memorysnapshot.h"
 #include <QApplication>
 #include <QFontDatabase>
@@ -13,7 +15,6 @@
 #include <QJsonObject>
 #include <QTemporaryDir>
 #include <QThread>
-#include <QThreadPool>
 #include <QWheelEvent>
 #include <QMouseEvent>
 #include <iostream>
@@ -22,6 +23,7 @@
 #include <utility>
 
 using namespace snow_shot::presentation;
+using snow_shot::ImageCropEffect;
 namespace {
 void require(bool value, const char* message) {
     if (!value)
@@ -30,6 +32,230 @@ void require(bool value, const char* message) {
 double milliseconds(const QElapsedTimer& timer) {
     return double(timer.nsecsElapsed()) / 1e6;
 }
+constexpr quint32 cropSeed = 697;
+enum class Blur { None, Distant, Centered };
+struct CropFixture {
+    QSize size;
+    ImageStripAxis axis;
+    int prior = 0;
+    int depth = 100;
+    QColor previousGap = Qt::transparent;
+    QColor gap = Qt::transparent;
+    QImage::Format format = QImage::Format_ARGB32_Premultiplied;
+    bool framed = false;
+    bool parallel = false;
+    int holes = 0;
+
+    ImageStripAxis priorAxis() const {
+        if (parallel)
+            return axis;
+        return axis == ImageStripAxis::Rows ? ImageStripAxis::Columns : ImageStripAxis::Rows;
+    }
+    ImageCropEffect effect() const {
+        return {ImageCropEffect::Style::TornPaper, depth, gap};
+    }
+    void open(ImageEditingDocument& document) const {
+        const bool priorRows = priorAxis() == ImageStripAxis::Rows;
+        ImageEditingSource source;
+        source.image = QImage(size + (priorRows ? QSize(0, prior) : QSize(prior, 0)), format);
+        source.image.fill(QColor(230, 240, 250, 160));
+        source.canvasRect = QRectF(QPointF(), source.image.size());
+        if (framed)
+            source.borderAppearance = snow_shot::ImageFrame{
+                source.image.size(), source.canvasRect.adjusted(28, 20, -32, -40), 24, true, {}};
+        if (holes && source.borderAppearance) {
+            auto& frame = *source.borderAppearance;
+            const auto rect = frame.contentRect;
+            QPainterPath path;
+            path.addRoundedRect(QRectF(QPointF(), rect.size()), 24, 24);
+            for (int i = 0; i < holes; ++i)
+                path.addEllipse(QPointF(rect.width() / 2, (i + 1) * rect.height() / (holes + 1)),
+                                20, 5);
+            frame.region = ScreenshotRegionGeometry::fromPath(path, ScreenshotRegionType::Curve);
+            frame.cornerRadius = 0;
+        }
+        require(document.load(source), "crop benchmark opens");
+        for (int i = 0; i < prior; ++i) {
+            ImageEditingStrip strip{priorAxis(),
+                                    (i + 1) * imageStripExtent(priorAxis(), size) / (prior + 1),
+                                    -1,
+                                    {ImageCropEffect::Style::Wave, depth, previousGap}};
+            require(document.applyEdit(ImageEditingDocument::prepareEdit(
+                        document.stripRequest(strip))) == SnowCanvasImageEditResult::Applied,
+                    "apply preceding cut");
+        }
+        require(document.image().size() == size, "same benchmark size");
+    }
+    QJsonObject description() const {
+        const bool rows = axis == ImageStripAxis::Rows;
+        return {{QStringLiteral("prior_row_cuts"), priorAxis() == ImageStripAxis::Rows ? prior : 0},
+                {QStringLiteral("prior_column_cuts"),
+                 priorAxis() == ImageStripAxis::Columns ? prior : 0},
+                {QStringLiteral("holes"), holes},
+                {QStringLiteral("axis"), rows ? QStringLiteral("rows") : QStringLiteral("columns")},
+                {QStringLiteral("width"), size.width()},
+                {QStringLiteral("height"), size.height()},
+                {QStringLiteral("effect_px"), depth},
+                {QStringLiteral("format"), int(format)},
+                {QStringLiteral("prior_gap"), previousGap.name(QColor::HexArgb)},
+                {QStringLiteral("gap"), gap.name(QColor::HexArgb)},
+                {QStringLiteral("framed"), framed},
+                {QStringLiteral("seed"), int(cropSeed)}};
+    }
+};
+
+// Measure the first event pass after publishing the new raster separately from
+// drag and preparation. A paint event confirms the canvas consumed the edit.
+void measureCropRepaint(const CropFixture& fixture, ImageEditingDocument& document,
+                        ImageEditingCanvas& canvas, QJsonObject& result) {
+    struct PaintMonitor : QObject {
+        bool painted = false;
+        bool eventFilter(QObject*, QEvent* event) override {
+            painted |= event->type() == QEvent::Paint;
+            return false;
+        }
+    } monitor;
+    canvas.installEventFilter(&monitor);
+    const int extent = imageStripExtent(fixture.axis, fixture.size);
+    const ImageEditingStrip strip{fixture.axis, extent / 3, -extent / 6, fixture.effect(),
+                                  cropSeed};
+    std::vector<double> paints;
+    for (int pass = 0; pass <= 5; ++pass) {
+        QApplication::processEvents();
+        document.waitForRasterReleaseForTesting();
+        auto edit = ImageEditingDocument::prepareEdit(document.stripRequest(strip));
+        require(document.applyEdit(std::move(edit)) == SnowCanvasImageEditResult::Applied,
+                "publish the crop before measuring paint");
+        monitor.painted = false;
+        QElapsedTimer timer;
+        timer.start();
+        QApplication::processEvents();
+        if (pass)
+            paints.push_back(milliseconds(timer));
+        require(monitor.painted, "the committed image reached a paint event");
+        const auto& diagnostics = snow_canvas_renderer::filterRenderDiagnosticsForCurrentThread();
+        result.insert(QStringLiteral("reference_pixels"),
+                      qint64(diagnostics.referenceSceneUpdatedPixels));
+        result.insert(QStringLiteral("filter_scratch_pixels"),
+                      qint64(diagnostics.totalWorkingPixelCount));
+        require(document.undo(), "restore the image for the next repaint");
+    }
+    std::ranges::sort(paints);
+    result.insert(QStringLiteral("commit_repaint_p50_ms"), paints[paints.size() / 2]);
+}
+
+QJsonObject measureCropPreview(const CropFixture& fixture, Blur blur = Blur::None) {
+    const auto size = fixture.size;
+    const bool rows = fixture.axis == ImageStripAxis::Rows;
+    ImageEditingDocument document;
+    fixture.open(document);
+    if (blur != Blur::None) {
+        const auto bounds = blur == Blur::Centered ? QJsonArray{size.width() / 2 - 400,
+                                                                size.height() / 2 - 300, 800, 600}
+                                                   : QJsonArray{0, 0, 800, 600};
+        const QJsonObject style{{QStringLiteral("filter"), QStringLiteral("gaussian_blur")},
+                                {QStringLiteral("strength"), 0.5}};
+        const QJsonObject op{{QStringLiteral("type"), QStringLiteral("rectangle_filter")},
+                             {QStringLiteral("bounds"), bounds},
+                             {QStringLiteral("style"), style}};
+        const QJsonObject transaction{{QStringLiteral("version"), 1},
+                                      {QStringLiteral("operations"), QJsonArray{op}}};
+        require(!document.runtime()
+                     .applyAnnotationTransaction(
+                         QJsonDocument(transaction).toJson(QJsonDocument::Compact))
+                     .isEmpty(),
+                "crop filter fixture");
+    }
+    ImageEditingCanvas canvas(document);
+    canvas.resize(1280, 800);
+    canvas.setMode(rows ? ImageEditingMode::CropRows : ImageEditingMode::CropColumns);
+    canvas.setCropEffect(fixture.effect());
+    canvas.show();
+    canvas.fit();
+    QApplication::processEvents();
+    const auto move = [&](double fraction, bool press) {
+        const auto view = canvas.canvasToViewTransform().map(QPointF(
+            size.width() * (rows ? 0.5 : fraction), size.height() * (rows ? fraction : 0.5)));
+        QMouseEvent event(press ? QEvent::MouseButtonPress : QEvent::MouseMove, view,
+                          canvas.mapToGlobal(view), press ? Qt::LeftButton : Qt::NoButton,
+                          Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(&canvas, &event);
+        QApplication::processEvents();
+    };
+    move(0.4, true);
+    canvas.setStripDragSeedForTesting(cropSeed);
+    move(0.42, false);
+    require(canvas.stripDragActive(), "crop benchmark starts a real drag");
+    const auto before = snow::test_support::memorySnapshot();
+    QElapsedTimer timer;
+    std::vector<double> frames;
+    cropMaskCounters = {};
+    for (int i = 0; i < 40; ++i) {
+        timer.start();
+        move(0.43 + i * 0.004, false);
+        frames.push_back(milliseconds(timer));
+    }
+    const auto after = snow::test_support::memorySnapshot();
+    require(canvas.cancelDrag(), "crop preview remains active until cancellation");
+    std::sort(frames.begin(), frames.end());
+    auto result = fixture.description();
+    result.insert(QStringLiteral("filtered"), blur != Blur::None);
+    result.insert(QStringLiteral("centered_blur"), blur == Blur::Centered);
+    result.insert(QStringLiteral("mask_builds"), cropMaskCounters.builds);
+    result.insert(QStringLiteral("mask_hits"), cropMaskCounters.hits);
+    result.insert(QStringLiteral("drag_p50_ms"), frames[20]);
+    result.insert(QStringLiteral("drag_p95_ms"), frames[37]);
+    result.insert(QStringLiteral("peak_resident_bytes"), qint64(after.peakResidentBytes));
+    result.insert(QStringLiteral("drag_private_bytes_delta"),
+                  qint64(after.footprintBytes) - qint64(before.footprintBytes));
+    if (blur != Blur::None || (!fixture.prior && !fixture.framed && fixture.gap == Qt::transparent))
+        measureCropRepaint(fixture, document, canvas, result);
+    return result;
+}
+
+QJsonObject measureCropCommit(const CropFixture& fixture) {
+    ImageEditingDocument document;
+    fixture.open(document);
+    const int extent = imageStripExtent(fixture.axis, fixture.size);
+    const ImageEditingStrip strip{fixture.axis, extent / 3, -extent / 6, fixture.effect(),
+                                  cropSeed};
+    const auto original = document.image();
+    auto result = fixture.description();
+    result.insert(QStringLiteral("working_bytes"), document.stripRequest(strip).workingBytes());
+    std::vector<double> commit, undo, redo;
+    // Pass zero warms all three transitions and still checks the full round trip.
+    constexpr int sampleCount = 9;
+    for (int pass = 0; pass <= sampleCount; ++pass) {
+        const auto measure = [&](auto& samples, auto action) {
+            // Exclude the previous raster's release while keeping the copy workers warm.
+            document.waitForRasterReleaseForTesting();
+            QElapsedTimer timer;
+            timer.start();
+            require(action(), "crop history transition");
+            if (pass > 0)
+                samples.push_back(milliseconds(timer));
+        };
+        measure(commit, [&] {
+            return document.applyEdit(ImageEditingDocument::prepareEdit(
+                       document.stripRequest(strip))) == SnowCanvasImageEditResult::Applied;
+        });
+        const auto cropped = document.image();
+        measure(undo, [&] { return document.undo(); });
+        require(document.image() == original, "crop undo restores every pixel");
+        measure(redo, [&] { return document.redo(); });
+        require(document.image() == cropped && document.undo(), "crop redo restores every pixel");
+    }
+    document.waitForRasterReleaseForTesting();
+    const auto median = [](auto& samples) {
+        std::ranges::sort(samples);
+        return samples[samples.size() / 2];
+    };
+    result.insert(QStringLiteral("commit_p50_ms"), median(commit));
+    result.insert(QStringLiteral("undo_p50_ms"), median(undo));
+    result.insert(QStringLiteral("redo_p50_ms"), median(redo));
+    return result;
+}
+
 QJsonObject measureExpansion(const QString& name, QSize size, ImageStripAxis axis) {
     ImageEditingSource source;
     source.image = QImage(size, QImage::Format_ARGB32_Premultiplied);
@@ -129,7 +355,7 @@ QJsonObject measureTransforms(const QString& name, QSize size, int count = 0,
     perform(Transform::Reset);
     ownerMs = prepareMs = 0;
     // Compare quiescent footprints, excluding any mapped raster still retiring.
-    QThreadPool::globalInstance()->waitForDone();
+    document.waitForRasterReleaseForTesting();
     const auto before = snow::test_support::memorySnapshot();
     constexpr int repetitions = 6;
     double rotateMs = 0;
@@ -149,7 +375,7 @@ QJsonObject measureTransforms(const QString& name, QSize size, int count = 0,
         require(document.redo(), "redo reset");
         redoMs += milliseconds(timer);
     }
-    QThreadPool::globalInstance()->waitForDone();
+    document.waitForRasterReleaseForTesting();
     const auto after = snow::test_support::memorySnapshot();
     require(document.image() == source.image && !document.hasTransform() &&
                 document.checkpoint() == initial,
@@ -316,7 +542,65 @@ int main(int argc, char** argv) {
         return 1;
     try {
         QJsonArray report;
-        if (QApplication::arguments().contains(QStringLiteral("--transforms-only"))) {
+        const bool preview =
+            QApplication::arguments().contains(QStringLiteral("--crop-preview-only"));
+        if (preview || QApplication::arguments().contains(QStringLiteral("--crop-commit-only"))) {
+            const auto add = [&](const CropFixture& fixture) {
+                report.append(preview ? measureCropPreview(fixture) : measureCropCommit(fixture));
+            };
+            using Axis = ImageStripAxis;
+            const QSize tall(2160, 16000);
+            for (auto size : {QSize(3840, 2160), tall}) {
+                for (auto axis : {Axis::Rows, Axis::Columns}) {
+                    add({size, axis});
+                    if (preview)
+                        report.append(measureCropPreview({size, axis}, Blur::Distant));
+                }
+            }
+            add({tall, Axis::Columns, 20});
+            add({tall.transposed(), Axis::Rows, 20});
+            add({tall, Axis::Columns, 20, 10});
+            const QColor red(210, 30, 40, 160);
+            for (const auto axis : {Axis::Rows, Axis::Columns}) {
+                CropFixture fixture{QSize(3840, 2160), axis, 0, 100, Qt::transparent, red};
+                add(fixture);
+                fixture.framed = true;
+                add(fixture);
+            }
+            add({tall, Axis::Columns, 20, 100, red, QColor(50, 90, 210, 128)});
+            add({tall, Axis::Columns, 20, 100, red});
+            if (preview)
+                report.append(measureCropPreview({tall, Axis::Columns}, Blur::Centered));
+            add({QSize(3840, 2160), Axis::Columns, 0, 100, Qt::transparent, Qt::transparent,
+                 QImage::Format_RGB888});
+            CropFixture framed{tall, Axis::Columns, 0, 100, Qt::transparent, red};
+            framed.framed = true;
+            add(framed);
+            if (preview)
+                report.append(measureCropPreview(framed, Blur::Centered));
+            auto custom = framed;
+            custom.holes = 100;
+            add(custom);
+            for (auto format : {QImage::Format_Grayscale16, QImage::Format_RGBA64_Premultiplied}) {
+                auto wide = framed;
+                wide.format = format;
+                add(wide);
+            }
+            framed.previousGap = red;
+            framed.prior = 20;
+            framed.gap = QColor(50, 90, 210, 128);
+            add(framed);
+            custom = framed;
+            custom.holes = 100;
+            add(custom);
+            if (preview)
+                report.append(measureCropPreview(framed, Blur::Centered));
+            framed.gap = Qt::transparent;
+            add(framed);
+            framed.prior = 1;
+            framed.parallel = true;
+            add(framed);
+        } else if (QApplication::arguments().contains(QStringLiteral("--transforms-only"))) {
             report.append(measureTransforms(QStringLiteral("4k"), QSize(3840, 2160)));
             report.append(measureTransforms(QStringLiteral("tall"), QSize(2160, 16000)));
             report.append(

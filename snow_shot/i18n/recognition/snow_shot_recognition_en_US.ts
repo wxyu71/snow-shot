@@ -105,6 +105,10 @@
             <translation>Configure the PaddleOCR Access Token in Settings before online OCR.</translation>
         </message>
         <message>
+            <source>Hardware acceleration failed. Text recognition will use the CPU until Snow Shot restarts</source>
+            <translation>Hardware acceleration failed. Text recognition will use the CPU until Snow Shot restarts</translation>
+        </message>
+        <message>
             <source>Online OCR completed (%1). The result was copied to the clipboard.</source>
             <translation>Online OCR completed (%1). The result was copied to the clipboard.</translation>
         </message>
@@ -306,10 +310,6 @@
         <message>
             <source>Text recognition request could not be prepared</source>
             <translation>Text recognition request could not be prepared</translation>
-        </message>
-        <message>
-            <source>The document file could not be opened</source>
-            <translation>The document file could not be opened</translation>
         </message>
         <message>
             <source>The selected recognition model is unavailable. Choose another model or retry</source>

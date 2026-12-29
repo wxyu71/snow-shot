@@ -8,6 +8,11 @@ Windows x64 full edition. Select the online or offline installer; the accompanyi
 
 ## Changes in Beta 5
 
+- Integrates the official portable-state migration and crop coverage improvements through `3a342a4b`, including updater coordination within the selected installation. Retains Community update trust and protected-data containment.
+
+- Includes all 29 additional official commits through upstream 1.9.9 (`3a342a4b`): toolbar shortcut badges and wheel routing, crop styles, microphone selection, open in another application, pin-copy actions, GPU crash recovery, bounded diagnostics and macOS capture fixes.
+- Uses the original NSIS installer path rather than the retired custom installer. Community trust, private PaddleOCR/BYOK, WebDAV and opt-in OCR runtime behavior remain independent of official accounts.
+
 - Coordinates pending screenshot and direct-capture clipboard publications before pinning, preserves group reservations and pin fallback, and reuses completed copy encodings for export tasks.
 - Integrates all five official commits since Beta 4 through `107a31c3`, preserving all 24 official commits added after `d2d7e97`.
 - Batches pinned-window closes and storage/selection updates, preserves edited state through deferred close and group changes, and reuses unchanged drawing session snapshots within the drawing engine's shared memory budget.
@@ -35,7 +40,7 @@ Windows x64 full edition. Select the online or offline installer; the accompanyi
 
 ## Upstream integration
 
-- Preserves official source history through upstream 1.9.5 (`107a31c3`); the independent Community prerelease version is 1.6.3-beta.5.
+- Preserves official source history through upstream 1.9.9 (`3a342a4b`); the independent Community prerelease version is 1.6.3-beta.5.
 - Adds bound text and arrow styles, Ctrl endpoint snapping, the configurable wheel menu, inline shortcut and mouse conflict handling, and display-aware HDR capture selection.
 - Keeps Community WebDAV, independent PaddleOCR, four locales, official NSIS installers and the signed transaction update path.
 

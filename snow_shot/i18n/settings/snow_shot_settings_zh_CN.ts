@@ -761,8 +761,8 @@
             <translation>为“%1”设置鼠标操作</translation>
         </message>
         <message>
-            <source>The mouse operation could not be saved.</source>
-            <translation>无法保存鼠标操作。</translation>
+            <source>The mouse operation could not be saved</source>
+            <translation>无法保存鼠标操作</translation>
         </message>
         <message>
             <source>The unmodified left single-click is reserved for selection</source>
@@ -1310,6 +1310,10 @@
             <translation>没有隐藏的工具</translation>
         </message>
         <message>
+            <source>Open in another app</source>
+            <translation>在其他应用中打开</translation>
+        </message>
+        <message>
             <source>Pin to screen</source>
             <translation>固定到屏幕</translation>
         </message>
@@ -1363,6 +1367,10 @@
         <message>
             <source>Another clipboard operation replaced the log export</source>
             <translation>其他剪贴板操作取代了日志导出</translation>
+        </message>
+        <message>
+            <source>Could not load microphones. Reopen the list to try again</source>
+            <translation>无法加载麦克风列表。请重新打开列表以重试</translation>
         </message>
         <message>
             <source>Could not restore the Windows context menu preference</source>
@@ -1812,6 +1820,22 @@
             <translation>开机自启</translation>
         </message>
         <message>
+            <source>Available in all three windows. Enter also copies in the screenshot window</source>
+            <translation>适用于三个窗口。截图窗口还可按 Enter 复制</translation>
+        </message>
+        <message>
+            <source>Available in screenshots and Image editing</source>
+            <translation>适用于截图和图像编辑</translation>
+        </message>
+        <message>
+            <source>Available in screenshots and pinned images</source>
+            <translation>适用于截图和固定到屏幕的图像</translation>
+        </message>
+        <message>
+            <source>Available in screenshots, pinned images and Image editing</source>
+            <translation>适用于截图、固定到屏幕的图像和图像编辑</translation>
+        </message>
+        <message>
             <source>BMP</source>
             <translation>BMP</translation>
         </message>
@@ -2036,6 +2060,10 @@
             <translation>选择网络请求连接代理的方式</translation>
         </message>
         <message>
+            <source>Choose how soon the first tooltip appears on each toolbar. Later tooltips appear immediately until the toolbar closes</source>
+            <translation>选择每个工具栏首次显示提示的等待时间。在工具栏隐藏前，后续提示都会立即显示</translation>
+        </message>
+        <message>
             <source>Choose how the area behind recognized text is filled</source>
             <translation>选择识别文字后方区域的填充方式</translation>
         </message>
@@ -2110,6 +2138,10 @@
         <message>
             <source>Choose the image alignment within this surface</source>
             <translation>选择图像在此界面内的对齐位置</translation>
+        </message>
+        <message>
+            <source>Choose the microphone for MP4 and M4A recordings</source>
+            <translation>选择录制 MP4 和 M4A 时使用的麦克风</translation>
         </message>
         <message>
             <source>Choose the page size for manually and automatically saved PDF files</source>
@@ -2444,6 +2476,10 @@
             <translation>复制文本并结束截图（全局）</translation>
         </message>
         <message>
+            <source>Copy text to clipboard</source>
+            <translation>复制文本到剪贴板</translation>
+        </message>
+        <message>
             <source>Copy the confirmed screenshot selection to the clipboard</source>
             <translation>将已确认的截图选区复制到剪贴板</translation>
         </message>
@@ -2462,6 +2498,10 @@
         <message>
             <source>Copy to clipboard (Scrolling screenshot)</source>
             <translation>复制到剪贴板（滚动截图）</translation>
+        </message>
+        <message>
+            <source>Copy to clipboard and close</source>
+            <translation>复制到剪贴板并关闭</translation>
         </message>
         <message>
             <source>Copy translation results as an image</source>
@@ -2594,6 +2634,10 @@
         <message>
             <source>Default</source>
             <translation>默认</translation>
+        </message>
+        <message>
+            <source>Default device</source>
+            <translation>默认设备</translation>
         </message>
         <message>
             <source>Default formatting</source>
@@ -2784,8 +2828,8 @@
             <translation>在鼠标指针处复制最近添加的区域</translation>
         </message>
         <message>
-            <source>Each group's main button shows the active tool's icon and tooltip. When the group has no active tool, it shows the first item in its popover.</source>
-            <translation>分组主按钮显示当前工具的图标和工具提示。分组内没有选中的工具时，主按钮显示弹出面板中的第一项。</translation>
+            <source>Each group's main button shows the active tool's icon and tooltip. When the group has no active tool, it shows the first item in its popover</source>
+            <translation>分组主按钮显示当前工具的图标和工具提示。分组内没有选中的工具时，主按钮显示弹出面板中的第一项</translation>
         </message>
         <message>
             <source>Edit images</source>
@@ -3036,6 +3080,10 @@
             <translation>常规</translation>
         </message>
         <message>
+            <source>General actions</source>
+            <translation>通用操作</translation>
+        </message>
+        <message>
             <source>General system integration settings</source>
             <translation>常规系统集成设置</translation>
         </message>
@@ -3232,6 +3280,10 @@
             <translation>图像拼接</translation>
         </message>
         <message>
+            <source>Immediate</source>
+            <translation>立即</translation>
+        </message>
+        <message>
             <source>Import</source>
             <translation>导入</translation>
         </message>
@@ -3248,8 +3300,8 @@
             <translation>导入设置</translation>
         </message>
         <message>
-            <source>Include recognition results when exporting an image with the text recognition tool active.</source>
-            <translation>文本识别工具启用时，在导出的图像中包含识别结果。</translation>
+            <source>Include recognition results when exporting an image with the text recognition tool active</source>
+            <translation>文本识别工具启用时，在导出的图像中包含识别结果</translation>
         </message>
         <message>
             <source>Include saved annotation styles in the configuration archive</source>
@@ -3548,6 +3600,10 @@
             <translation>麦克风</translation>
         </message>
         <message>
+            <source>Microphone device</source>
+            <translation>麦克风设备</translation>
+        </message>
+        <message>
             <source>Middle mouse button action</source>
             <translation>鼠标中键操作</translation>
         </message>
@@ -3738,6 +3794,10 @@
         <message>
             <source>Open image stitching with selected image files, or an empty window if no images are selected</source>
             <translation>使用选中的图像文件打开图像拼接；未选中图像时打开空白窗口</translation>
+        </message>
+        <message>
+            <source>Open in another app</source>
+            <translation>在其他应用中打开</translation>
         </message>
         <message>
             <source>Open pin to screen management</source>
@@ -4808,6 +4868,10 @@
             <translation>截图窗口和固定到屏幕窗口共用的图像导出设置</translation>
         </message>
         <message>
+            <source>Shared shortcut</source>
+            <translation>共享快捷键</translation>
+        </message>
+        <message>
             <source>Sharp</source>
             <translation>锐利</translation>
         </message>
@@ -4836,8 +4900,12 @@
             <translation>屏幕录制控制快捷键</translation>
         </message>
         <message>
-            <source>Shortcut keys for screenshot tools and cursor movement</source>
-            <translation>截图工具和鼠标指针移动的快捷键</translation>
+            <source>Shortcut keys for screenshot tools and selection</source>
+            <translation>截图工具和选区的快捷键</translation>
+        </message>
+        <message>
+            <source>Shortcuts shared by Screenshots, Pin to screen and Image editing</source>
+            <translation>截图、固定到屏幕和图像编辑共用的快捷键</translation>
         </message>
         <message>
             <source>Show a button in the text recognition toolbar that sends recognized text to the translation page</source>
@@ -5336,6 +5404,10 @@
             <translation>禁止快速选择同类型元素的工具</translation>
         </message>
         <message>
+            <source>Tooltip delay</source>
+            <translation>工具提示延迟</translation>
+        </message>
+        <message>
             <source>Top center</source>
             <translation>顶部居中</translation>
         </message>
@@ -5480,10 +5552,6 @@
             <translation>上传到云端（滚动截图）</translation>
         </message>
         <message>
-            <source>Use GPU acceleration when available. Recognition uses the CPU while acceleration is unavailable</source>
-            <translation>在可用时使用 GPU 加速。加速不可用时，识别将使用 CPU</translation>
-        </message>
-        <message>
             <source>Use an HTTP proxy for HTTP and HTTPS requests, for example http://127.0.0.1:7890</source>
             <translation>使用 HTTP 代理处理 HTTP 和 HTTPS 请求，例如 http://127.0.0.1:7890</translation>
         </message>
@@ -5506,6 +5574,10 @@
         <message>
             <source>Use system proxy</source>
             <translation>使用系统代理</translation>
+        </message>
+        <message>
+            <source>Use the GPU for text recognition when available. If hardware acceleration causes a crash, Snow Shot will use the CPU until it restarts</source>
+            <translation>优先使用 GPU 识别文本。如果硬件加速导致识别进程崩溃，重启 Snow Shot 前将改用 CPU</translation>
         </message>
         <message>
             <source>Use the standard screenshot interface for these actions</source>
@@ -5836,6 +5908,11 @@
             <translation>%1：%2</translation>
         </message>
         <message>
+            <source>&lt;p&gt;Global shortcuts let you trigger configured actions at any time, from any application. If you only want to trigger an action within the screenshot window, configure it under %1 instead.&lt;/p&gt;</source>
+            <extracomment>%1 is a link to the Application shortcuts settings page.</extracomment>
+            <translation>&lt;p&gt;使用全局快捷键可随时在任何应用中触发已配置的操作。如果只想在截图窗口内触发操作，请在“%1”中设置。&lt;/p&gt;</translation>
+        </message>
+        <message>
             <source>Already used by another application or action</source>
             <translation>已被其他应用程序或操作使用</translation>
         </message>
@@ -6126,6 +6203,10 @@ Unavailable: %2</source>
             <translation>正在迁移截图历史 — %1/%2</translation>
         </message>
         <message>
+            <source>No files will be moved. Keep using the default directory %1 instead of the unavailable directory %2?</source>
+            <translation>不会移动任何文件。是否继续使用默认目录 %1，替代无法访问的目录 %2？</translation>
+        </message>
+        <message>
             <source>None</source>
             <translation>无</translation>
         </message>
@@ -6140,6 +6221,10 @@ Unavailable: %2</source>
         <message>
             <source>OK</source>
             <translation>确定</translation>
+        </message>
+        <message>
+            <source>Only data from %1 is available. Files in %2 will stay there</source>
+            <translation>仅能使用目录 %1 中的数据。目录 %2 中的文件将留在原处</translation>
         </message>
         <message>
             <source>Other app data disk usage</source>
@@ -6196,6 +6281,10 @@ Unavailable: %2</source>
         <message>
             <source>Restore default directory</source>
             <translation>恢复默认目录</translation>
+        </message>
+        <message>
+            <source>Runtime directory</source>
+            <translation>运行时目录</translation>
         </message>
         <message>
             <source>Scanning…</source>

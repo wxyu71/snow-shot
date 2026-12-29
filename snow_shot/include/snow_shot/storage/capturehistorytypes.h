@@ -33,6 +33,7 @@ enum class CaptureHistorySource {
     OnlineOcr,
     OpenedInImageEditing,
     RepeatLastCapture,
+    OpenedInAnotherApp,
 };
 
 struct PersistedSelection {
@@ -80,14 +81,23 @@ struct CaptureHistoryDisplayDraft {
     QRect cursorPixelRect{};
 };
 
+// The grid and layout used to render the result before any final resizing.
+// The selection keeps the user's preferences for restoring the capture session.
+struct CaptureHistoryResultLayout {
+    qreal renderScale = 1.0;
+    ScreenshotLayoutCompaction compaction = {};
+
+    friend bool operator==(const CaptureHistoryResultLayout&,
+                           const CaptureHistoryResultLayout&) = default;
+};
+
 struct CaptureHistoryResultRecord {
     QSize imageSize;
     qint64 encodedBytes = 0;
+    CaptureHistoryResultLayout layout = {};
 
-    friend bool operator==(const CaptureHistoryResultRecord& first,
-                           const CaptureHistoryResultRecord& second) {
-        return first.imageSize == second.imageSize && first.encodedBytes == second.encodedBytes;
-    }
+    friend bool operator==(const CaptureHistoryResultRecord&,
+                           const CaptureHistoryResultRecord&) = default;
 };
 
 struct CaptureHistoryResultAsset {
@@ -121,7 +131,8 @@ struct CaptureHistoryDraft {
     QByteArray canvasHistory;
     QVector<CaptureHistoryDisplayDraft> displays;
     std::optional<QImage> resultImage;
-    std::optional<PreparedPngImage> preparedResultImage;
+    std::optional<PreparedPngPayload> preparedResultImage;
+    CaptureHistoryResultLayout resultLayout = {};
     int pngCompressionLevel = 0;
     int displayPngCompressionLevel = 6;
     CaptureHistorySource source = CaptureHistorySource::CopiedToClipboard;

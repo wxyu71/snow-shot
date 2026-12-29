@@ -1,3 +1,4 @@
+#include "snow_shot/storage/internalpaths.h"
 #include "snow_shot/presentation/screenshotexportartifact.h"
 #include "snow_shot/presentation/screenshotencodingsettings.h"
 #include "snow_shot/presentation/screenshothidpiimagescaling.h"
@@ -7,7 +8,7 @@
 #include "snowimageqtcodec.h"
 #include "screenshotexportmemory_p.h"
 #include "snow_shot/storage/settingsadapters.h"
-#include "snow_shot/storage/clipboardfilecache.h"
+#include "snow_shot/storage/exportfilecache.h"
 #include "snow_shot/diagnostics/diagnostics.h"
 
 #include <QBuffer>
@@ -373,6 +374,7 @@ bool ScreenshotExportSource::isValid() const {
 }
 
 struct ScreenshotExportArtifact::FileSource final {
+    QSize pixelSize;
     snow_shot::storage::PreparedPngImage png;
     std::shared_ptr<QTemporaryDir> directory;
     QString path;
@@ -380,6 +382,15 @@ struct ScreenshotExportArtifact::FileSource final {
     ScreenshotImageRowSource rows;
     std::shared_ptr<screenshot_pdf::Payload> pdf;
     qint64 byteCount = 0;
+
+    [[nodiscard]] std::optional<snow_shot::storage::PreparedPngPayload> originalPng() const {
+        using namespace snow_shot::storage;
+        if (png.isValid())
+            return PreparedPngPayload(png);
+        if (!bytes.isEmpty())
+            return PreparedPngImage::fromBytes(pixelSize, bytes);
+        return PreparedPngPayload::fromSpillFile(pixelSize, directory, path);
+    }
 
     // Start with bounded encoded bytes; spill only large outputs to disk. Small
     // cold exports then require only the final file write, like the direct path.
@@ -421,7 +432,7 @@ struct ScreenshotExportArtifact::FileSource final {
             }
             if (!m_file.isOpen()) {
                 m_source.directory = std::make_shared<QTemporaryDir>(
-                    QDir::temp().filePath(QStringLiteral("snow-shot-export-XXXXXX")));
+                    snow_shot::storage::temporaryTemplate(QStringLiteral("snow-shot-export")));
                 if (!m_source.directory->isValid()) {
                     setErrorString(m_source.directory->errorString());
                     return -1;
@@ -694,6 +705,7 @@ bool ScreenshotExportArtifact::requestImage(QObject* receiver, ImageCallback cal
         }
         if (m_impl->imagePhase == RequestPhase::Ready) {
             ready.image = m_impl->image;
+            ready.appearance = m_impl->source.m_clipboardAppearance;
             dispatchReady = true;
         } else if (m_impl->imagePhase == RequestPhase::Failed) {
             ready.error = m_impl->imageError;
@@ -1039,7 +1051,7 @@ void ScreenshotExportArtifact::startImage() {
             m_impl->source.m_imageLoader(this, [guarded](ScreenshotExportImageResult result) {
                 if (guarded && !guarded->isCancelled()) {
                     if (guarded->m_impl->source.m_loadedImagePreparation && result.succeeded())
-                        guarded->prepareLoadedImage(std::move(result.image));
+                        guarded->prepareLoadedImage(std::move(result));
                     else
                         guarded->completeImage(std::move(result));
                 }
@@ -1074,7 +1086,7 @@ void ScreenshotExportArtifact::startImage() {
             if (!guarded.isNull()) {
                 if (result.succeeded() && !result.image.isNull() &&
                     guarded->m_impl->source.m_loadedImagePreparation)
-                    guarded->prepareLoadedImage(std::move(result.image));
+                    guarded->prepareLoadedImage({std::move(result.image), {}});
                 else
                     guarded->completeImage(
                         {result.succeeded() ? std::move(result.image) : QImage{}, result.error});
@@ -1099,7 +1111,8 @@ void ScreenshotExportArtifact::startImage() {
         job.cancel();
 }
 
-void ScreenshotExportArtifact::prepareLoadedImage(QImage image) {
+void ScreenshotExportArtifact::prepareLoadedImage(ScreenshotExportImageResult loaded) {
+    auto& image = loaded.image;
     assertOwnerThread();
     const QPointer<ScreenshotExportArtifact> guarded(this);
     const qint64 workingBytes = m_impl->source.m_loadedImageWorkingBytes
@@ -1117,9 +1130,11 @@ void ScreenshotExportArtifact::prepareLoadedImage(QImage image) {
                                                            {});
             return result;
         },
-        [guarded](ScreenshotExportTaskResult result) {
+        [guarded,
+         appearance = std::move(loaded.appearance)](ScreenshotExportTaskResult result) mutable {
             if (guarded && !guarded->isCancelled())
-                guarded->completeImage({std::move(result.image), std::move(result.error)});
+                guarded->completeImage(
+                    {std::move(result.image), std::move(result.error), std::move(appearance)});
         },
         workingBytes);
     if (!job.isValid()) {
@@ -1147,6 +1162,12 @@ void ScreenshotExportArtifact::completeImage(ScreenshotExportImageResult result)
         if (result.succeeded()) {
             m_impl->imagePhase = RequestPhase::Ready;
             m_impl->image = result.image;
+            auto& appearance = m_impl->source.m_clipboardAppearance;
+            if (!appearance)
+                appearance = std::move(result.appearance);
+            if (appearance)
+                appearance->rasterSize = result.image.size();
+            result.appearance = appearance;
         } else {
             m_impl->imagePhase = RequestPhase::Failed;
             m_impl->imageError = result.error.isEmpty()
@@ -1166,7 +1187,7 @@ void ScreenshotExportArtifact::completeImage(ScreenshotExportImageResult result)
          {QStringLiteral("width"), result.image.width()},
          {QStringLiteral("height"), result.image.height()}});
     for (auto& subscriber : subscribers) {
-        ScreenshotExportImageResult delivered{result.image, result.error};
+        auto delivered = result;
         dispatchResult(cancelled, subscriber.receiver, std::move(subscriber.callback),
                        std::move(delivered));
     }
@@ -1697,6 +1718,21 @@ bool ScreenshotExportArtifact::prepareClipboard(QObject* receiver, QByteArray ca
     });
 }
 
+bool ScreenshotExportArtifact::requestStagedPng(QObject* receiver, QString filenameFormat,
+                                                QDateTime requestedAt, StagedPngCallback callback) {
+    assertOwnerThread();
+    if (!callback)
+        return false;
+    auto staged = std::make_shared<StagedPng>();
+    auto ready = [staged, callback = std::move(callback)](ScreenshotExportTaskResult result) {
+        callback(std::move(result), std::move(*staged));
+    };
+    return requestFileSave(receiver, CachedFileDestination{staged}, ScreenshotImageFileFormat::Png,
+                           std::move(filenameFormat), {100, m_impl->compressionLevel},
+                           std::move(ready), {}, requestedAt,
+                           ScreenshotExportCoordinator::Priority::Foreground);
+}
+
 bool ScreenshotExportArtifact::requestQuickSave(QObject* receiver,
                                                 ScreenshotExportCoordinator::Completion callback,
                                                 QDateTime requestedAt, bool retainFile) {
@@ -2011,6 +2047,7 @@ void ScreenshotExportArtifact::requestPreparedFile(ScreenshotImageRowSource rows
         return;
     }
     auto prepared = std::make_shared<FileSource>();
+    prepared->pixelSize = rows.size;
     const auto complete = [deliver, prepared](ScreenshotExportTaskResult result) {
         deliver(result.succeeded() ? prepared : nullptr, std::move(result.error));
     };
@@ -2041,7 +2078,7 @@ void ScreenshotExportArtifact::requestPreparedFile(ScreenshotImageRowSource rows
                 // TIFF backpatches its directory offsets. Retain a seekable spool; the final
                 // atomic copy hashes only the finalized bytes and keeps memory bounded.
                 prepared->directory = std::make_shared<QTemporaryDir>(
-                    QDir::temp().filePath(QStringLiteral("snow-shot-export-XXXXXX")));
+                    snow_shot::storage::temporaryTemplate(QStringLiteral("snow-shot-export")));
                 if (!prepared->directory->isValid()) {
                     error = prepared->directory->errorString();
                 } else {
@@ -2115,7 +2152,7 @@ bool ScreenshotExportArtifact::requestClipboardFile(
     const bool sharesPng = clipboardMatchesFileEncoding(format, encoding);
     const auto payload = std::make_shared<ScreenshotClipboardPayload>();
     auto save = makeFileSaveCallback(
-        this, ClipboardFileDestination{}, format, std::move(filenameFormat),
+        this, CachedFileDestination{}, format, std::move(filenameFormat),
         [cancelled, target, payload,
          callback = std::move(callback)](ScreenshotExportTaskResult result) mutable {
             ScreenshotExportClipboardResult prepared;
@@ -2283,17 +2320,18 @@ ScreenshotExportArtifact::FileSourceCallback ScreenshotExportArtifact::makeFileS
                         ScreenshotExportFailureStage::Cancelled,
                         QStringLiteral("The screenshot save was cancelled"));
                 }
-                std::unique_ptr<snow_shot::storage::ClipboardFileCache::ExportDirectory>
-                    clipboardDirectory;
+                std::unique_ptr<snow_shot::storage::ExportFileCache::ExportDirectory>
+                    cacheDirectory;
                 QStringList directories;
-                if (std::holds_alternative<ClipboardFileDestination>(destination)) {
+                const auto* cache = std::get_if<CachedFileDestination>(&destination);
+                if (cache) {
                     QString error;
-                    clipboardDirectory =
-                        snow_shot::storage::ClipboardFileCache::shared().createDirectory(&error);
-                    if (!clipboardDirectory)
+                    cacheDirectory =
+                        snow_shot::storage::ExportFileCache::shared().createDirectory(&error);
+                    if (!cacheDirectory)
                         return ScreenshotExportTaskResult::failure(
                             ScreenshotExportFailureStage::File, std::move(error));
-                    directories = {clipboardDirectory->path()};
+                    directories = {cacheDirectory->path()};
                 } else if (const auto* configuredDirectory = std::get_if<QString>(&destination)) {
                     directories = ScreenshotImageFileService::automaticDirectories(
                         *configuredDirectory, requestedAt, names);
@@ -2331,12 +2369,17 @@ ScreenshotExportArtifact::FileSourceCallback ScreenshotExportArtifact::makeFileS
                     return ScreenshotExportTaskResult::failure(ScreenshotExportFailureStage::File,
                                                                saved.error);
                 }
-                if (clipboardDirectory) {
+                if (cacheDirectory) {
                     if (cancellation.isCancellationRequested())
                         return ScreenshotExportTaskResult::failure(
                             ScreenshotExportFailureStage::Cancelled,
                             QStringLiteral("The screenshot save was cancelled"));
-                    clipboardDirectory->retain();
+                    if (cache->staged) {
+                        cache->staged->directory = std::move(cacheDirectory);
+                        cache->staged->original = source->originalPng();
+                    } else {
+                        cacheDirectory->retain();
+                    }
                 }
                 ScreenshotExportTaskResult result;
                 result.savedPath = saved.path;

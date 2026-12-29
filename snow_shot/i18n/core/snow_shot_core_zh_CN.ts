@@ -482,6 +482,10 @@
             <translation>%1 不能用作截图快捷键，请尝试其他按键</translation>
         </message>
         <message>
+            <source>%1 cannot be used as a shared shortcut, try another key</source>
+            <translation>%1 不能用作共享快捷键，请尝试其他按键</translation>
+        </message>
+        <message>
             <source>%1 cannot be used as an annotation shortcut, try another key</source>
             <translation>%1 不能用作标注快捷键，请尝试其他按键</translation>
         </message>
@@ -530,6 +534,10 @@
             <translation>无效的截图快捷键</translation>
         </message>
         <message>
+            <source>Invalid shared shortcut</source>
+            <translation>无效的共享快捷键</translation>
+        </message>
+        <message>
             <source>Press a letter or digit</source>
             <translation>请按下一个字母或数字</translation>
         </message>
@@ -556,6 +564,10 @@
         <message>
             <source>This key cannot be used as a screenshot shortcut, try another key</source>
             <translation>此按键不能用作截图快捷键，请尝试其他按键</translation>
+        </message>
+        <message>
+            <source>This key cannot be used as a shared shortcut, try another key</source>
+            <translation>此按键不能用作共享快捷键，请尝试其他按键</translation>
         </message>
         <message>
             <source>This key cannot be used as an annotation shortcut, try another key</source>
@@ -750,8 +762,8 @@
             <translation>图像过大，无法识别。请选择较小的区域</translation>
         </message>
         <message>
-            <source>The image is too large. Select a smaller area.</source>
-            <translation>图像过大，请选择较小的区域。</translation>
+            <source>The image is too large. Select a smaller area</source>
+            <translation>图像过大，请选择较小的区域</translation>
         </message>
         <message>
             <source>The model response is too large</source>

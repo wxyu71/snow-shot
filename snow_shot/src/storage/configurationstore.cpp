@@ -9,6 +9,8 @@
 #endif
 
 #include "snow_shot/storage/configurationschema.h"
+#include "snow_shot/storage/shortcutmigration.h"
+#include "snow_shot/shortcuts/pinnedshortcutcontext.h"
 #include "snow_shot/storage/settingsadapters.h"
 #include "snow_shot/storage/storagelogging.h"
 #include "snow_shot/shortcuts/shortcutresolver.h"
@@ -112,7 +114,6 @@ QMap<QString, QJsonValue> overlayFromDocument(const QJsonObject& document) {
 void reconcileLocalShortcutDefaults(MaterializedConfiguration& result,
                                     const QSet<QString>& defaultedKeys, bool mutateDocument,
                                     bool replaceAll) {
-    constexpr auto policy = shortcuts::ShortcutPolicy::Application;
     using Bindings = shortcuts::ShortcutBindingList;
     struct Repair {
         QString key;
@@ -120,7 +121,12 @@ void reconcileLocalShortcutDefaults(MaterializedConfiguration& result,
         Bindings defaults;
         qsizetype missing;
     };
-    QList<std::pair<QString, shortcuts::ResolvedShortcut>> assigned;
+    shortcuts::LocalShortcutOwners assigned;
+    shortcuts::LocalShortcutOwners pinOnly;
+    const auto assign = [&](const QString& key, shortcuts::ResolvedShortcut shortcut) {
+        auto& owners = key.startsWith(u"pin_to_screen_shortcuts/") ? pinOnly : assigned;
+        owners.add(key, shortcut);
+    };
     QList<Repair> repairs;
     for (const auto& entry : ConfigurationSchema::entries()) {
         const auto& key = entry.key;
@@ -128,9 +134,7 @@ void reconcileLocalShortcutDefaults(MaterializedConfiguration& result,
             key.startsWith(u"global_shortcuts/") || key.startsWith(u"context_menu_shortcuts/"))
             continue;
         const auto parse = [&key](const QJsonValue& value) {
-            return shortcuts::shortcutBindingsFromJson(
-                value, ConfigurationSchema::allowsModifierOnlyShift(key), -1, nullptr, nullptr,
-                key == u"screenshot_shortcuts/toggle_guides", policy);
+            return ConfigurationSchema::shortcutBindings(key, value);
         };
         auto bindings = parse(result.values.value(key));
         if (defaultedKeys.contains(key)) {
@@ -142,27 +146,24 @@ void reconcileLocalShortcutDefaults(MaterializedConfiguration& result,
         // foreign positions in storage even when they cannot run on this device.
         const auto missing = bindings.removeIf(shortcuts::isUnmappedPortableShortcut);
         for (const auto& binding : bindings)
-            assigned.append({key, shortcuts::resolveShortcut(binding)});
+            assign(key, shortcuts::resolveShortcut(binding));
         if (missing)
             repairs.append({key, std::move(bindings), parse(entry.defaultValue), missing});
     }
 
-    // Explicit shortcuts always win, including those later in the schema.
+    // Explicit shortcuts win except when a shared default displaces a pin-only chord.
+    // Resolve all shared bindings before removing displaced pin alternatives below.
     for (auto& repair : repairs) {
         const auto& key = repair.key;
         for (const auto& binding : repair.defaults) {
             if (!repair.missing)
                 break;
             const auto resolved = shortcuts::resolveShortcut(binding);
-            if (!resolved.valid() ||
-                std::ranges::any_of(assigned, [&resolved, &key](const auto& existing) {
-                    return existing.second == resolved &&
-                           (key == existing.first ||
-                            shortcuts::localShortcutKeysMayConflict(key, existing.first));
-                }))
+            if (!resolved.valid() || assigned.conflicts(key, resolved) ||
+                (!shortcuts::displacesPinShortcut(key) && pinOnly.conflicts(key, resolved)))
                 continue;
             repair.retained.push_back(binding);
-            assigned.append({key, resolved});
+            assign(key, resolved);
             --repair.missing;
         }
         const auto value = shortcuts::shortcutBindingsToJson(repair.retained);
@@ -228,7 +229,13 @@ MaterializedConfiguration materializeConfiguration(const QMap<QString, QJsonValu
         }
         auto pinnedShortcuts =
             result.document.value(QStringLiteral("pin_to_screen_shortcuts")).toObject();
-        if (!pinnedShortcuts.take(QStringLiteral("show_text_recognition_results")).isUndefined()) {
+        const auto originalSize = pinnedShortcuts.size();
+        pinnedShortcuts.remove(QStringLiteral("show_text_recognition_results"));
+        for (const auto& id : pinnedShortcuts.keys()) {
+            if (shortcutMigration::retiredPinKey(QStringLiteral("pin_to_screen_shortcuts/") + id))
+                pinnedShortcuts.remove(id);
+        }
+        if (pinnedShortcuts.size() != originalSize) {
             result.document.insert(QStringLiteral("pin_to_screen_shortcuts"), pinnedShortcuts);
             result.dirty = !replaceAll;
         }
@@ -371,6 +378,14 @@ MaterializedConfiguration materializeConfiguration(const QMap<QString, QJsonValu
     }
 
     reconcileLocalShortcutDefaults(result, defaultedShortcutKeys, mutateDocument, replaceAll);
+    const auto repairs = displacedPinShortcuts(result.values);
+    for (auto it = repairs.cbegin(); it != repairs.cend(); ++it) {
+        result.values.insert(it.key(), it.value());
+        if (mutateDocument) {
+            insertPath(&result.document, it.key(), it.value());
+            result.dirty = result.dirty || !replaceAll;
+        }
+    }
     QSet<QString> assignedMenuKeys;
     for (auto it = result.values.lowerBound(QStringLiteral("context_menu_shortcuts/"));
          it != result.values.end() && it.key().startsWith(u"context_menu_shortcuts/"); ++it) {
@@ -523,6 +538,16 @@ QMap<QString, QJsonValue> ConfigurationStore::snapshot() const {
     return m_values;
 }
 
+shortcuts::ShortcutBindingList ConfigurationStore::shortcutBindings(const QString& key) const {
+    QMutexLocker locker(&m_mutex);
+    const auto cached = m_shortcutBindings.constFind(key);
+    if (cached != m_shortcutBindings.cend())
+        return *cached;
+    const auto bindings = ConfigurationSchema::shortcutBindings(key, m_values.value(key));
+    m_shortcutBindings.insert(key, bindings);
+    return bindings;
+}
+
 mouse::Bindings ConfigurationStore::mouseBindings() const {
     QMutexLocker locker(&m_mutex);
     return m_mouseBindings;
@@ -612,7 +637,8 @@ bool ConfigurationStore::setValues(const QMap<QString, QJsonValue>& values) {
     for (auto it = normalizedValues.lowerBound(QStringLiteral("context_menu_shortcuts/"));
          it != normalizedValues.end() && it.key().startsWith(u"context_menu_shortcuts/"); ++it)
         menuShortcuts.insert(it.key(), it.value());
-    if (!menuShortcuts.isEmpty() && !localShortcutChangesValid(snapshot(), menuShortcuts)) {
+    if (!menuShortcuts.isEmpty() &&
+        !validateLocalShortcutChanges(snapshot(), menuShortcuts).valid()) {
         rejectMutation(menuShortcuts.firstKey(),
                        tr("This context menu access key is already assigned"));
         return false;
@@ -636,6 +662,7 @@ bool ConfigurationStore::setValues(const QMap<QString, QJsonValue>& values) {
                 continue;
             }
             m_values.insert(it.key(), it.value());
+            m_shortcutBindings.remove(it.key());
             insertPath(&m_document, it.key(), it.value());
             changed.push_back({it.key(), it.value()});
         }
@@ -720,6 +747,7 @@ bool ConfigurationStore::applySnapshot(const QMap<QString, QJsonValue>& values, 
             return true;
         }
         m_values = std::move(materialized.values);
+        m_shortcutBindings.clear();
         m_mouseBindings = mouse::Bindings(m_values);
         m_document = std::move(materialized.document);
         m_dirty = true;
@@ -886,6 +914,7 @@ void ConfigurationStore::load() {
     {
         QMutexLocker locker(&m_mutex);
         m_values = std::move(loaded);
+        m_shortcutBindings.clear();
         m_mouseBindings = mouse::Bindings(m_values);
         m_document = std::move(document);
         m_compatibility = compatibility;

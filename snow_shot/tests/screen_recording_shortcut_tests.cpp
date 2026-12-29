@@ -33,6 +33,7 @@
 #include <QScreen>
 #include <QTemporaryDir>
 #include <QThread>
+#include <QtCore/qtestsupport_core.h>
 #include <QTimer>
 
 #ifdef Q_OS_MACOS
@@ -245,16 +246,16 @@ void recordingSelectionEditsAnnotationsAndPreservesPassThrough() {
     toolbar.prepareForDisplay();
     QCoreApplication::processEvents();
 
-    const auto findButton = [&palette](const QString& source) {
-        for (auto* button : palette.findChildren<adqt::widgets::AdButton*>()) {
-            if (button->property("snowShotTranslationTooltipSource").toString() == source) {
-                return button;
-            }
+    adqt::widgets::AdButton* select = nullptr;
+    for (auto* button :
+         palette.mainPanel()->findChildren<adqt::widgets::AdButton*>(Qt::FindDirectChildrenOnly)) {
+        if (button->property("screenshotToolbarItemId") == QStringLiteral("select")) {
+            select = button;
+            break;
         }
-        return static_cast<adqt::widgets::AdButton*>(nullptr);
-    };
-    auto* select = findButton(QStringLiteral("Select elements"));
-    auto* settings = findButton(QStringLiteral("Export settings"));
+    }
+    auto* settings = palette.findChild<adqt::widgets::AdButton*>(
+        QStringLiteral("screenRecordingExportSettings"));
     require(select != nullptr && settings != nullptr && select->isVisible(),
             "the recording toolbar must expose Select elements");
     QLayout* layout = palette.mainPanel()->layout();
@@ -358,8 +359,10 @@ void recordingSelectionEditsAnnotationsAndPreservesPassThrough() {
                 SnowCanvasStyleToolbarSource::SelectedRectangle,
             "Select must select an existing recording annotation");
     palette.prepareForDisplay();
-    auto* duplicate = findButton(QStringLiteral("Copy selected elements"));
-    auto* remove = findButton(QStringLiteral("Delete selected elements"));
+    auto* duplicate = palette.findChild<adqt::widgets::AdButton*>(
+        QStringLiteral("screenshotDuplicateSelectionButton"));
+    auto* remove = palette.findChild<adqt::widgets::AdButton*>(
+        QStringLiteral("screenshotDeleteSelectionButton"));
     require(duplicate != nullptr && remove != nullptr && duplicate->isEnabled() &&
                 remove->isEnabled(),
             "selection actions must become available for a selected annotation");
@@ -537,15 +540,8 @@ void recordingControlShortcutsFollowButtonsAndSettings() {
     require(total() == before, "unrelated and hidden windows must not dispatch recording commands");
     require(!palette.activateRecordingShortcut(QStringLiteral("unsupported")),
             "unknown recording actions must not activate a button");
-    const auto findButton = [&](const QString& name) {
-        for (auto* button : palette.findChildren<adqt::widgets::AdButton*>()) {
-            if (button->accessibleName() == name) {
-                return button;
-            }
-        }
-        return static_cast<adqt::widgets::AdButton*>(nullptr);
-    };
-    auto* exportButton = findButton(QStringLiteral("Stop recording"));
+    auto* exportButton =
+        palette.findChild<adqt::widgets::AdButton*>(QStringLiteral("screenRecordingStop"));
     const QString originalExportDisplay = snow_shot::presentation::formatShortcutDisplayText(
         snow_shot::shortcuts::bindingFromPortableText(QStringLiteral("Ctrl+E")));
     require(exportButton != nullptr && exportButton->toolTip().contains(originalExportDisplay),
@@ -740,7 +736,8 @@ void recordingOptionPopoversOwnKeyboardInput() {
     };
     verifyPopover(palette->recordingKeyboardPopover(),
                   QStringLiteral("screenRecordingRecordNumberKeys"));
-    require(!palette->recordingRecordNumberKeys(), "Space updates the keystroke option");
+    require(!palette->recordingKeyboardOptions().recordNumberKeys,
+            "Space updates the keystroke option");
     verifyPopover(palette->recordingFollowMousePopover(),
                   QStringLiteral("screenRecordingFollowMouseSmoothMovement"));
     require(!palette->recordingFollowMouseEnabled(), "editing options leaves Follow mouse off");
@@ -1300,15 +1297,14 @@ void recordingShortcutsFollowBothWindowsAndConfiguredKeys() {
     require(shapes == before && undos == 3, "busy recording operations must block shortcuts");
     area.setDrawingBlocked(false);
 
+    // Let queued region-mode focus changes finish before starting the editor interaction.
+    focus(toolbar);
     QLineEdit editor(&toolbar);
     editor.show();
     ScreenshotFloatingToolPaletteWindowTestAccess::beginInputFocus(toolbar, editor);
-    // The OS may deny a background process the foreground, but the shortcut
-    // gating only consults the application focus widget, which Qt tracks
-    // independently of the OS foreground.
-    editor.setFocus(Qt::OtherFocusReason);
-    QCoreApplication::processEvents();
-    require(editor.hasFocus() && QApplication::focusWidget() == &editor,
+    focus(editor);
+    require(QTest::qWaitFor(
+                [&] { return editor.hasFocus() && QApplication::focusWidget() == &editor; }, 2000),
             "editable toolbar control should own keyboard focus");
     press(editor, Qt::Key_F10);
     press(editor, Qt::Key_Z, Qt::ControlModifier);
@@ -1521,6 +1517,25 @@ void recordingAreaHistoryShortcuts() {
     press(area, Qt::Key_F8);
     press(area, Qt::Key_Shift, Qt::ShiftModifier);
     require(next == 3, "disabled bindings stop dispatching immediately");
+#ifdef Q_OS_MACOS
+    int areaCloses = 0;
+    int toolbarCloses = 0;
+    QObject::connect(&area, &ScreenRecordingAreaWindow::closeRequested, [&] { ++areaCloses; });
+    QObject::connect(&toolbar, &ScreenRecordingToolbarWindow::closeRequested,
+                     [&] { ++toolbarCloses; });
+    require(storage::ScreenRecordingShortcutSettings().setShortcuts(
+                QStringLiteral("next_recording_area"), {QStringLiteral("Ctrl+F4")}),
+            "bind Command+F4 to recording area navigation");
+    press(toolbar, Qt::Key_F4, Qt::ControlModifier);
+    eligible = false;
+    press(area, Qt::Key_F4, Qt::ControlModifier);
+    require(next == 4 && areaCloses == 0 && toolbarCloses == 0,
+            "unavailable area navigation must not fall through to Close");
+    press(area, Qt::Key_W, Qt::ControlModifier);
+    press(toolbar, Qt::Key_W, Qt::ControlModifier);
+    require(areaCloses == 1 && toolbarCloses == 1,
+            "Command+W must still close only the targeted recording window");
+#endif
 }
 } // namespace
 

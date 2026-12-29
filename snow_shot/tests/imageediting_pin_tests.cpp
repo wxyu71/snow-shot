@@ -97,13 +97,15 @@ void requirePixels(const QImage& actual, const QImage& expected, const char* sce
 
 struct PinSink {
     QVector<QImage> images;
+    std::optional<ScreenshotClipboardAppearance> appearance;
     QVector<std::function<void(bool)>> completions;
     bool accepted = true;
 
     ImageEditingServices services() {
         ImageEditingServices result;
-        result.pin = [this](QImage image, auto completion) {
-            images.append(std::move(image));
+        result.pin = [this](ScreenshotExportImageResult rendered, auto completion) {
+            appearance = std::move(rendered.appearance);
+            images.append(std::move(rendered.image));
             if (accepted)
                 completions.append(std::move(completion));
             return accepted;
@@ -149,7 +151,10 @@ void toolbarAndShortcut() {
             "configure a deterministic editor pin shortcut");
     PinSink sink;
     ImageEditingWindow window(sink.services());
-    window.present(source());
+    auto framed = source();
+    framed.borderAppearance =
+        snow_shot::ImageFrame{framed.image.size(), QRectF(10, 10, 220, 140), 0, true, {}};
+    window.present(framed);
     auto* pin =
         window.palette()->findChild<AdButton*>(QStringLiteral("screenshotPinToScreenButton"));
     const auto displayShortcut = snow_shot::presentation::formatShortcutListDisplayText(
@@ -157,6 +162,24 @@ void toolbarAndShortcut() {
     require(pin && pin->accessibleName() == QStringLiteral("Pin to screen") &&
                 !displayShortcut.isEmpty() && pin->toolTip().contains(displayShortcut),
             "editor pin reuses its accessible label and configured shortcut tooltip");
+    auto* copy = window.palette()->findChild<AdButton*>(QStringLiteral("screenshotCopyButton"));
+    require(copy && !copy->toolTip().contains(QStringLiteral("Enter")),
+            "editor Copy never advertises the screenshot-only shortcut");
+    int copies = 0;
+    const auto trackCopy = QObject::connect(window.palette(), &ScreenshotToolPalette::copyRequested,
+                                            [&] { ++copies; });
+    window.canvas()->window()->activateWindow();
+    window.canvas()->setFocus();
+    drainEvents();
+    for (const auto key : {Qt::Key_Return, Qt::Key_Enter}) {
+        for (const auto type : {QEvent::ShortcutOverride, QEvent::KeyPress, QEvent::KeyRelease}) {
+            PhysicalKeyEvent event(type, key,
+                                   key == Qt::Key_Enter ? Qt::KeypadModifier : Qt::NoModifier);
+            QApplication::sendEvent(window.canvas(), &event);
+        }
+    }
+    require(copies == 0, "neither Enter key copies in Image editing");
+    QObject::disconnect(trackCopy);
     const auto verifyOrder = [&] {
         drainEvents();
         const auto buttons = actionButtons(*window.palette());
@@ -236,6 +259,12 @@ void toolbarAndShortcut() {
             "clicking the selected expansion returns to Pan");
     select(pinId);
     awaitCondition([&] { return sink.images.size() == 1; }, "grouped Pin dispatches once");
+    ImageEditingDocument reopened;
+    require(sink.appearance && sink.appearance->borderAppearance == framed.borderAppearance &&
+                reopened.load(completeImageEditingComposite(
+                    {}, {sink.images.first(), {}, sink.appearance})) &&
+                reopened.cropHistory().hasOutline(),
+            "a second editing session retains the original pin outline");
     sink.completions.last()(true);
     require(settings.setLayout(kind, {{}, toolbar_layout::defaultOrder(kind)}),
             "all image editing actions can be hidden");
@@ -412,7 +441,8 @@ void sourceRecordsRemainIndependent() {
         drainEvents();
     });
     ImageEditingServices services;
-    services.pin = [&](QImage image, auto completion) {
+    services.pin = [&](ScreenshotExportImageResult output, auto completion) {
+        const auto& image = output.image;
         return destination.presentPinnedImage(
             image, QGuiApplication::primaryScreen(), QRect(QPoint(40, 40), image.size()),
             image.size(), {}, {}, 1.0, {}, {},
@@ -510,7 +540,7 @@ void failureAndLifetime() {
             "failed rendering never calls pin service");
 
     ImageEditingServices synchronous;
-    synchronous.pin = [](QImage, auto completion) {
+    synchronous.pin = [](ScreenshotExportImageResult, auto completion) {
         completion(true);
         return true;
     };

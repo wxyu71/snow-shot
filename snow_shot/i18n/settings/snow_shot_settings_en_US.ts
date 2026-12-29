@@ -761,8 +761,8 @@
             <translation>Set mouse operation for "%1"</translation>
         </message>
         <message>
-            <source>The mouse operation could not be saved.</source>
-            <translation>The mouse operation could not be saved.</translation>
+            <source>The mouse operation could not be saved</source>
+            <translation>The mouse operation could not be saved</translation>
         </message>
         <message>
             <source>The unmodified left single-click is reserved for selection</source>
@@ -1310,6 +1310,10 @@
             <translation>No hidden tools</translation>
         </message>
         <message>
+            <source>Open in another app</source>
+            <translation>Open in another app</translation>
+        </message>
+        <message>
             <source>Pin to screen</source>
             <translation>Pin to screen</translation>
         </message>
@@ -1363,6 +1367,10 @@
         <message>
             <source>Another clipboard operation replaced the log export</source>
             <translation>Another clipboard operation replaced the log export</translation>
+        </message>
+        <message>
+            <source>Could not load microphones. Reopen the list to try again</source>
+            <translation>Could not load microphones. Reopen the list to try again</translation>
         </message>
         <message>
             <source>Could not restore the Windows context menu preference</source>
@@ -1812,6 +1820,22 @@
             <translation>Autostart</translation>
         </message>
         <message>
+            <source>Available in all three windows. Enter also copies in the screenshot window</source>
+            <translation>Available in all three windows. Enter also copies in the screenshot window</translation>
+        </message>
+        <message>
+            <source>Available in screenshots and Image editing</source>
+            <translation>Available in screenshots and Image editing</translation>
+        </message>
+        <message>
+            <source>Available in screenshots and pinned images</source>
+            <translation>Available in screenshots and pinned images</translation>
+        </message>
+        <message>
+            <source>Available in screenshots, pinned images and Image editing</source>
+            <translation>Available in screenshots, pinned images and Image editing</translation>
+        </message>
+        <message>
             <source>BMP</source>
             <translation>BMP</translation>
         </message>
@@ -2036,6 +2060,10 @@
             <translation>Choose how network requests connect through a proxy</translation>
         </message>
         <message>
+            <source>Choose how soon the first tooltip appears on each toolbar. Later tooltips appear immediately until the toolbar closes</source>
+            <translation>Choose how soon the first tooltip appears on each toolbar. Later tooltips appear immediately until the toolbar closes</translation>
+        </message>
+        <message>
             <source>Choose how the area behind recognized text is filled</source>
             <translation>Choose how the area behind recognized text is filled</translation>
         </message>
@@ -2110,6 +2138,10 @@
         <message>
             <source>Choose the image alignment within this surface</source>
             <translation>Choose the image alignment within this surface</translation>
+        </message>
+        <message>
+            <source>Choose the microphone for MP4 and M4A recordings</source>
+            <translation>Choose the microphone for MP4 and M4A recordings</translation>
         </message>
         <message>
             <source>Choose the page size for manually and automatically saved PDF files</source>
@@ -2444,6 +2476,10 @@
             <translation>Copy text and end screenshot (global)</translation>
         </message>
         <message>
+            <source>Copy text to clipboard</source>
+            <translation>Copy text to clipboard</translation>
+        </message>
+        <message>
             <source>Copy the confirmed screenshot selection to the clipboard</source>
             <translation>Copy the confirmed screenshot selection to the clipboard</translation>
         </message>
@@ -2462,6 +2498,10 @@
         <message>
             <source>Copy to clipboard (Scrolling screenshot)</source>
             <translation>Copy to clipboard (Scrolling screenshot)</translation>
+        </message>
+        <message>
+            <source>Copy to clipboard and close</source>
+            <translation>Copy to clipboard and close</translation>
         </message>
         <message>
             <source>Copy translation results as an image</source>
@@ -2594,6 +2634,10 @@
         <message>
             <source>Default</source>
             <translation>Default</translation>
+        </message>
+        <message>
+            <source>Default device</source>
+            <translation>Default device</translation>
         </message>
         <message>
             <source>Default formatting</source>
@@ -2784,8 +2828,8 @@
             <translation>Duplicate the most recently added region at the pointer</translation>
         </message>
         <message>
-            <source>Each group's main button shows the active tool's icon and tooltip. When the group has no active tool, it shows the first item in its popover.</source>
-            <translation>Each group's main button shows the active tool's icon and tooltip. When the group has no active tool, it shows the first item in its popover.</translation>
+            <source>Each group's main button shows the active tool's icon and tooltip. When the group has no active tool, it shows the first item in its popover</source>
+            <translation>Each group's main button shows the active tool's icon and tooltip. When the group has no active tool, it shows the first item in its popover</translation>
         </message>
         <message>
             <source>Edit images</source>
@@ -3036,6 +3080,10 @@
             <translation>General</translation>
         </message>
         <message>
+            <source>General actions</source>
+            <translation>General actions</translation>
+        </message>
+        <message>
             <source>General system integration settings</source>
             <translation>General system integration settings</translation>
         </message>
@@ -3232,6 +3280,10 @@
             <translation>Image stitching</translation>
         </message>
         <message>
+            <source>Immediate</source>
+            <translation>Immediate</translation>
+        </message>
+        <message>
             <source>Import</source>
             <translation>Import</translation>
         </message>
@@ -3248,8 +3300,8 @@
             <translation>Import settings</translation>
         </message>
         <message>
-            <source>Include recognition results when exporting an image with the text recognition tool active.</source>
-            <translation>Include recognition results when exporting an image with the text recognition tool active.</translation>
+            <source>Include recognition results when exporting an image with the text recognition tool active</source>
+            <translation>Include recognition results when exporting an image with the text recognition tool active</translation>
         </message>
         <message>
             <source>Include saved annotation styles in the configuration archive</source>
@@ -3548,6 +3600,10 @@
             <translation>Microphone</translation>
         </message>
         <message>
+            <source>Microphone device</source>
+            <translation>Microphone device</translation>
+        </message>
+        <message>
             <source>Middle mouse button action</source>
             <translation>Middle mouse button action</translation>
         </message>
@@ -3738,6 +3794,10 @@
         <message>
             <source>Open image stitching with selected image files, or an empty window if no images are selected</source>
             <translation>Open image stitching with selected image files, or an empty window if no images are selected</translation>
+        </message>
+        <message>
+            <source>Open in another app</source>
+            <translation>Open in another app</translation>
         </message>
         <message>
             <source>Open pin to screen management</source>
@@ -4808,6 +4868,10 @@
             <translation>Shared image export settings for screenshot and pin-to-screen windows</translation>
         </message>
         <message>
+            <source>Shared shortcut</source>
+            <translation>Shared shortcut</translation>
+        </message>
+        <message>
             <source>Sharp</source>
             <translation>Sharp</translation>
         </message>
@@ -4836,8 +4900,12 @@
             <translation>Shortcut keys for recording controls</translation>
         </message>
         <message>
-            <source>Shortcut keys for screenshot tools and cursor movement</source>
-            <translation>Shortcut keys for screenshot tools and cursor movement</translation>
+            <source>Shortcut keys for screenshot tools and selection</source>
+            <translation>Shortcut keys for screenshot tools and selection</translation>
+        </message>
+        <message>
+            <source>Shortcuts shared by Screenshots, Pin to screen and Image editing</source>
+            <translation>Shortcuts shared by Screenshots, Pin to screen and Image editing</translation>
         </message>
         <message>
             <source>Show a button in the text recognition toolbar that sends recognized text to the translation page</source>
@@ -5336,6 +5404,10 @@
             <translation>Tools that forbid quick selection of same-type elements</translation>
         </message>
         <message>
+            <source>Tooltip delay</source>
+            <translation>Tooltip delay</translation>
+        </message>
+        <message>
             <source>Top center</source>
             <translation>Top center</translation>
         </message>
@@ -5480,10 +5552,6 @@
             <translation>Upload to cloud (Scrolling screenshot)</translation>
         </message>
         <message>
-            <source>Use GPU acceleration when available. Recognition uses the CPU while acceleration is unavailable</source>
-            <translation>Use GPU acceleration when available. Recognition uses the CPU while acceleration is unavailable</translation>
-        </message>
-        <message>
             <source>Use an HTTP proxy for HTTP and HTTPS requests, for example http://127.0.0.1:7890</source>
             <translation>Use an HTTP proxy for HTTP and HTTPS requests, for example http://127.0.0.1:7890</translation>
         </message>
@@ -5506,6 +5574,10 @@
         <message>
             <source>Use system proxy</source>
             <translation>Use system proxy</translation>
+        </message>
+        <message>
+            <source>Use the GPU for text recognition when available. If hardware acceleration causes a crash, Snow Shot will use the CPU until it restarts</source>
+            <translation>Use the GPU for text recognition when available. If hardware acceleration causes a crash, Snow Shot will use the CPU until it restarts</translation>
         </message>
         <message>
             <source>Use the standard screenshot interface for these actions</source>
@@ -5836,6 +5908,11 @@
             <translation>%1: %2</translation>
         </message>
         <message>
+            <source>&lt;p&gt;Global shortcuts let you trigger configured actions at any time, from any application. If you only want to trigger an action within the screenshot window, configure it under %1 instead.&lt;/p&gt;</source>
+            <extracomment>%1 is a link to the Application shortcuts settings page.</extracomment>
+            <translation>&lt;p&gt;Global shortcuts let you trigger configured actions at any time, from any application. If you only want to trigger an action within the screenshot window, configure it under %1 instead.&lt;/p&gt;</translation>
+        </message>
+        <message>
             <source>Already used by another application or action</source>
             <translation>Already used by another application or action</translation>
         </message>
@@ -6126,6 +6203,10 @@ Unavailable: %2</translation>
             <translation>Migrating screenshot history — %1/%2</translation>
         </message>
         <message>
+            <source>No files will be moved. Keep using the default directory %1 instead of the unavailable directory %2?</source>
+            <translation>No files will be moved. Keep using the default directory %1 instead of the unavailable directory %2?</translation>
+        </message>
+        <message>
             <source>None</source>
             <translation>None</translation>
         </message>
@@ -6140,6 +6221,10 @@ Unavailable: %2</translation>
         <message>
             <source>OK</source>
             <translation>OK</translation>
+        </message>
+        <message>
+            <source>Only data from %1 is available. Files in %2 will stay there</source>
+            <translation>Only data from %1 is available. Files in %2 will stay there</translation>
         </message>
         <message>
             <source>Other app data disk usage</source>
@@ -6196,6 +6281,10 @@ Unavailable: %2</translation>
         <message>
             <source>Restore default directory</source>
             <translation>Restore default directory</translation>
+        </message>
+        <message>
+            <source>Runtime directory</source>
+            <translation>Runtime directory</translation>
         </message>
         <message>
             <source>Scanning…</source>

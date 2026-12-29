@@ -1,4 +1,5 @@
 #include "snow_shot/presentation/floatingtoolbarcontroller.h"
+#include "../services/screenshotclipboardappearance_p.h"
 
 #include "snow_shot/presentation/collagedocument.h"
 #include "snow_shot/presentation/floatingtoolbarplacement.h"
@@ -7,6 +8,8 @@
 #include "snow_shot/presentation/components/pointerhoverevents.h"
 #include "snow_shot/presentation/screenshottoolbarmainpanel.h"
 #include "snow_shot/presentation/floatingtoolbardescriptors.h"
+#include "snow_shot/presentation/globalactiontraits.h"
+#include "snow_shot/shortcuts/shortcutdisplayservice.h"
 #include "snow_shot/presentation/styles/thememanager.h"
 #include "snow_shot/platform/focusedfullscreenwindow.h"
 #include "snow_shot/storage/applicationstorage.h"
@@ -15,6 +18,7 @@
 #include "widgets/button.h"
 #include "widgets/context_menu.h"
 #include "widgets/popover.h"
+#include "widgets/tooltip.h"
 #include "../tools/screenshottoolpalettebuttons.h"
 #include "widgets/control_scale.h"
 #include "antd_icons.h"
@@ -263,8 +267,23 @@ class DropSurface final : public QWidget {
         const auto* mime = event->mimeData();
         auto paths = imageDropFilePaths(mime);
         if (!paths.isEmpty()) {
+            ScreenshotClipboardContentSnapshot snapshot;
+            std::shared_ptr<ImageStitchingImportReservation> reservation;
+            if (action == FloatingToolbarImageAction::Edit) {
+                auto bytes = detail::copyAppearanceBytes(mime, [&](qint64 size) {
+                    if (!reservation)
+                        reservation = reserveImageStitchingImport(0);
+                    return reservation && reservation->resize(size);
+                });
+                if (!bytes)
+                    return;
+                if (!bytes->isEmpty())
+                    snapshot.encodedAppearance = std::move(*bytes);
+                else
+                    reservation.reset();
+            }
             acceptCopy(event);
-            imageDropped(action, {}, std::move(paths), {});
+            imageDropped(action, std::move(snapshot), std::move(paths), std::move(reservation));
             return;
         }
         if (!ScreenshotClipboardContentReader::hasSupportedInlineImage(mime))
@@ -274,7 +293,10 @@ class DropSurface final : public QWidget {
             return;
         auto snapshot = ScreenshotClipboardContentReader::snapshotImageMimeData(
             mime, devicePixelRatioF(),
-            [&reservation](qint64 bytes) { return reservation->resize(bytes); });
+            [&reservation](qint64 bytes) { return reservation->resize(bytes); },
+            action == FloatingToolbarImageAction::Edit
+                ? ScreenshotClipboardContentReader::ImageMetadata::PreserveFrame
+                : ScreenshotClipboardContentReader::ImageMetadata::PixelsOnly);
         if (!snapshot)
             return;
         acceptCopy(event);
@@ -341,6 +363,9 @@ class FloatingToolbarController::Impl {
         });
         QObject::connect(&styles::ThemeManager::instance(), &styles::ThemeManager::themeChanged, &q,
                          [this] { queueRefresh(false); });
+        QObject::connect(&shortcuts::ShortcutDisplayService::instance(),
+                         &shortcuts::ShortcutDisplayService::displayChanged, &q,
+                         [this] { refreshTooltips(); });
         auto& app = storage::ApplicationStorage::instance();
         QObject::connect(&app, &storage::ApplicationStorage::storageStatusChanged, &q,
                          [this] { bindConfiguration(); });
@@ -375,6 +400,8 @@ class FloatingToolbarController::Impl {
                              if (key == QStringLiteral("floating_toolbar/placement")) {
                                  if (!saving)
                                      restorePlacement();
+                             } else if (key.startsWith(QStringLiteral("global_shortcuts/"))) {
+                                 refreshTooltips();
                              } else if (key == QStringLiteral("floating_toolbar/layout") ||
                                         key == QStringLiteral("screenshot/delay_seconds") ||
                                         key == QStringLiteral("screenshot_ui/toolbar_size") ||
@@ -462,7 +489,6 @@ class FloatingToolbarController::Impl {
     std::unique_ptr<DropSurface> surface(const QString& name) {
         auto result = std::make_unique<DropSurface>();
         result->setObjectName(name);
-        result->setWindowOpacity(idleOpacity);
         result->hoverChanged = [this] { syncOpacity(); };
         result->dropReadyChanged = [this] {
             if (icon)
@@ -491,6 +517,7 @@ class FloatingToolbarController::Impl {
         if (iconWindow)
             return;
         iconWindow = surface(QStringLiteral("floatingToolbarIconWindow"));
+        adqt::widgets::AdTooltip::useToolbarStyle(iconWindow.get());
         icon = snowflake(iconWindow.get());
 #ifdef Q_OS_MACOS
         QObject::connect(icon, &QAbstractButton::clicked, &q, [this] { showToolbar(); });
@@ -516,6 +543,7 @@ class FloatingToolbarController::Impl {
             panel->setGraphicsEffect(new ToolbarShadow(*shadow, panel));
         root->addWidget(panel);
         toolbarIcon = snowflake(panel);
+        updateTooltip(toolbarIcon, QStringLiteral("screenshot"));
         QObject::connect(toolbarIcon, &QAbstractButton::clicked, &q,
                          [this] { invoke(QStringLiteral("screenshot")); });
         scaleScope = new adqt::widgets::AdControlScaleScope(panel, panel);
@@ -548,15 +576,16 @@ class FloatingToolbarController::Impl {
         return {};
     }
     void invoke(const QString& id) {
-        expanded = false;
+        closeMenus();
         reveal.stop();
         retreat.stop();
-        closeMenus();
+        expanded = false;
         place();
         emit q.actionRequested(id);
     }
     adqt::widgets::AdContextMenu* makeMenu(QWidget* parent) {
         auto* menu = new adqt::widgets::AdContextMenu(parent);
+        adqt::widgets::AdTooltip::useToolbarStyle(menu);
         menu->setDeleteOnHide();
         menus.removeIf([](const auto& entry) { return entry.isNull(); });
         menus.push_back(menu);
@@ -588,10 +617,27 @@ class FloatingToolbarController::Impl {
         adqt::widgets::AdButton* main = nullptr;
         adqt::widgets::AdPopover* popover = nullptr;
     };
+    void updateTooltip(QWidget* button, const QString& id) const {
+        const auto action = auxiliaryGlobalToolAction(id, AuxiliaryToolSurface::FloatingToolbar);
+        const QString title = label(id);
+        QString keys;
+        if (action && configuration) {
+            const auto value = configuration->value(globalShortcutConfigurationKey(*action));
+            keys = shortcuts::formatShortcutListDisplayText(
+                shortcuts::shortcutBindingsFromJson(value, false));
+        }
+        adqt::widgets::AdTooltip::setWidgetContent(button, {title, keys});
+        button->setAccessibleName(title);
+    }
+    void refreshTooltips() {
+        if (toolbarIcon)
+            updateTooltip(toolbarIcon, QStringLiteral("screenshot"));
+        for (const auto& group : groups)
+            updateTooltip(group.main, group.current);
+    }
     void updateGroup(Group& group) {
         setScreenshotToolPaletteToolButtonIcon(group.main, toolIcon(group.current));
-        group.main->setToolTip(label(group.current));
-        group.main->setAccessibleName(label(group.current));
+        updateTooltip(group.main, group.current);
         group.main->setProperty("floatingToolbarAction", group.current);
     }
     void addMenuTools(adqt::widgets::AdContextMenu* menu, int index) {
@@ -759,9 +805,10 @@ class FloatingToolbarController::Impl {
             return;
         }
         ensureIcon();
-        if (toolbarMode)
+        if (toolbarMode) {
+            expanded = false;
             ensureToolbar();
-        syncOpacity();
+        }
         if (contentDirty)
             rebuild();
         applyScale();
@@ -771,11 +818,8 @@ class FloatingToolbarController::Impl {
         icon->setAccessibleName(text(QT_TRANSLATE_NOOP("FloatingToolbar", "Screenshot")));
 #endif
         icon->setToolTip(icon->accessibleName());
-        if (toolbarIcon) {
-            toolbarIcon->setAccessibleName(
-                text(QT_TRANSLATE_NOOP("FloatingToolbar", "Screenshot")));
-            toolbarIcon->setToolTip(toolbarIcon->accessibleName());
-        }
+        if (toolbarIcon)
+            updateTooltip(toolbarIcon, QStringLiteral("screenshot"));
         if (settings.hideInFullscreen()) {
             if (!fullscreen.isActive()) {
                 fullscreenHidden = screen && detector(screen);
@@ -905,11 +949,12 @@ class FloatingToolbarController::Impl {
                (toolbarWindow && toolbarWindow->isDropReady());
     }
     void syncOpacity() {
-        // The icon, expanded toolbar, and owned popups form one interaction surface.
-        const bool hovered =
-            menuDepth > 0 || (iconWindow && iconWindow->isVisible() && iconWindow->isHovered()) ||
+        // Expansion keeps both surfaces opaque across pointer gaps and the retreat delay.
+        const bool active =
+            expanded || menuDepth > 0 || dropReady() ||
+            (iconWindow && iconWindow->isVisible() && iconWindow->isHovered()) ||
             (toolbarWindow && toolbarWindow->isVisible() && toolbarWindow->isHovered());
-        const qreal opacity = hovered || dropReady() ? 1.0 : idleOpacity;
+        const qreal opacity = active ? 1.0 : idleOpacity;
         if (iconWindow)
             iconWindow->setWindowOpacity(opacity);
         if (toolbarWindow)
@@ -923,16 +968,19 @@ class FloatingToolbarController::Impl {
             closeMenus();
             expanded = false;
             cancelDrag();
-            if (iconWindow)
-                iconWindow->hide();
-            if (toolbarWindow)
-                toolbarWindow->hide();
-            return;
         }
-        if (iconWindow)
-            iconWindow->setVisible(!toolbarMode);
-        if (toolbarWindow)
-            toolbarWindow->setVisible(toolbarMode || (expanded && !dragging));
+        const bool iconVisible = allowed && !toolbarMode;
+        const bool toolbarVisible = allowed && (toolbarMode || (expanded && !dragging));
+        // Hide outgoing windows before dimming and set opacity before the first visible frame.
+        if (iconWindow && !iconVisible)
+            iconWindow->hide();
+        if (toolbarWindow && !toolbarVisible)
+            toolbarWindow->hide();
+        syncOpacity();
+        if (iconWindow && iconVisible)
+            iconWindow->show();
+        if (toolbarWindow && toolbarVisible)
+            toolbarWindow->show();
 #ifdef Q_OS_MACOS
         if (iconWindow && iconWindow->isVisible())
             platform::configureFloatingToolbarWindow(iconWindow.get(), !activities.isEmpty());
@@ -1042,8 +1090,8 @@ class FloatingToolbarController::Impl {
             if (!dragging && delta.manhattanLength() >= QApplication::startDragDistance()) {
                 dragRight = right();
                 dragging = true;
-                expanded = false;
                 closeMenus();
+                expanded = false;
                 static_cast<QAbstractButton*>(watched)->setDown(false);
                 static_cast<QWidget*>(watched)->setCursor(Qt::ClosedHandCursor);
             }

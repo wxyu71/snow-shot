@@ -14,9 +14,13 @@
 #include "../src/presentation/recording/recordingregiondraghandle.h"
 #include "../src/presentation/recording/recordingregioninputrouter.h"
 #include "../src/presentation/recording/recordingwebcamcontrol.h"
+#include "toolbar_tooltip_test_support.h"
 #include <QToolButton>
 #include <algorithm>
 #include "../src/presentation/recording/screenrecordinggeometry.h"
+#ifdef Q_OS_WIN
+#include "platform/windows/captureexclusioncomposition.h"
+#endif
 
 #include <QApplication>
 #include <QAbstractEventDispatcher>
@@ -1083,6 +1087,11 @@ void followGeometryNotificationsPreserveViewport() {
 
 void followViewportPreservesSelectionAndCanvas() {
     ScreenRecordingAreaWindow area;
+#ifdef Q_OS_WIN
+    const auto coverage =
+        snow_shot::platform::windows::detail::captureExclusionRegionProvider(&area);
+    require(coverage && !coverage(), "editing needs coverage from the full window image");
+#endif
     const QRect selected = testRecordingRegion();
     area.setRecordingRegion(selected);
     area.show();
@@ -1116,12 +1125,32 @@ void followViewportPreservesSelectionAndCanvas() {
                     qAbs(area.selectionRect().height() * scale - viewport.height()) < 0.001,
                 "the painted selection retains fractional captured dimensions");
         require(imageHasVisiblePixel(renderWidget(area)), "the live capture border is painted");
+#ifdef Q_OS_WIN
+        const auto region = coverage();
+        require(region && region->rectCount() <= 4, "follow uses at most four native rectangles");
+        const QImage painted = renderWidget(area, scale);
+        for (int y = 0; y < painted.height(); ++y) {
+            for (int x = 0; x < painted.width(); ++x) {
+                require(region->contains(QPoint(x, y)) == (painted.pixelColor(x, y).alpha() != 0),
+                        "native region must exactly cover painted pixels at every DPI");
+            }
+        }
+        QWidget warning(&area);
+        warning.resize(8, 8);
+        warning.show();
+        require(!coverage(), "visible child controls require the full composed alpha mask");
+        warning.hide();
+        require(coverage().has_value(), "closing the child restores the border-only fast path");
+#endif
     }
     area.setCaptureViewport({});
     require(area.captureViewport() == QRectF(20, 10, 8, 6),
             "an unavailable viewport retains the previous border");
     area.setFollowCaptureActive(false);
     QCoreApplication::processEvents();
+#ifdef Q_OS_WIN
+    require(!coverage(), "leaving follow must restore full window coverage");
+#endif
     require(area.captureViewport() == QRectF(selected) && selectionChanges == 0 &&
                 area.canvas()->geometry() == canvasGeometry && !area.canvas()->isHidden() &&
                 renderWidget(*area.canvas()) == annotations,
@@ -2443,6 +2472,8 @@ void webcamOrientationToolbarGeometryAndAppearance() {
         control.findChild<QWidget*>(QStringLiteral("screenRecordingWebcamOrientationToolbar"));
     auto* action = toolbar->findChild<QAbstractButton*>(
         QStringLiteral("screenRecordingWebcamRotateClockwise"));
+    require(snow_shot::tests::showsToolbarTooltip(action),
+            "webcam orientation actions use the recording toolbar tooltip style");
     const qreal aboveGap = control.mapToGlobal(QPointF()).y() - (toolbar->y() + toolbar->height());
     require(aboveGap >= 6 && aboveGap < 7,
             "orientation row preserves six DIP clearance when aligned to whole widget coordinates");
@@ -2729,9 +2760,10 @@ int main(int argc, char** argv) {
         ScreenRecordingAreaWindow area;
         area.setInputMode(ScreenRecordingAreaWindow::InputMode::Drawing);
         require(area.canvas()->setCanvasTool(SnowCanvasTool::Shape), "activate a recording tool");
-        require(area.canvas()->cursor() ==
-                    snow_shot::presentation::crosshairCursor(area.canvas()->devicePixelRatioF()),
-                "recording annotation tools must use Snow Shot's crosshair");
+        require(area.canvas()->cursor().shape() == Qt::BitmapCursor &&
+                    area.canvas()->cursor() != snow_shot::presentation::crosshairCursor(
+                                                   area.canvas()->devicePixelRatioF()),
+                "recording drawing tools must show the stroke on the crosshair");
         snow_shot::storage::ApplicationStorage::instance().shutdown();
         return 0;
     }

@@ -113,7 +113,10 @@ void pointGeometryRoundTripsAndLegacyIndexRemainsReadable() {
     QTemporaryDir temporary;
     const auto now = QDateTime::currentDateTimeUtc();
     auto draft = draftAt(now);
-    draft.displays.front().sourceCanvasRect = QRect(-10, 20, 10, 6);
+    draft.displays.front().sourceCanvasRect = QRect(-5, 20, 10, 6);
+    draft.resultImage = draft.displays.front().image;
+    draft.selection.layoutCompaction = {true, 7};
+    draft.resultLayout = {2.0, draft.selection.layoutCompaction};
     draft.displays.front().backingScale = 2.0;
     draft.displays.front().nativeDisplayId = 42;
     draft.selection.borderType = ScreenshotSelectionBorderType::Border;
@@ -135,14 +138,27 @@ void pointGeometryRoundTripsAndLegacyIndexRemainsReadable() {
                     repository->records().front().displays.front().nativeDisplayId == 42 &&
                     repository->records().front().displays.front().backingScale == 2.0 &&
                     repository->records().front().displays.front().sourceCanvasRect ==
-                        QRect(-10, 20, 10, 6) &&
+                        QRect(-5, 20, 10, 6) &&
                     repository->records().front().displays.front().canvasUsesPoints,
                 "point geometry was not persisted");
     }
     QJsonObject index = readObject(indexPath(temporary.path()));
-    index.insert(QStringLiteral("format_version"), 1);
     auto records = index.value(QStringLiteral("records")).toArray();
     auto record = records[0].toObject();
+    auto result = record.value(QStringLiteral("result")).toObject();
+    result.remove(QStringLiteral("render_scale"));
+    result.remove(QStringLiteral("layout_compaction_enabled"));
+    result.remove(QStringLiteral("layout_compaction_spacing"));
+    record.insert(QStringLiteral("result"), result);
+    records[0] = record;
+    index.insert(QStringLiteral("records"), records);
+    writeBytes(indexPath(temporary.path()), QJsonDocument(index).toJson());
+    {
+        auto repository = storage::makeCaptureHistoryRepository(temporary.path());
+        require(repository->records().size() == 1 && repository->records().front() == published,
+                "legacy results use the intersecting display and saved selection layout");
+    }
+    index.insert(QStringLiteral("format_version"), 1);
     auto images = record.value(QStringLiteral("displays")).toArray();
     auto image = images[0].toObject();
     image.remove(QStringLiteral("source_canvas_rect"));
@@ -511,6 +527,8 @@ void preparedResultBytesAreCommittedWithoutReplacement() {
     require(!storage::PreparedPngImage::fromBytes(QSize(22, 11), sharedBytes).has_value(),
             "prepared PNG validation accepted mismatched dimensions");
     draft.preparedResultImage = prepared;
+    draft.selection.layoutCompaction = {true, 9};
+    draft.resultLayout = {2.0, {}};
 
     const storage::CaptureHistoryPublishResult published = repository->publish(draft).get();
     require(published.storage.success && published.record.result.has_value() &&
@@ -526,6 +544,32 @@ void preparedResultBytesAreCommittedWithoutReplacement() {
     const auto loadedPng = repository->loadResultPng(published.record);
     require(loadedPng.has_value() && loadedPng->bytes() == *sharedBytes,
             "history clipboard read must preserve the stored PNG bytes");
+
+    repository.reset();
+    repository = storage::makeCaptureHistoryRepository(temporary.path());
+    const auto reopened = repository->recordsSnapshot().records;
+    require(reopened.size() == 1 && reopened.front().result &&
+                reopened.front().result->layout == draft.resultLayout &&
+                reopened.front().selection.layoutCompaction == draft.selection.layoutCompaction,
+            "history retains the render layout separately from the restored selection");
+    auto spill = std::make_shared<QTemporaryDir>();
+    const auto path = spill->filePath(QStringLiteral("encoded"));
+    QFile file(path);
+    require(file.open(QIODevice::WriteOnly) && file.write(*sharedBytes) == sharedBytes->size(),
+            "prepare an encoder spill file");
+    file.close();
+    require(!storage::PreparedPngPayload::fromSpillFile({22, 11}, spill, path),
+            "a spill file must have the advertised dimensions");
+    auto large = draftAt(now.addSecs(1));
+    large.preparedResultImage =
+        storage::PreparedPngPayload::fromSpillFile(result.size(), spill, path);
+    spill.reset();
+    require(large.preparedResultImage && QFileInfo::exists(path),
+            "the draft leases the private encoder file");
+    const auto saved = repository->publish(std::move(large)).get();
+    const auto original = repository->loadResultPng(saved.record);
+    require(saved.storage.success && original && original->bytes() == *sharedBytes,
+            "history must stream a private spill file without replacing its encoding");
 }
 
 void displayCompressionIsIndependentOfResultCompression() {
@@ -608,6 +652,8 @@ void quickCaptureSourcesRoundTrip() {
                  QStringLiteral("repeat_last_capture"));
     verifySource(storage::CaptureHistorySource::OpenedInImageEditing,
                  QStringLiteral("opened_in_image_editing"));
+    verifySource(storage::CaptureHistorySource::OpenedInAnotherApp,
+                 QStringLiteral("opened_in_another_app"));
 }
 
 void trustedStartupAndExplicitClear() {

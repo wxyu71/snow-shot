@@ -761,8 +761,8 @@
             <translation>為「%1」設定滑鼠操作</translation>
         </message>
         <message>
-            <source>The mouse operation could not be saved.</source>
-            <translation>無法儲存滑鼠操作。</translation>
+            <source>The mouse operation could not be saved</source>
+            <translation>無法儲存滑鼠操作</translation>
         </message>
         <message>
             <source>The unmodified left single-click is reserved for selection</source>
@@ -1310,6 +1310,10 @@
             <translation>沒有隱藏的工具</translation>
         </message>
         <message>
+            <source>Open in another app</source>
+            <translation>在其他應用程式中開啟</translation>
+        </message>
+        <message>
             <source>Pin to screen</source>
             <translation>固定到螢幕</translation>
         </message>
@@ -1363,6 +1367,10 @@
         <message>
             <source>Another clipboard operation replaced the log export</source>
             <translation>其他剪貼簿操作取代了記錄匯出</translation>
+        </message>
+        <message>
+            <source>Could not load microphones. Reopen the list to try again</source>
+            <translation>無法載入麥克風清單。請重新開啟清單以重試</translation>
         </message>
         <message>
             <source>Could not restore the Windows context menu preference</source>
@@ -1812,6 +1820,22 @@
             <translation>開機自動啟動</translation>
         </message>
         <message>
+            <source>Available in all three windows. Enter also copies in the screenshot window</source>
+            <translation>適用於三個視窗。截圖視窗也可按 Enter 複製</translation>
+        </message>
+        <message>
+            <source>Available in screenshots and Image editing</source>
+            <translation>適用於截圖和影像編輯</translation>
+        </message>
+        <message>
+            <source>Available in screenshots and pinned images</source>
+            <translation>適用於截圖和固定到螢幕的影像</translation>
+        </message>
+        <message>
+            <source>Available in screenshots, pinned images and Image editing</source>
+            <translation>適用於截圖、固定到螢幕的影像和影像編輯</translation>
+        </message>
+        <message>
             <source>BMP</source>
             <translation>BMP</translation>
         </message>
@@ -2036,6 +2060,10 @@
             <translation>選擇網路請求連線代理的方式</translation>
         </message>
         <message>
+            <source>Choose how soon the first tooltip appears on each toolbar. Later tooltips appear immediately until the toolbar closes</source>
+            <translation>選擇每個工具列首次顯示提示的等候時間。工具列隱藏前，後續提示都會立即顯示</translation>
+        </message>
+        <message>
             <source>Choose how the area behind recognized text is filled</source>
             <translation>選擇辨識文字後方區域的填滿方式</translation>
         </message>
@@ -2110,6 +2138,10 @@
         <message>
             <source>Choose the image alignment within this surface</source>
             <translation>選擇影像在此介面內的對齊位置</translation>
+        </message>
+        <message>
+            <source>Choose the microphone for MP4 and M4A recordings</source>
+            <translation>選擇錄製 MP4 和 M4A 時使用的麥克風</translation>
         </message>
         <message>
             <source>Choose the page size for manually and automatically saved PDF files</source>
@@ -2444,6 +2476,10 @@
             <translation>複製文字並結束截圖（全域）</translation>
         </message>
         <message>
+            <source>Copy text to clipboard</source>
+            <translation>複製文字到剪貼簿</translation>
+        </message>
+        <message>
             <source>Copy the confirmed screenshot selection to the clipboard</source>
             <translation>將已確認的截圖選取範圍複製到剪貼簿</translation>
         </message>
@@ -2462,6 +2498,10 @@
         <message>
             <source>Copy to clipboard (Scrolling screenshot)</source>
             <translation>複製到剪貼簿（捲動截圖）</translation>
+        </message>
+        <message>
+            <source>Copy to clipboard and close</source>
+            <translation>複製到剪貼簿並關閉</translation>
         </message>
         <message>
             <source>Copy translation results as an image</source>
@@ -2594,6 +2634,10 @@
         <message>
             <source>Default</source>
             <translation>預設</translation>
+        </message>
+        <message>
+            <source>Default device</source>
+            <translation>預設裝置</translation>
         </message>
         <message>
             <source>Default formatting</source>
@@ -2784,8 +2828,8 @@
             <translation>在滑鼠指標處複製最近新增的區域</translation>
         </message>
         <message>
-            <source>Each group's main button shows the active tool's icon and tooltip. When the group has no active tool, it shows the first item in its popover.</source>
-            <translation>群組主按鈕會顯示目前工具的圖示和工具提示。群組內沒有選取的工具時，主按鈕會顯示彈出面板中的第一個項目。</translation>
+            <source>Each group's main button shows the active tool's icon and tooltip. When the group has no active tool, it shows the first item in its popover</source>
+            <translation>群組主按鈕會顯示目前工具的圖示和工具提示。群組內沒有選取的工具時，主按鈕會顯示彈出面板中的第一個項目</translation>
         </message>
         <message>
             <source>Edit images</source>
@@ -3036,6 +3080,10 @@
             <translation>一般</translation>
         </message>
         <message>
+            <source>General actions</source>
+            <translation>通用操作</translation>
+        </message>
+        <message>
             <source>General system integration settings</source>
             <translation>一般系統整合設定</translation>
         </message>
@@ -3232,6 +3280,10 @@
             <translation>影像拼接</translation>
         </message>
         <message>
+            <source>Immediate</source>
+            <translation>立即</translation>
+        </message>
+        <message>
             <source>Import</source>
             <translation>匯入</translation>
         </message>
@@ -3248,8 +3300,8 @@
             <translation>匯入設定</translation>
         </message>
         <message>
-            <source>Include recognition results when exporting an image with the text recognition tool active.</source>
-            <translation>文字辨識工具啟用時，在匯出的影像中包含辨識結果。</translation>
+            <source>Include recognition results when exporting an image with the text recognition tool active</source>
+            <translation>文字辨識工具啟用時，在匯出的影像中包含辨識結果</translation>
         </message>
         <message>
             <source>Include saved annotation styles in the configuration archive</source>
@@ -3548,6 +3600,10 @@
             <translation>麥克風</translation>
         </message>
         <message>
+            <source>Microphone device</source>
+            <translation>麥克風裝置</translation>
+        </message>
+        <message>
             <source>Middle mouse button action</source>
             <translation>滑鼠中鍵動作</translation>
         </message>
@@ -3738,6 +3794,10 @@
         <message>
             <source>Open image stitching with selected image files, or an empty window if no images are selected</source>
             <translation>使用選取的影像檔案開啟影像拼接；未選取影像時開啟空白視窗</translation>
+        </message>
+        <message>
+            <source>Open in another app</source>
+            <translation>在其他應用程式中開啟</translation>
         </message>
         <message>
             <source>Open pin to screen management</source>
@@ -4808,6 +4868,10 @@
             <translation>截圖視窗和固定到螢幕視窗共用的影像匯出設定</translation>
         </message>
         <message>
+            <source>Shared shortcut</source>
+            <translation>共用快速鍵</translation>
+        </message>
+        <message>
             <source>Sharp</source>
             <translation>銳利</translation>
         </message>
@@ -4836,8 +4900,12 @@
             <translation>螢幕錄製控制快速鍵</translation>
         </message>
         <message>
-            <source>Shortcut keys for screenshot tools and cursor movement</source>
-            <translation>截圖工具與滑鼠指標移動的快速鍵</translation>
+            <source>Shortcut keys for screenshot tools and selection</source>
+            <translation>截圖工具和選取區的快速鍵</translation>
+        </message>
+        <message>
+            <source>Shortcuts shared by Screenshots, Pin to screen and Image editing</source>
+            <translation>截圖、固定到螢幕和影像編輯共用的快速鍵</translation>
         </message>
         <message>
             <source>Show a button in the text recognition toolbar that sends recognized text to the translation page</source>
@@ -5336,6 +5404,10 @@
             <translation>禁止快速選取相同類型元素的工具</translation>
         </message>
         <message>
+            <source>Tooltip delay</source>
+            <translation>工具提示延遲</translation>
+        </message>
+        <message>
             <source>Top center</source>
             <translation>頂部置中</translation>
         </message>
@@ -5480,10 +5552,6 @@
             <translation>上傳至雲端（捲動截圖）</translation>
         </message>
         <message>
-            <source>Use GPU acceleration when available. Recognition uses the CPU while acceleration is unavailable</source>
-            <translation>在可用時使用 GPU 加速。加速不可用時，辨識將使用 CPU</translation>
-        </message>
-        <message>
             <source>Use an HTTP proxy for HTTP and HTTPS requests, for example http://127.0.0.1:7890</source>
             <translation>使用 HTTP 代理處理 HTTP 和 HTTPS 請求，例如 http://127.0.0.1:7890</translation>
         </message>
@@ -5506,6 +5574,10 @@
         <message>
             <source>Use system proxy</source>
             <translation>使用系統代理</translation>
+        </message>
+        <message>
+            <source>Use the GPU for text recognition when available. If hardware acceleration causes a crash, Snow Shot will use the CPU until it restarts</source>
+            <translation>優先使用 GPU 辨識文字。若硬體加速導致辨識程序當機，重新啟動 Snow Shot 前將改用 CPU</translation>
         </message>
         <message>
             <source>Use the standard screenshot interface for these actions</source>
@@ -5836,6 +5908,11 @@
             <translation>%1：%2</translation>
         </message>
         <message>
+            <source>&lt;p&gt;Global shortcuts let you trigger configured actions at any time, from any application. If you only want to trigger an action within the screenshot window, configure it under %1 instead.&lt;/p&gt;</source>
+            <extracomment>%1 is a link to the Application shortcuts settings page.</extracomment>
+            <translation>&lt;p&gt;使用全域快速鍵可隨時在任何應用程式中執行已設定的操作。若只想在截圖視窗內執行操作，請至「%1」設定。&lt;/p&gt;</translation>
+        </message>
+        <message>
             <source>Already used by another application or action</source>
             <translation>已被其他應用程式或動作使用</translation>
         </message>
@@ -6126,6 +6203,10 @@ Unavailable: %2</source>
             <translation>正在移轉截圖歷史 — %1/%2</translation>
         </message>
         <message>
+            <source>No files will be moved. Keep using the default directory %1 instead of the unavailable directory %2?</source>
+            <translation>不會移動任何檔案。是否繼續使用預設目錄 %1，取代無法存取的目錄 %2？</translation>
+        </message>
+        <message>
             <source>None</source>
             <translation>無</translation>
         </message>
@@ -6140,6 +6221,10 @@ Unavailable: %2</source>
         <message>
             <source>OK</source>
             <translation>確定</translation>
+        </message>
+        <message>
+            <source>Only data from %1 is available. Files in %2 will stay there</source>
+            <translation>僅能使用目錄 %1 中的資料。目錄 %2 中的檔案會保留在原處</translation>
         </message>
         <message>
             <source>Other app data disk usage</source>
@@ -6196,6 +6281,10 @@ Unavailable: %2</source>
         <message>
             <source>Restore default directory</source>
             <translation>還原預設目錄</translation>
+        </message>
+        <message>
+            <source>Runtime directory</source>
+            <translation>執行階段目錄</translation>
         </message>
         <message>
             <source>Scanning…</source>

@@ -1,6 +1,7 @@
 #ifndef SNOW_SHOT_PRESENTATION_SCREENSHOTPINNEDWINDOW_H
 #define SNOW_SHOT_PRESENTATION_SCREENSHOTPINNEDWINDOW_H
 
+#include "snow_shot/platform/openwith.h"
 #include "snow_shot/presentation/screenshotrecognitioncopy.h"
 #include "snow_shot/presentation/mouseoperationinput.h"
 #include "snow_shot/presentation/screenshotexporttasks.h"
@@ -47,6 +48,7 @@
 
 #include <memory>
 #include <optional>
+#include <utility>
 #include <functional>
 #include <variant>
 #include <vector>
@@ -199,7 +201,7 @@ class ScreenshotPinnedWindow final : public QWidget {
         // The source bitmap includes selection effects. The outline is
         // retained separately for the window decoration and toolbar.
         QRectF canvasSourceRect;
-        std::optional<snow_shot::storage::PinnedBorderAppearance> borderAppearance;
+        std::optional<snow_shot::ImageFrame> borderAppearance;
         // Known from a selection's shape or rendered text. Imported images
         // with unknown opacity use their alpha capability conservatively.
         std::optional<bool> checkerboardEnabled;
@@ -217,6 +219,7 @@ class ScreenshotPinnedWindow final : public QWidget {
         ScreenshotImageLoader imageLoader;
         ScreenshotPrintService* printService = nullptr;
         ScreenshotAirDropService* airDropService = nullptr;
+        snow_shot::platform::OpenWithLauncher openWith = {};
         QScreen* screen = nullptr;
         bool enableEditing = true;
         bool initialAnnotationMode = false;
@@ -721,6 +724,7 @@ class ScreenshotPinnedWindow final : public QWidget {
     void cancelContentReplacement();
     void printContent();
     void airDropContent();
+    void openInAnotherApp();
     void
     requestImageOutputArtifact(std::function<void(std::shared_ptr<ScreenshotExportArtifact>)> ready,
                                ExportOptions options);
@@ -765,7 +769,8 @@ class ScreenshotPinnedWindow final : public QWidget {
     viewportArtifact(ViewportExportMode mode, ExportOptions options);
     [[nodiscard]] ScreenshotExportSource
     cachedPinnedExportSource(ScreenshotPinnedViewportExportSource request,
-                             ScreenshotPinnedImageSnapshot& snapshot, bool recognitionImage);
+                             ScreenshotPinnedImageSnapshot& snapshot, bool recognitionImage,
+                             const QTransform& orientation);
     [[nodiscard]] std::optional<SnowCanvasRenderSnapshot> exportDocumentSnapshot() const;
     void quickSave();
     void quickSavePreparedImage(std::shared_ptr<ScreenshotExportArtifact> artifact,
@@ -1007,6 +1012,8 @@ class ScreenshotPinnedWindow final : public QWidget {
     QPointer<ScreenshotPrintService> m_printService;
     bool m_printPending = false;
     QPointer<ScreenshotAirDropService> m_airDropService;
+    snow_shot::platform::OpenWithLauncher m_openWith;
+    std::optional<std::pair<quint64, quint64>> m_openWithPending;
     bool m_airDropPending = false;
     ScreenshotExportJobHandle m_materializationJob;
     ScreenshotExportJobHandle m_contentReplacementJob;
@@ -1099,7 +1106,7 @@ class ScreenshotPinnedWindow final : public QWidget {
     snow_shot::storage::PinnedSourceIdentity m_sourceIdentity;
     QRectF m_canvasSourceRect;
     QRectF m_backgroundCanvasRect;
-    std::optional<snow_shot::storage::PinnedBorderAppearance> m_borderAppearance;
+    std::optional<snow_shot::ImageFrame> m_borderAppearance;
     ScreenshotImageSource m_imageSource;
     QImage m_originalImage;
     QImage m_transformedImage;

@@ -1,8 +1,10 @@
 #include "snow_shot/presentation/globalshortcutmanager.h"
 #include "snow_shot/presentation/settings/settingsbackend.h"
 #include "snow_shot/presentation/settings/settingsruntimesession.h"
+#include "snow_shot/shortcuts/shortcutresolver.h"
 #include "snow_shot/storage/applicationstorage.h"
 #include "snow_shot/storage/configurationschema.h"
+#include "snow_shot/storage/configurationstore.h"
 #include "snow_shot/storage/settingsadapters.h"
 
 #include <QApplication>
@@ -34,12 +36,16 @@ int main(int argc, char** argv) {
             "initialize pinned shortcut settings storage");
     const storage::PinToScreenShortcutSettings pinned;
     const auto defaults = pinned.allShortcuts();
-    const QStringList menuShortcuts{
-        QStringLiteral("split_image"),        QStringLiteral("image_editing"),
-        QStringLiteral("image_compression"),  QStringLiteral("apply_crop"),
-        QStringLiteral("cancel_crop"),        QStringLiteral("show_all_windows"),
-        QStringLiteral("hide_other_windows"), QStringLiteral("close_other_windows"),
-        QStringLiteral("close_all_windows")};
+    const QStringList unassignedShortcuts{QStringLiteral("copy_to_clipboard_and_close"),
+                                          QStringLiteral("copy_text_to_clipboard"),
+                                          QStringLiteral("split_image"),
+                                          QStringLiteral("image_compression"),
+                                          QStringLiteral("apply_crop"),
+                                          QStringLiteral("cancel_crop"),
+                                          QStringLiteral("show_all_windows"),
+                                          QStringLiteral("hide_other_windows"),
+                                          QStringLiteral("close_other_windows"),
+                                          QStringLiteral("close_all_windows")};
     const std::pair<mouse::Action, mouse::Binding> menuGestures[] = {
         {mouse::Action::Lock, {mouse::Kind::Click, Qt::BackButton}},
         {mouse::Action::ClickThrough, {mouse::Kind::DoubleClick, Qt::ForwardButton}},
@@ -52,7 +58,7 @@ int main(int argc, char** argv) {
         {mouse::Action::CloseOtherWindows, {mouse::Kind::Click, Qt::BackButton, Qt::AltModifier}},
         {mouse::Action::CloseAllWindows, {mouse::Kind::Click, Qt::ForwardButton, Qt::AltModifier}},
     };
-    const auto menuShortcut = [](qsizetype index) {
+    const auto customShortcut = [](qsizetype index) {
         return snow_shot::shortcuts::ShortcutBindingList{
             QStringLiteral("Ctrl+Alt+Shift+F%1").arg(index + 1)};
     };
@@ -73,13 +79,30 @@ int main(int argc, char** argv) {
     require(pinned.shortcuts(QStringLiteral("show_shadow")) ==
                 snow_shot::shortcuts::ShortcutBindingList{QStringLiteral("Y")},
             "show shadow must default to Y");
+    using Mode = storage::PinnedShortcutMode;
+    const auto view = pinned.activeShortcuts(Mode::View);
+    const auto edit = pinned.activeShortcuts(Mode::Edit);
+    const auto playback = pinned.activeShortcuts(Mode::Playback);
+    require(view.window.contains(QStringLiteral("drawing_mode")) &&
+                !view.window.contains(QStringLiteral("toggle_playback")) &&
+                !view.window.contains(QStringLiteral("resize_window")) &&
+                view.editor.canvas.drawing.isEmpty() &&
+                edit.window.contains(QStringLiteral("resize_window")) &&
+                !edit.editor.canvas.drawing.isEmpty() &&
+                playback.window.contains(QStringLiteral("toggle_playback")) &&
+                !playback.window.contains(QStringLiteral("drawing_mode")) &&
+                !playback.window.contains(QStringLiteral("text_recognition")) &&
+                playback.window.contains(QStringLiteral("quick_save")),
+            "inactive contexts relinquish their keys while shared commands follow each pin mode");
     const auto screenshotBefore = storage::ScreenshotShortcutSettings().allShortcuts();
     const auto drawingBefore = storage::DrawingShortcutSettings().allShortcuts();
-    require(defaults.value(QStringLiteral("print")) ==
-                    snow_shot::shortcuts::ShortcutBindingList{QStringLiteral("Ctrl+P")} &&
+    require(!defaults.contains(QStringLiteral("print")) &&
                 screenshotBefore.value(QStringLiteral("print")) ==
-                    defaults.value(QStringLiteral("print")),
-            "screenshot and pin print shortcuts must default to Ctrl+P");
+                    snow_shot::shortcuts::ShortcutBindingList{QStringLiteral("Ctrl+P")} &&
+                pinned.activeShortcuts(storage::PinnedShortcutMode::View)
+                        .window.value(QStringLiteral("print")) ==
+                    screenshotBefore.value(QStringLiteral("print")),
+            "pins read the shared Print shortcut");
     require(defaults.value(QStringLiteral("batch_image_stitching")) ==
                     snow_shot::shortcuts::ShortcutBindingList{QStringLiteral("Ctrl+Alt+J")} &&
                 defaults.value(QStringLiteral("batch_copy_files_to_clipboard")) ==
@@ -127,7 +150,7 @@ int main(int argc, char** argv) {
                 "reset must restore defaults after Enter assignments");
         for (const QString& id : {QStringLiteral("always_on_top"), QStringLiteral("show_border"),
                                   QStringLiteral("show_shadow"), QStringLiteral("toggle_lock"),
-                                  QStringLiteral("print"), QStringLiteral("batch_image_stitching"),
+                                  QStringLiteral("batch_image_stitching"),
                                   QStringLiteral("batch_copy_files_to_clipboard")}) {
             require(session.localShortcuts(scope, id) == defaults.value(id),
                     "settings must expose default pinned shortcuts");
@@ -152,20 +175,27 @@ int main(int argc, char** argv) {
                     storage::DrawingShortcutSettings().allShortcuts() == drawingBefore,
                 "pinned shortcut reset must restore the complete map and preserve other scopes");
         }
-        for (qsizetype i = 0; i < menuShortcuts.size(); ++i) {
-            const auto& id = menuShortcuts[i];
+        for (qsizetype i = 0; i < unassignedShortcuts.size(); ++i) {
+            const auto& id = unassignedShortcuts[i];
             const auto* field = settings::builtInSettingsRegistry().field(
                 QStringLiteral("pin-to-screen-shortcut.") + id);
             require(field &&
                         field->definition->configurationKey ==
                             QStringLiteral("pin_to_screen_shortcuts/") + id &&
                         defaults.contains(id) && defaults[id].isEmpty() &&
-                        session.applyLocalShortcuts(scope, id, menuShortcut(i)),
+                        session.applyLocalShortcuts(scope, id, customShortcut(i)),
                     "every new keyboard row starts unassigned and accepts a shortcut");
         }
         const QString editId = QStringLiteral("image_editing");
-        const QString editKey = QStringLiteral("pin_to_screen_shortcuts/image_editing");
-        const auto savedEdit = pinned.shortcuts(editId);
+        const QString editKey = QStringLiteral("screenshot_shortcuts/image_editing");
+        constexpr auto shared = settings::SettingsLocalShortcutScope::Screenshot;
+        const storage::ScreenshotShortcutSettings screenshots;
+        const auto savedEdit = customShortcut(unassignedShortcuts.size());
+        require(
+            session.applyLocalShortcuts(shared, editId, savedEdit) &&
+                pinned.activeShortcuts(storage::PinnedShortcutMode::View).window.value(editId) ==
+                    savedEdit,
+            "pins read the shared Image editing binding");
         const auto pasteKeys = QKeySequence::keyBindings(QKeySequence::Paste);
         require(!pasteKeys.isEmpty(), "the platform provides a Paste shortcut");
         for (const auto& sequence : pasteKeys) {
@@ -173,18 +203,23 @@ int main(int argc, char** argv) {
                 continue;
             const snow_shot::shortcuts::ShortcutBinding paste{
                 sequence.toString(QKeySequence::PortableText)};
-            const auto result = backend.validateLocalShortcut(scope, editId, paste);
+            // Qt also lists a dedicated Paste key without a physical shortcut mapping.
+            using Failure = snow_shot::presentation::GlobalShortcutFailureReason;
+            const auto expected = Failure::InvalidShortcut;
+            for (const auto& id : {editId, QStringLiteral("open_in_another_app")}) {
+                const auto result = backend.validateLocalShortcut(shared, id, paste);
+                require(!result.supported && result.failureReason == expected,
+                        "pinned image commands reject both unmapped and reserved Paste keys");
+            }
             auto mixed = savedEdit;
             mixed.append(paste);
             const auto raw = snow_shot::shortcuts::shortcutBindingsToJson(mixed);
-            require(!result.supported &&
-                        result.failureReason ==
-                            snow_shot::presentation::GlobalShortcutFailureReason::AlreadyInUse &&
-                        !session.applyLocalShortcuts(scope, editId, mixed) &&
-                        !pinned.setShortcuts(editId, mixed) &&
+            require(!session.applyLocalShortcuts(shared, editId, mixed) &&
+                        !screenshots.setShortcuts(editId, mixed) &&
                         !applicationStorage.configuration().setValue(editKey, raw) &&
-                        pinned.shortcuts(editId) == savedEdit,
-                    "a Paste conflict rejects the entire pinned assignment and preserves its "
+                        pinned.activeShortcuts(storage::PinnedShortcutMode::View)
+                                .window.value(editId) == savedEdit,
+                    "a Paste conflict rejects the entire shared assignment and preserves its "
                     "previous keys");
             const auto migrated =
                 storage::ConfigurationSchema::migrateLegacyValues({{editKey, raw}});
@@ -197,10 +232,11 @@ int main(int argc, char** argv) {
                         backend.applyMouseOperation(action, gesture),
                     "every new mouse row starts unassigned and accepts a gesture");
         }
-        require(!session.applyLocalShortcuts(scope, menuShortcuts.last(), menuShortcut(0)) &&
-                    !backend.applyMouseOperation(mouse::Action::CloseAllWindows,
-                                                 menuGestures[0].second),
-                "pinned settings reject conflicting menu bindings");
+        require(
+            !session.applyLocalShortcuts(scope, unassignedShortcuts.last(), customShortcut(0)) &&
+                !backend.applyMouseOperation(mouse::Action::CloseAllWindows,
+                                             menuGestures[0].second),
+            "pinned settings reject conflicting keyboard and mouse bindings");
         require(
             !session.applyLocalShortcuts(scope, QStringLiteral("cancel_crop"),
                                          pinned.shortcuts(QStringLiteral("apply_crop"))) &&
@@ -212,10 +248,11 @@ int main(int argc, char** argv) {
         for (const auto& [action, gesture] : menuGestures)
             require(backend.mouseBindings().get(action) == gesture,
                     "resetting pinned shortcuts preserves mouse gestures");
-        for (qsizetype i = 0; i < menuShortcuts.size(); ++i) {
-            require(pinned.shortcuts(menuShortcuts[i]).isEmpty() &&
-                        session.applyLocalShortcuts(scope, menuShortcuts[i], menuShortcut(i)),
-                    "reset removes assigned menu shortcuts");
+        for (qsizetype i = 0; i < unassignedShortcuts.size(); ++i) {
+            require(
+                pinned.shortcuts(unassignedShortcuts[i]).isEmpty() &&
+                    session.applyLocalShortcuts(scope, unassignedShortcuts[i], customShortcut(i)),
+                "reset removes custom pinned shortcuts");
         }
         require(session.reset(settings::SettingsSectionReset::PinnedMouse),
                 "reset pinned mouse gestures");
@@ -311,9 +348,9 @@ int main(int argc, char** argv) {
                 storage::PinToScreenSettings().shadowActiveColor() == QColor(70, 80, 90, 100) &&
                 storage::PinToScreenSettings().lockedShadowColor() == QColor(110, 120, 130, 140),
             "custom and disabled pinned shortcuts must survive restart");
-    for (qsizetype i = 0; i < menuShortcuts.size(); ++i)
-        require(pinned.shortcuts(menuShortcuts[i]) == menuShortcut(i),
-                "menu shortcuts survive restart");
+    for (qsizetype i = 0; i < unassignedShortcuts.size(); ++i)
+        require(pinned.shortcuts(unassignedShortcuts[i]) == customShortcut(i),
+                "custom pinned shortcuts survive restart");
     for (const auto& [action, gesture] : menuGestures)
         require(applicationStorage.configuration().mouseBindings().get(action) == gesture,
                 "menu gestures survive restart");

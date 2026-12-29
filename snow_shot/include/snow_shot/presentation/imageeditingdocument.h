@@ -3,7 +3,7 @@
 
 #include "snow_draw_qt/snow_canvas_runtime.h"
 #include "snow_shot/presentation/imageeditingerror.h"
-#include "snow_shot/presentation/imageeditingstrip.h"
+#include "snow_shot/presentation/imagecropedges.h"
 #include "snow_shot/presentation/screenshotrecognitionresults.h"
 #include "snow_shot/presentation/screenshotimagesource.h"
 #include "snow_shot/presentation/screenshotexportartifact.h"
@@ -35,6 +35,8 @@ struct ImageEditingSource {
     QString originalFileName;
     ImageEditingError error;
     bool flattened = false;
+    // Geometry of effects already present in image, independent of pending composition.
+    std::optional<snow_shot::ImageFrame> borderAppearance;
     // A pending pin appearance is composed before importing into a rectangular document.
     std::optional<ScreenshotResultStyle> resultStyle;
     // Baked into the base raster before applying a pin appearance or publishing the document.
@@ -75,7 +77,7 @@ void restrictImageEditingSource(ImageEditingSource& source, const QRectF& visibl
 [[nodiscard]] ScreenshotExportSource imageEditingCompositeSource(const ImageEditingSource& source);
 [[nodiscard]] ScreenshotExportSource imageEditingExportSource(const ImageEditingSource& source);
 [[nodiscard]] ImageEditingSource completeImageEditingComposite(ImageEditingSource source,
-                                                               QImage image);
+                                                               ScreenshotExportImageResult result);
 
 class ImageEditingDocument final : public QObject {
     Q_OBJECT
@@ -89,7 +91,8 @@ class ImageEditingDocument final : public QObject {
         Reset
     };
     struct StripDelta {
-        ImageEditingStrip strip;
+        ImageStripPlan plan;
+        // For a styled cut this includes the two modified margins as well as the deletion.
         QImage removed;
         QByteArray sample;
     };
@@ -128,9 +131,26 @@ class ImageEditingDocument final : public QObject {
         QFuture<void> previousRelease;
         QImage sourceImage;
         QImage result;
+        ImageCropHistory cropHistory;
     };
     explicit ImageEditingDocument(QObject* parent = nullptr);
-    bool load(const ImageEditingSource& source);
+    // Freeze the source and its raster-space outline together. Only the owner
+    // thread may restore the runtime and publish the prepared document.
+    class Load {
+      public:
+        const ImageEditingSource& source() const {
+            return m_source;
+        }
+
+      private:
+        friend class ImageEditingDocument;
+        ImageEditingSource m_source;
+        ImageCropHistory m_cropHistory;
+    };
+    [[nodiscard]] static Load prepareLoad(ImageEditingSource source,
+                                          const std::function<bool()>& cancelled = {});
+    bool applyLoad(const Load& load);
+    bool load(ImageEditingSource source);
     SnowCanvasRuntime& runtime() {
         return m_runtime;
     }
@@ -139,6 +159,7 @@ class ImageEditingDocument final : public QObject {
     }
     QRectF bounds() const;
     QRectF stripBounds(const ImageEditingStrip& strip) const;
+    ImageCropHistory cropHistory() const;
     QPointF imagePixelAt(QPointF canvasPoint) const;
     quint64 baseState() const {
         return m_runtime.hostHistoryState();
@@ -169,6 +190,13 @@ class ImageEditingDocument final : public QObject {
     ScreenshotExportSource exportSource(ImageEditingError* error = nullptr) const;
     // Discard reproducible data without touching undo history or the saved revision.
     void releaseDerivedCaches();
+#if defined(SNOW_SHOT_TEST_HOOKS)
+    // Settle this document's previous edit without draining the shared worker pool.
+    void waitForRasterReleaseForTesting() {
+        if (m_rasterRelease.isValid())
+            m_rasterRelease.waitForFinished();
+    }
+#endif
 
   signals:
     void changed();
@@ -183,6 +211,7 @@ class ImageEditingDocument final : public QObject {
     struct ImageEntry {
         Raster raster;
         Delta delta = StripDelta{};
+        ImageCropHistory cropHistory;
     };
     Raster raster() const;
     Edit editRequest(Action action, Delta delta) const;
@@ -198,6 +227,8 @@ class ImageEditingDocument final : public QObject {
     QPointF m_origin;
     QSizeF m_unitsPerPixel;
     Raster m_original;
+    ImageCropHistory m_originalCropHistory;
+    std::optional<snow_shot::ImageFrame> m_originalAppearance;
     QMap<quint64, ImageEntry> m_imageEdits;
     QHash<QString, qsizetype> m_rasterReferences;
     quint64 m_serial = 0;

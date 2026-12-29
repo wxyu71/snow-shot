@@ -49,37 +49,43 @@ pub(super) fn prepare(
     let mut compositor = GpuVisualCompositor::new(device.clone(), config.output_dimensions())?;
     let mut probe_config = config.clone();
     probe_config.show_cursor = true;
-    probe_encoder(encoder, device.clone(), diagnostics, |pts, surface| {
-        // Exercise the cursor shader even if the physical cursor is hidden or
-        // outside the recording region when startup is negotiated.
-        let cursor = AttachedCursorSample {
-            x: 0,
-            y: 0,
-            visible: true,
-            shape: CursorShapeState::Embedded(CursorShape::from_rgba(
+    probe_encoder(
+        encoder,
+        config.temporary_directory.as_deref(),
+        device.clone(),
+        diagnostics,
+        |pts, surface| {
+            // Exercise the cursor shader even if the physical cursor is hidden or
+            // outside the recording region when startup is negotiated.
+            let cursor = AttachedCursorSample {
+                x: 0,
+                y: 0,
+                visible: true,
+                shape: CursorShapeState::Embedded(CursorShape::from_rgba(
+                    0,
+                    0,
+                    2,
+                    2,
+                    if pts % 2 == 0 {
+                        CursorCompositionMode::AlphaBlend
+                    } else {
+                        CursorCompositionMode::MaskedColor
+                    },
+                    vec![
+                        255, 0, 127, 128, 255, 255, 255, 255, 0, 0, 0, 0, 30, 60, 90, 255,
+                    ],
+                )),
+            };
+            compositor.compose(
+                state,
+                &probe_config,
+                &observation,
                 0,
-                0,
-                2,
-                2,
-                if pts % 2 == 0 {
-                    CursorCompositionMode::AlphaBlend
-                } else {
-                    CursorCompositionMode::MaskedColor
-                },
-                vec![
-                    255, 0, 127, 128, 255, 255, 255, 255, 0, 0, 0, 0, 30, 60, 90, 255,
-                ],
-            )),
-        };
-        compositor.compose(
-            state,
-            &probe_config,
-            &observation,
-            0,
-            Some(&cursor),
-            surface,
-        )
-    })?;
+                Some(&cursor),
+                surface,
+            )
+        },
+    )?;
     state.input_effects.trail.clear();
     compositor.overlay_upload_bytes = 0;
     Ok(Some((stream, compositor, device)))
@@ -605,6 +611,7 @@ mod tests {
             },
             capture_backend: backend,
             output_path: path,
+            temporary_directory: None,
             format: ExportFormat::Mp4,
             capture_fps: 30,
             output_fps: 30,
@@ -616,6 +623,7 @@ mod tests {
             quality: 80,
             prefer_hardware_encoder: true,
             enable_microphone: false,
+            microphone_device_id: None,
             enable_system_audio: false,
             show_cursor: true,
             keyboard: None,
@@ -816,6 +824,7 @@ mod tests {
                 &mut self,
                 _: &str,
                 _: f32,
+                _: Option<snow_core::keycap_layout::InlineCount<'_>>,
             ) -> std::result::Result<crate::keyboard_overlay::Keycap, String> {
                 Ok(crate::keyboard_overlay::Keycap {
                     width: 40,
@@ -895,6 +904,7 @@ mod tests {
             state.input_effects.keyboard = Some(KeyboardOverlay::new(size, Box::new(Rasterizer)));
             for (at_ms, down) in [(0, true), (150, false)] {
                 state.input_effects.pending_keys.push_back(KeyEvent {
+                    action: snow_recording_model::input::KeyAction::Plain,
                     at_ms,
                     key: 65,
                     down,
@@ -2933,6 +2943,7 @@ mod tests {
             config.keyboard = Some(KeyboardOverlayConfig {
                 font: None,
                 keycap_size: 64,
+                merge_consecutive_text: false,
                 background_rgba: [0, 0, 0, 204],
                 text_rgba: [255; 4],
                 border_rgba: [80, 80, 80, 204],

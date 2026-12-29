@@ -1,3 +1,4 @@
+#include "snow_shot/storage/internalpaths.h"
 #include "snow_shot/app/mcp/mcpedition.h"
 #include "mcpasyncwork_p.h"
 #include "snow_shot/platform/applicationqos.h"
@@ -326,8 +327,8 @@ QImage renderDocumentResult(Document& document, const QSize& size, qreal scale,
     if (!includeBackground)
         style.backgroundOpacityPercent = 0;
     const auto selection = document.selection.pixelSelection();
-    return renderScreenshotSelection(&document.runtime, selection, size, scale, style,
-                                     document.renderSources(selection, size), plan.get());
+    return renderScreenshotSelection(&document.runtime, selection, {size, scale, style, plan},
+                                     document.renderSources(selection, size));
 }
 
 struct WorkerResult {
@@ -716,9 +717,9 @@ class DocumentWorker final : public QObject {
             if (moved && !prepareErase(pin.selection))
                 return {failure(request, QStringLiteral("output_failed")), {}};
             QImage image = renderScreenshotSelection(
-                moved ? &document.runtime : nullptr, pin.selection, pin.selection.size(), 1.0,
-                pin.resultStyle, document.renderSources(pin.selection, pin.selection.size()),
-                pin.layoutPlan.get());
+                moved ? &document.runtime : nullptr, pin.selection,
+                {pin.selection.size(), 1.0, pin.resultStyle, pin.layoutPlan},
+                document.renderSources(pin.selection, pin.selection.size()));
             if (image.isNull() || image.size() != pin.initialWindowSize)
                 return {failure(request, QStringLiteral("output_failed")), {}};
             WorkerResult result{success(request, document.state()), std::move(image)};
@@ -2569,7 +2570,7 @@ void McpDocumentService::storeFileArtifact(quint64 owner, const QString& sourceP
         [input, modified, size, canceled, retained,
          hash](const ScreenshotExportCancellation& cancellation) {
             auto temporary = std::make_shared<QTemporaryDir>(
-                QDir::tempPath() + QStringLiteral("/snow-shot-mcp-artifact-XXXXXX"));
+                snow_shot::storage::temporaryTemplate(QStringLiteral("snow-shot-mcp-artifact")));
             QFile output(temporary->filePath(QStringLiteral("content")));
             if (!temporary->isValid() || !output.open(QIODevice::WriteOnly))
                 return ScreenshotExportTaskResult::failure(ScreenshotExportFailureStage::File,

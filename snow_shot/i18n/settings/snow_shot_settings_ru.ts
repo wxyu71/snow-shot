@@ -761,8 +761,8 @@
             <translation>Назначить действие мышью для «%1»</translation>
         </message>
         <message>
-            <source>The mouse operation could not be saved.</source>
-            <translation>Не удалось сохранить действие мышью.</translation>
+            <source>The mouse operation could not be saved</source>
+            <translation>Не удалось сохранить действие мышью</translation>
         </message>
         <message>
             <source>The unmodified left single-click is reserved for selection</source>
@@ -1310,6 +1310,10 @@
             <translation>Скрытых инструментов нет</translation>
         </message>
         <message>
+            <source>Open in another app</source>
+            <translation>Открыть в другом приложении</translation>
+        </message>
+        <message>
             <source>Pin to screen</source>
             <translation>Закрепить на экране</translation>
         </message>
@@ -1365,6 +1369,10 @@
             <translation>Другая операция с буфером обмена заменила экспорт журнала</translation>
         </message>
         <message>
+            <source>Could not load microphones. Reopen the list to try again</source>
+            <translation>Не удалось загрузить список микрофонов. Откройте его снова, чтобы повторить попытку</translation>
+        </message>
+        <message>
             <source>Could not restore the Windows context menu preference</source>
             <translation>Не удалось восстановить настройку контекстного меню Windows</translation>
         </message>
@@ -1401,7 +1409,7 @@
         </message>
         <message>
             <source> days</source>
-            <translation> дн.</translation>
+            <translation> сут</translation>
         </message>
         <message>
             <source>%</source>
@@ -1541,15 +1549,15 @@
         </message>
         <message>
             <source>All closed pinned windows will be removed; retained windows are protected</source>
-            <translation>Все закрытые закреплённые окна будут удалены; открытые окна не затрагиваются.</translation>
+            <translation>Все закрытые закреплённые окна будут удалены; открытые окна не затрагиваются</translation>
         </message>
         <message>
             <source>All current application settings will be replaced by the archive's values. Some changes take effect after the app restarts</source>
-            <translation>Все текущие настройки приложения будут заменены значениями из архива. Некоторые изменения вступят в силу после перезапуска приложения.</translation>
+            <translation>Все текущие настройки приложения будут заменены значениями из архива. Некоторые изменения вступят в силу после перезапуска приложения</translation>
         </message>
         <message>
             <source>All screenshot history will be removed</source>
-            <translation>Вся история скриншотов будет удалена.</translation>
+            <translation>Вся история скриншотов будет удалена</translation>
         </message>
         <message>
             <source>All windows</source>
@@ -1557,7 +1565,7 @@
         </message>
         <message>
             <source>Allow MCP clients running as your OS user to control Snow Shot. Snow Shot must be running</source>
-            <translation>Разрешить MCP-клиентам, работающим под вашей учётной записью ОС, управлять Snow Shot. Snow Shot должен быть запущен.</translation>
+            <translation>Разрешить MCP-клиентам, работающим под вашей учётной записью ОС, управлять Snow Shot. Snow Shot должен быть запущен</translation>
         </message>
         <message>
             <source>Allow resizing the selection from its borders while non-move tools are active</source>
@@ -1673,7 +1681,7 @@
         </message>
         <message>
             <source>Applies to all three skins. Overlay fills each surface and crops the edges. Contain shows the whole image</source>
-            <translation>Применяется ко всем трём оформлениям. «Заполнить» заполняет каждую поверхность и обрезает края, «Вписать» показывает изображение целиком.</translation>
+            <translation>Применяется ко всем трём оформлениям. «Заполнить» заполняет каждую поверхность и обрезает края, «Вписать» показывает изображение целиком</translation>
         </message>
         <message>
             <source>Applies to pins created from the screenshot window</source>
@@ -1789,7 +1797,7 @@
         </message>
         <message>
             <source>Automatically adapt the icon color to the menu bar background. Uses the image's transparency as its shape and ignores its original colors</source>
-            <translation>Автоматически подстраивать цвет значка под фон строки меню. Форма берётся из прозрачности изображения, исходные цвета игнорируются.</translation>
+            <translation>Автоматически подстраивать цвет значка под фон строки меню. Форма берётся из прозрачности изображения, исходные цвета игнорируются</translation>
         </message>
         <message>
             <source>Automatically disable when a focused fullscreen window exists</source>
@@ -1810,6 +1818,22 @@
         <message>
             <source>Autostart</source>
             <translation>Автозапуск</translation>
+        </message>
+        <message>
+            <source>Available in all three windows. Enter also copies in the screenshot window</source>
+            <translation>Доступно во всех трёх окнах. В окне скриншота для копирования также можно нажать Enter</translation>
+        </message>
+        <message>
+            <source>Available in screenshots and Image editing</source>
+            <translation>Доступно при создании скриншотов и редактировании изображений</translation>
+        </message>
+        <message>
+            <source>Available in screenshots and pinned images</source>
+            <translation>Доступно при создании скриншотов и в закреплённых изображениях</translation>
+        </message>
+        <message>
+            <source>Available in screenshots, pinned images and Image editing</source>
+            <translation>Доступно при создании скриншотов, в закреплённых изображениях и в редакторе изображений</translation>
         </message>
         <message>
             <source>BMP</source>
@@ -2009,11 +2033,11 @@
         </message>
         <message>
             <source>Choose an image for Snow Shot's custom tray menu. Native system menus keep their system appearance. Clear the path to remove this skin</source>
-            <translation>Выберите изображение для пользовательского меню Snow Shot в системном трее. Системные меню сохраняют свой вид. Очистите путь, чтобы убрать это оформление.</translation>
+            <translation>Выберите изображение для пользовательского меню Snow Shot в системном трее. Системные меню сохраняют свой вид. Очистите путь, чтобы убрать это оформление</translation>
         </message>
         <message>
             <source>Choose an image for the screenshot, pin-to-screen, full-screen canvas and screen recording toolbar rows. Clear the path to remove this skin</source>
-            <translation>Выберите изображение для строк панелей скриншота, закреплённых окон, полноэкранного холста и записи экрана. Очистите путь, чтобы убрать это оформление.</translation>
+            <translation>Выберите изображение для строк панелей скриншота, закреплённых окон, полноэкранного холста и записи экрана. Очистите путь, чтобы убрать это оформление</translation>
         </message>
         <message>
             <source>Choose and order translation providers</source>
@@ -2036,6 +2060,10 @@
             <translation>Выберите, как сетевые запросы подключаются через прокси</translation>
         </message>
         <message>
+            <source>Choose how soon the first tooltip appears on each toolbar. Later tooltips appear immediately until the toolbar closes</source>
+            <translation>Выберите задержку первой подсказки на каждой панели инструментов. Пока панель открыта, остальные подсказки появляются сразу</translation>
+        </message>
+        <message>
             <source>Choose how the area behind recognized text is filled</source>
             <translation>Выберите способ заполнения области за распознанным текстом</translation>
         </message>
@@ -2049,7 +2077,7 @@
         </message>
         <message>
             <source>Choose the MP4 video encoder. Hardware encoding falls back to software with the same codec if unavailable. H.265 can produce smaller files but requires a compatible player</source>
-            <translation>Выберите кодировщик видео MP4. Если аппаратное кодирование недоступно, используется программное с тем же кодеком. H.265 даёт файлы меньше, но требует совместимого проигрывателя.</translation>
+            <translation>Выберите кодировщик видео MP4. Если аппаратное кодирование недоступно, используется программное с тем же кодеком. H.265 даёт файлы меньше, но требует совместимого проигрывателя</translation>
         </message>
         <message>
             <source>Choose the OCR model version and size to balance recognition speed and accuracy</source>
@@ -2112,6 +2140,10 @@
             <translation>Выберите выравнивание изображения внутри этой поверхности</translation>
         </message>
         <message>
+            <source>Choose the microphone for MP4 and M4A recordings</source>
+            <translation>Выберите микрофон для записи в форматах MP4 и M4A</translation>
+        </message>
+        <message>
             <source>Choose the page size for manually and automatically saved PDF files</source>
             <translation>Выберите размер страницы для PDF-файлов, сохраняемых вручную и автоматически</translation>
         </message>
@@ -2133,7 +2165,7 @@
         </message>
         <message>
             <source>Choose the scheduling level for the interface and application workers. Changes take effect after restarting Snow Shot</source>
-            <translation>Выберите уровень планирования для интерфейса и рабочих потоков приложения. Изменения вступят в силу после перезапуска Snow Shot.</translation>
+            <translation>Выберите уровень планирования для интерфейса и рабочих потоков приложения. Изменения вступят в силу после перезапуска Snow Shot</translation>
         </message>
         <message>
             <source>Choose the server for built-in online services. Application updates are not affected</source>
@@ -2444,6 +2476,10 @@
             <translation>Копировать текст и завершить скриншот (глобально)</translation>
         </message>
         <message>
+            <source>Copy text to clipboard</source>
+            <translation>Копировать текст в буфер обмена</translation>
+        </message>
+        <message>
             <source>Copy the confirmed screenshot selection to the clipboard</source>
             <translation>Копировать подтверждённую область скриншота в буфер обмена</translation>
         </message>
@@ -2462,6 +2498,10 @@
         <message>
             <source>Copy to clipboard (Scrolling screenshot)</source>
             <translation>Копировать в буфер обмена (скриншот с прокруткой)</translation>
+        </message>
+        <message>
+            <source>Copy to clipboard and close</source>
+            <translation>Скопировать в буфер обмена и закрыть</translation>
         </message>
         <message>
             <source>Copy translation results as an image</source>
@@ -2596,6 +2636,10 @@
             <translation>По умолчанию</translation>
         </message>
         <message>
+            <source>Default device</source>
+            <translation>Устройство по умолчанию</translation>
+        </message>
+        <message>
             <source>Default formatting</source>
             <translation>Форматирование по умолчанию</translation>
         </message>
@@ -2665,7 +2709,7 @@
         </message>
         <message>
             <source>Delete the current recording files when closing an active recording. Stopping recording still saves the output</source>
-            <translation>Удалять файлы текущей записи при закрытии активной записи. Остановка записи по-прежнему сохраняет результат.</translation>
+            <translation>Удалять файлы текущей записи при закрытии активной записи. Остановка записи по-прежнему сохраняет результат</translation>
         </message>
         <message>
             <source>Desktop access to your capture tools</source>
@@ -2784,8 +2828,8 @@
             <translation>Создать копию последней добавленной области под указателем мыши</translation>
         </message>
         <message>
-            <source>Each group's main button shows the active tool's icon and tooltip. When the group has no active tool, it shows the first item in its popover.</source>
-            <translation>Главная кнопка группы показывает значок и подсказку активного инструмента. Если в группе нет активного инструмента, она показывает первый элемент всплывающей панели.</translation>
+            <source>Each group's main button shows the active tool's icon and tooltip. When the group has no active tool, it shows the first item in its popover</source>
+            <translation>Главная кнопка группы показывает значок и подсказку активного инструмента. Если в группе нет активного инструмента, она показывает первый элемент всплывающей панели</translation>
         </message>
         <message>
             <source>Edit images</source>
@@ -2829,7 +2873,7 @@
         </message>
         <message>
             <source>Enter an HTTP or HTTPS address. Changes apply immediately. Clear to use the default server</source>
-            <translation>Введите адрес HTTP или HTTPS. Изменения применяются сразу. Очистите поле, чтобы использовать сервер по умолчанию.</translation>
+            <translation>Введите адрес HTTP или HTTPS. Изменения применяются сразу. Очистите поле, чтобы использовать сервер по умолчанию</translation>
         </message>
         <message>
             <source>Enter or browse to a PNG or ICO file for dark theme; invalid files use the selected bundled icon</source>
@@ -2841,7 +2885,7 @@
         </message>
         <message>
             <source>Enter or browse to a PNG, JPG or WebP image for the main interface. Clear the path to remove this skin</source>
-            <translation>Введите путь или выберите изображение PNG, JPG или WebP для главного интерфейса. Очистите путь, чтобы убрать это оформление.</translation>
+            <translation>Введите путь или выберите изображение PNG, JPG или WebP для главного интерфейса. Очистите путь, чтобы убрать это оформление</translation>
         </message>
         <message>
             <source>Eraser</source>
@@ -3036,6 +3080,10 @@
             <translation>Общие</translation>
         </message>
         <message>
+            <source>General actions</source>
+            <translation>Общие действия</translation>
+        </message>
+        <message>
             <source>General system integration settings</source>
             <translation>Общие настройки интеграции с системой</translation>
         </message>
@@ -3113,7 +3161,7 @@
         </message>
         <message>
             <source>Hide the toolbar near the left or right screen edge. Hover over the edge control to show it again</source>
-            <translation>Скрывать панель у левого или правого края экрана. Наведите указатель на край, чтобы показать её снова.</translation>
+            <translation>Скрывать панель у левого или правого края экрана. Наведите указатель на край, чтобы показать её снова</translation>
         </message>
         <message>
             <source>Hide when outside selection</source>
@@ -3232,6 +3280,10 @@
             <translation>Склейка изображений</translation>
         </message>
         <message>
+            <source>Immediate</source>
+            <translation>Сразу</translation>
+        </message>
+        <message>
             <source>Import</source>
             <translation>Импорт</translation>
         </message>
@@ -3248,8 +3300,8 @@
             <translation>Импорт настроек</translation>
         </message>
         <message>
-            <source>Include recognition results when exporting an image with the text recognition tool active.</source>
-            <translation>Включать результаты распознавания в экспортируемое изображение, когда активен инструмент распознавания текста.</translation>
+            <source>Include recognition results when exporting an image with the text recognition tool active</source>
+            <translation>Включать результаты распознавания в экспортируемое изображение, когда активен инструмент распознавания текста</translation>
         </message>
         <message>
             <source>Include saved annotation styles in the configuration archive</source>
@@ -3548,6 +3600,10 @@
             <translation>Микрофон</translation>
         </message>
         <message>
+            <source>Microphone device</source>
+            <translation>Микрофон для записи</translation>
+        </message>
+        <message>
             <source>Middle mouse button action</source>
             <translation>Действие средней кнопкой мыши</translation>
         </message>
@@ -3705,7 +3761,7 @@
         </message>
         <message>
             <source>Off</source>
-            <translation>Выкл.</translation>
+            <translation>Отключено</translation>
         </message>
         <message>
             <source>Only when displayed</source>
@@ -3738,6 +3794,10 @@
         <message>
             <source>Open image stitching with selected image files, or an empty window if no images are selected</source>
             <translation>Открыть склейку изображений с выбранными файлами или пустое окно, если изображения не выбраны</translation>
+        </message>
+        <message>
+            <source>Open in another app</source>
+            <translation>Открыть в другом приложении</translation>
         </message>
         <message>
             <source>Open pin to screen management</source>
@@ -4808,6 +4868,10 @@
             <translation>Общие настройки экспорта изображений для окон скриншотов и закреплённых окон</translation>
         </message>
         <message>
+            <source>Shared shortcut</source>
+            <translation>Общая горячая клавиша</translation>
+        </message>
+        <message>
             <source>Sharp</source>
             <translation>Резкое</translation>
         </message>
@@ -4836,8 +4900,12 @@
             <translation>Горячие клавиши управления записью экрана</translation>
         </message>
         <message>
-            <source>Shortcut keys for screenshot tools and cursor movement</source>
-            <translation>Горячие клавиши инструментов скриншота и перемещения курсора</translation>
+            <source>Shortcut keys for screenshot tools and selection</source>
+            <translation>Горячие клавиши для инструментов скриншота и выделения</translation>
+        </message>
+        <message>
+            <source>Shortcuts shared by Screenshots, Pin to screen and Image editing</source>
+            <translation>Общие горячие клавиши для скриншотов, закреплённых изображений и редактора изображений</translation>
         </message>
         <message>
             <source>Show a button in the text recognition toolbar that sends recognized text to the translation page</source>
@@ -5336,6 +5404,10 @@
             <translation>Инструменты, запрещающие быстрое выделение однотипных элементов</translation>
         </message>
         <message>
+            <source>Tooltip delay</source>
+            <translation>Задержка подсказок</translation>
+        </message>
+        <message>
             <source>Top center</source>
             <translation>Сверху по центру</translation>
         </message>
@@ -5480,10 +5552,6 @@
             <translation>Загрузить в облако (скриншот с прокруткой)</translation>
         </message>
         <message>
-            <source>Use GPU acceleration when available. Recognition uses the CPU while acceleration is unavailable</source>
-            <translation>Использовать ускорение GPU, когда оно доступно. Без ускорения распознавание выполняется на CPU</translation>
-        </message>
-        <message>
             <source>Use an HTTP proxy for HTTP and HTTPS requests, for example http://127.0.0.1:7890</source>
             <translation>Использовать HTTP-прокси для запросов HTTP и HTTPS, например http://127.0.0.1:7890</translation>
         </message>
@@ -5506,6 +5574,10 @@
         <message>
             <source>Use system proxy</source>
             <translation>Использовать системный прокси</translation>
+        </message>
+        <message>
+            <source>Use the GPU for text recognition when available. If hardware acceleration causes a crash, Snow Shot will use the CPU until it restarts</source>
+            <translation>Использовать графический процессор для распознавания текста, если он доступен. При сбое аппаратного ускорения Snow Shot будет использовать ЦП до перезапуска приложения</translation>
         </message>
         <message>
             <source>Use the standard screenshot interface for these actions</source>
@@ -5836,6 +5908,11 @@
             <translation>%1: %2</translation>
         </message>
         <message>
+            <source>&lt;p&gt;Global shortcuts let you trigger configured actions at any time, from any application. If you only want to trigger an action within the screenshot window, configure it under %1 instead.&lt;/p&gt;</source>
+            <extracomment>%1 is a link to the Application shortcuts settings page.</extracomment>
+            <translation>&lt;p&gt;Глобальные горячие клавиши позволяют выполнять настроенные действия в любое время из любого приложения. Если действие нужно выполнять только в окне создания снимка экрана, настройте его в разделе «%1».&lt;/p&gt;</translation>
+        </message>
+        <message>
             <source>Already used by another application or action</source>
             <translation>Уже используется другим приложением или действием</translation>
         </message>
@@ -6126,6 +6203,10 @@ Unavailable: %2</source>
             <translation>Перенос истории скриншотов — %1/%2</translation>
         </message>
         <message>
+            <source>No files will be moved. Keep using the default directory %1 instead of the unavailable directory %2?</source>
+            <translation>Файлы не будут перемещены. Продолжить использовать каталог по умолчанию %1 вместо недоступного каталога %2?</translation>
+        </message>
+        <message>
             <source>None</source>
             <translation>Нет</translation>
         </message>
@@ -6140,6 +6221,10 @@ Unavailable: %2</source>
         <message>
             <source>OK</source>
             <translation>ОК</translation>
+        </message>
+        <message>
+            <source>Only data from %1 is available. Files in %2 will stay there</source>
+            <translation>Доступны только данные из каталога %1. Файлы в каталоге %2 останутся на месте</translation>
         </message>
         <message>
             <source>Other app data disk usage</source>
@@ -6196,6 +6281,10 @@ Unavailable: %2</source>
         <message>
             <source>Restore default directory</source>
             <translation>Вернуть каталог по умолчанию</translation>
+        </message>
+        <message>
+            <source>Runtime directory</source>
+            <translation>Каталог среды выполнения</translation>
         </message>
         <message>
             <source>Scanning…</source>
@@ -6342,7 +6431,7 @@ Unavailable: %2</source>
         </message>
         <message>
             <source>Delete configuration "%1"? If selected, another available service will be used</source>
-            <translation>Удалить конфигурацию «%1»? Если она выбрана, будет использован другой доступный сервис.</translation>
+            <translation>Удалить конфигурацию «%1»? Если она выбрана, будет использован другой доступный сервис</translation>
         </message>
         <message>
             <source>Drag to change priority</source>

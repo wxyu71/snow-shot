@@ -2,6 +2,13 @@
 <!DOCTYPE TS>
 <TS version="2.1" language="ru" sourcelanguage="en_US">
     <context>
+        <name>ExportFileCache</name>
+        <message>
+            <source>The export directory could not be locked</source>
+            <translation>Не удалось заблокировать папку экспорта</translation>
+        </message>
+    </context>
+    <context>
         <name>ImageCompressionWindow</name>
         <message>
             <source>Allow Snow Shot to access Finder in System Settings &gt; Privacy &amp; Security &gt; Automation, then try again</source>
@@ -17,7 +24,7 @@
         </message>
         <message>
             <source>Could not read the selected image files. Please try again</source>
-            <translation>Не удалось прочитать выбранные файлы изображений. Повторите попытку.</translation>
+            <translation>Не удалось прочитать выбранные файлы изображений. Повторите попытку</translation>
         </message>
         <message>
             <source>Drag an image file here, or choose select image</source>
@@ -248,6 +255,17 @@
         </message>
     </context>
     <context>
+        <name>ScreenshotOpenWith</name>
+        <message>
+            <source>Choose an application to open “%1”</source>
+            <translation>Выберите приложение для открытия файла «%1»</translation>
+        </message>
+        <message>
+            <source>The image could not be opened in another app</source>
+            <translation>Не удалось открыть изображение в другом приложении</translation>
+        </message>
+    </context>
+    <context>
         <name>ScreenshotPdfExport</name>
         <message>
             <source>The PDF could not be exported</source>
@@ -336,8 +354,8 @@
             <translation>Не выбран выходной файл</translation>
         </message>
         <message>
-            <source>No recognition result is available to save.</source>
-            <translation>Нет результата распознавания для сохранения.</translation>
+            <source>No recognition result is available to save</source>
+            <translation>Нет результата распознавания для сохранения</translation>
         </message>
         <message>
             <source>Replace</source>

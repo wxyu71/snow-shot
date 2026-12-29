@@ -105,6 +105,10 @@
             <translation>请先在设置中配置 PaddleOCR 访问令牌，再执行在线识别。</translation>
         </message>
         <message>
+            <source>Hardware acceleration failed. Text recognition will use the CPU until Snow Shot restarts</source>
+            <translation>硬件加速失败。重启 Snow Shot 前，文本识别将使用 CPU</translation>
+        </message>
+        <message>
             <source>Online OCR completed (%1). The result was copied to the clipboard.</source>
             <translation>在线识别完成（%1），结果已复制到剪贴板。</translation>
         </message>
@@ -306,10 +310,6 @@
         <message>
             <source>Text recognition request could not be prepared</source>
             <translation>无法准备文本识别请求</translation>
-        </message>
-        <message>
-            <source>The document file could not be opened</source>
-            <translation>无法打开文档文件</translation>
         </message>
         <message>
             <source>The selected recognition model is unavailable. Choose another model or retry</source>
