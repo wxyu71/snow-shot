@@ -10,7 +10,8 @@ use windows::Win32::Foundation::{
 };
 use windows::Win32::Globalization::{CSTR_EQUAL, CompareStringOrdinal};
 use windows::Win32::Storage::FileSystem::{
-    FILE_ATTRIBUTE_REPARSE_POINT, GetFileAttributesW, INVALID_FILE_ATTRIBUTES, MOVE_FILE_FLAGS,
+    FILE_ATTRIBUTE_REPARSE_POINT, GetFileAttributesW, GetLongPathNameW, INVALID_FILE_ATTRIBUTES,
+    MOVE_FILE_FLAGS,
     MOVEFILE_DELAY_UNTIL_REBOOT, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH, MoveFileExW,
 };
 use windows::Win32::System::Registry::{
@@ -67,19 +68,68 @@ fn same_name(left: &[u16], right: &[u16]) -> bool {
     unsafe { CompareStringOrdinal(left, right, true) == CSTR_EQUAL }
 }
 
-pub fn path_eq(left: &Path, right: &Path) -> bool {
-    same_name(&comparison_path(left), &comparison_path(right))
+// Expand DOS 8.3 names without following reparse points. A comparison may
+// include a file which has not been created yet, so retain its missing suffix.
+fn expanded_comparison_path(path: &Path) -> Vec<u16> {
+    let mut ancestor = absolute_clean(path);
+    if !matches!(
+        ancestor.components().next(),
+        Some(Component::Prefix(prefix))
+            if matches!(prefix.kind(), Prefix::Disk(_) | Prefix::UNC(..)
+                | Prefix::VerbatimDisk(_) | Prefix::VerbatimUNC(..))
+    ) {
+        return comparison_path(path);
+    }
+    let mut suffix = Vec::new();
+    loop {
+        let input = wide(&ancestor);
+        let required = unsafe { GetLongPathNameW(PCWSTR(input.as_ptr()), None) };
+        if required != 0 {
+            let mut buffer = vec![0u16; required as usize];
+            let written = unsafe {
+                GetLongPathNameW(PCWSTR(input.as_ptr()), Some(&mut buffer))
+            };
+            if written != 0 && written < required {
+                use std::os::windows::ffi::OsStringExt;
+                let mut expanded = PathBuf::from(std::ffi::OsString::from_wide(
+                    &buffer[..written as usize],
+                ));
+                for part in suffix.iter().rev() {
+                    expanded.push(part);
+                }
+                return comparison_path(&expanded);
+            }
+        }
+        let Some(name) = ancestor.file_name() else {
+            return comparison_path(path);
+        };
+        suffix.push(name.to_os_string());
+        if !ancestor.pop() {
+            return comparison_path(path);
+        }
+    }
 }
 
-pub(crate) fn path_is_within(path: &Path, parent: &Path) -> bool {
-    let path = comparison_path(path);
-    let parent = comparison_path(parent);
+pub fn path_eq(left: &Path, right: &Path) -> bool {
+    same_name(&comparison_path(left), &comparison_path(right))
+        || same_name(&expanded_comparison_path(left), &expanded_comparison_path(right))
+}
+
+fn comparison_is_within(path: &[u16], parent: &[u16]) -> bool {
     let separator = u16::from(b'\\');
     path.len() >= parent.len()
         && (path.len() == parent.len()
             || parent.last() == Some(&separator)
             || path[parent.len()] == separator)
-        && same_name(&path[..parent.len()], &parent)
+        && same_name(&path[..parent.len()], parent)
+}
+
+pub(crate) fn path_is_within(path: &Path, parent: &Path) -> bool {
+    comparison_is_within(&comparison_path(path), &comparison_path(parent))
+        || comparison_is_within(
+            &expanded_comparison_path(path),
+            &expanded_comparison_path(parent),
+        )
 }
 
 fn move_file(
@@ -597,6 +647,34 @@ mod tests {
         assert!(path_eq(&current, &canonical));
         assert!(path_eq(&actual, &canonical));
         assert!(!path_eq(&actual, &canonical.with_extension("other")));
+    }
+
+    #[test]
+    fn path_identity_accepts_dos_short_names_without_resolving_links() {
+        use std::os::windows::ffi::OsStringExt;
+        use windows::Win32::Storage::FileSystem::GetShortPathNameW;
+
+        let fixture = tempfile::tempdir().unwrap();
+        let long = fixture.path().join("Snow Shot Long Directory");
+        std::fs::create_dir(&long).unwrap();
+        let input = wide(&long);
+        let required = unsafe { GetShortPathNameW(PCWSTR(input.as_ptr()), None) };
+        assert_ne!(required, 0);
+        let mut output = vec![0u16; required as usize];
+        let written = unsafe { GetShortPathNameW(PCWSTR(input.as_ptr()), Some(&mut output)) };
+        assert!(written != 0 && written < required);
+        let short = PathBuf::from(std::ffi::OsString::from_wide(&output[..written as usize]));
+        let canonical = std::fs::canonicalize(&long).unwrap();
+        assert!(path_eq(&short, &canonical));
+        assert!(path_eq(
+            &short.join("missing").join("coordinator.exe"),
+            &canonical.join("missing").join("coordinator.exe")
+        ));
+        assert!(path_is_within(&short.join("missing").join("coordinator.exe"), &canonical));
+        assert!(!path_is_within(
+            &short.with_file_name("Unrelated Directory").join("missing"),
+            &canonical
+        ));
     }
 
     #[test]

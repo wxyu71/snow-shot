@@ -1472,11 +1472,14 @@ mod windows_coordination {
                 std::env::temp_dir()
             );
             fs::write(root.join(crate::edition::MARKER_PATH), b"portable").unwrap();
-            assert_eq!(transaction::coordinator_base(root, &result).unwrap(), base);
-            assert_eq!(
-                transaction::coordinator_base(root, &base.join("recovery.txt")).unwrap(),
-                base
-            );
+            assert!(platform::path_eq(
+                &transaction::coordinator_base(root, &result).unwrap(),
+                &base
+            ));
+            assert!(platform::path_eq(
+                &transaction::coordinator_base(root, &base.join("recovery.txt")).unwrap(),
+                &base
+            ));
             assert_eq!(
                 transaction::coordinator_base(root, &root.join("other.txt")).unwrap(),
                 std::env::temp_dir()
@@ -1508,6 +1511,7 @@ mod windows_coordination {
             fs::create_dir_all(root.join("bin")).unwrap();
             fs::write(root.join(crate::edition::MARKER_PATH), b"portable").unwrap();
             create_test_junction(&alias, &data);
+            assert!(!platform::path_eq(&alias, &data));
             for base in [&alias, &data] {
                 let result = base.join(".snow-shot-device-state/cache/updates/app/result.txt");
                 let actual = transaction::coordinator_base(root, &result).unwrap();
