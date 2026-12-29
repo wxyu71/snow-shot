@@ -49,9 +49,19 @@ def function_name(node, source: bytes):
         if current.type == "qualified_identifier":
             scope = current.child_by_field_name("scope")
             name = current.child_by_field_name("name")
-            if scope is not None and name is not None:
-                return (node_text(scope, source), node_text(name, source))
-            return None
+            if scope is None or name is None:
+                return None
+            scopes = [node_text(scope, source)]
+            # tree-sitter nests A::B::method on the name side. Use the
+            # innermost owning class, not the enclosing A.
+            while name.type == "qualified_identifier":
+                nested_scope = name.child_by_field_name("scope")
+                nested_name = name.child_by_field_name("name")
+                if nested_scope is None or nested_name is None:
+                    return None
+                scopes.append(node_text(nested_scope, source))
+                name = nested_name
+            return ("::".join(scopes), node_text(name, source))
         if current.type in {
             "identifier", "field_identifier", "type_identifier",
             "destructor_name", "operator_name", "operator_cast",
@@ -127,10 +137,12 @@ def audit(header: bytes, source: bytes, class_name: str, *,
 
 
 def self_test(header: bytes, source: bytes):
-    fixture_header = b"class Demo { public: void ready(); void overloaded(int); };"
+    fixture_header = (b"class Demo { public: void ready(); void overloaded(int); "
+                      b"class Inner { public: void nested(); }; };")
     fixture_source = (b"void Demo::ready() {}\n"
                       b"void Demo::overloaded(int) {}\n"
-                      b"void Demo::orphan() {}\n")
+                      b"void Demo::orphan() {}\n"
+                      b"void Demo::Inner::nested() {}\n")
     count, definitions, missing = audit(fixture_header, fixture_source, "Demo",
                                         min_declarations=2, min_definitions=3)
     assert count == 2 and definitions == 3 and missing == [("orphan", 3)], (

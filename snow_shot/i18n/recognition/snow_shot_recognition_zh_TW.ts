@@ -105,6 +105,10 @@
             <translation>請先在設定中設定 PaddleOCR 存取權杖，再執行線上辨識。</translation>
         </message>
         <message>
+            <source>Hardware acceleration failed. Text recognition will use the CPU until Snow Shot restarts</source>
+            <translation>硬體加速失敗。重新啟動 Snow Shot 前，文字辨識將使用 CPU</translation>
+        </message>
+        <message>
             <source>Online OCR completed (%1). The result was copied to the clipboard.</source>
             <translation>線上辨識完成（%1），結果已複製到剪貼簿。</translation>
         </message>
@@ -127,10 +131,6 @@
         <message>
             <source>Online OCR is running in the background. You can continue using Snow Shot.</source>
             <translation>線上辨識正在背景處理，你可以繼續使用 Snow Shot。</translation>
-        </message>
-        <message>
-            <source>Hardware acceleration failed. Text recognition will use the CPU until Snow Shot restarts</source>
-            <translation>硬體加速失敗。重新啟動 Snow Shot 前，文字辨識將使用 CPU</translation>
         </message>
         <message>
             <source>Select an area to recognize</source>

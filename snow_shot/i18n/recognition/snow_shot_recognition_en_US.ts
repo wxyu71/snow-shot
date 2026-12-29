@@ -105,6 +105,10 @@
             <translation>Configure the PaddleOCR Access Token in Settings before online OCR.</translation>
         </message>
         <message>
+            <source>Hardware acceleration failed. Text recognition will use the CPU until Snow Shot restarts</source>
+            <translation>Hardware acceleration failed. Text recognition will use the CPU until Snow Shot restarts</translation>
+        </message>
+        <message>
             <source>Online OCR completed (%1). The result was copied to the clipboard.</source>
             <translation>Online OCR completed (%1). The result was copied to the clipboard.</translation>
         </message>
@@ -127,10 +131,6 @@
         <message>
             <source>Online OCR is running in the background. You can continue using Snow Shot.</source>
             <translation>Online OCR is running in the background. You can continue using Snow Shot.</translation>
-        </message>
-        <message>
-            <source>Hardware acceleration failed. Text recognition will use the CPU until Snow Shot restarts</source>
-            <translation>Hardware acceleration failed. Text recognition will use the CPU until Snow Shot restarts</translation>
         </message>
         <message>
             <source>Select an area to recognize</source>

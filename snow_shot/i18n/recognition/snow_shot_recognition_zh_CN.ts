@@ -105,6 +105,10 @@
             <translation>请先在设置中配置 PaddleOCR 访问令牌，再执行在线识别。</translation>
         </message>
         <message>
+            <source>Hardware acceleration failed. Text recognition will use the CPU until Snow Shot restarts</source>
+            <translation>硬件加速失败。重启 Snow Shot 前，文本识别将使用 CPU</translation>
+        </message>
+        <message>
             <source>Online OCR completed (%1). The result was copied to the clipboard.</source>
             <translation>在线识别完成（%1），结果已复制到剪贴板。</translation>
         </message>
@@ -127,10 +131,6 @@
         <message>
             <source>Online OCR is running in the background. You can continue using Snow Shot.</source>
             <translation>在线识别正在后台处理，你可以继续使用 Snow Shot。</translation>
-        </message>
-        <message>
-            <source>Hardware acceleration failed. Text recognition will use the CPU until Snow Shot restarts</source>
-            <translation>硬件加速失败。重启 Snow Shot 前，文本识别将使用 CPU</translation>
         </message>
         <message>
             <source>Select an area to recognize</source>

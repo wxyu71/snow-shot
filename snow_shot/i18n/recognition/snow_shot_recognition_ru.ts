@@ -105,6 +105,10 @@
             <translation>Перед запуском онлайн-OCR укажите токен доступа PaddleOCR в настройках.</translation>
         </message>
         <message>
+            <source>Hardware acceleration failed. Text recognition will use the CPU until Snow Shot restarts</source>
+            <translation>Сбой аппаратного ускорения. До перезапуска Snow Shot для распознавания текста будет использоваться ЦП</translation>
+        </message>
+        <message>
             <source>Online OCR completed (%1). The result was copied to the clipboard.</source>
             <translation>Онлайн-OCR завершено (%1). Результат скопирован в буфер обмена.</translation>
         </message>
@@ -127,10 +131,6 @@
         <message>
             <source>Online OCR is running in the background. You can continue using Snow Shot.</source>
             <translation>Онлайн-OCR выполняется в фоновом режиме. Вы можете продолжать пользоваться Snow Shot.</translation>
-        </message>
-        <message>
-            <source>Hardware acceleration failed. Text recognition will use the CPU until Snow Shot restarts</source>
-            <translation>Сбой аппаратного ускорения. До перезапуска Snow Shot для распознавания текста будет использоваться ЦП</translation>
         </message>
         <message>
             <source>Select an area to recognize</source>
