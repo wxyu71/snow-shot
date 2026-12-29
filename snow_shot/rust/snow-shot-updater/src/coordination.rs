@@ -246,7 +246,14 @@ mod windows_coordination {
         Ok(())
     }
 
-    fn narrow_coordinator_path(path: &Path) -> bool {
+    fn coordinator_base(args: &[String]) -> Result<PathBuf> {
+        transaction::coordinator_base(
+            &path_option(args, "--target")?,
+            &path_option(args, "--result")?,
+        )
+    }
+
+    fn narrow_coordinator_path(path: &Path, directory: &Path) -> bool {
         let Some(parent) = path.parent() else {
             return false;
         };
@@ -260,7 +267,7 @@ mod windows_coordination {
             && parent_name.len() == crate::edition::TEMP_PREFIX.len() + 6
             && parent
                 .parent()
-                .is_some_and(|base| platform::path_eq(base, &std::env::temp_dir()))
+                .is_some_and(|base| platform::path_eq(base, directory))
             && !platform::path_has_reparse(parent)
             && !platform::path_has_reparse(path)
     }
@@ -268,7 +275,7 @@ mod windows_coordination {
     fn validate_coordinator_context(args: &[String]) -> Result<PathBuf> {
         let coordinator = path_option(args, "--coordinator")?;
         require(
-            narrow_coordinator_path(&coordinator),
+            narrow_coordinator_path(&coordinator, &coordinator_base(args)?),
             "coordinator_identity_invalid",
             "The update coordinator identity could not be verified",
         )
@@ -774,8 +781,8 @@ mod windows_coordination {
         spawn_detached(&executable, arguments, Some(root))
     }
 
-    fn prune_coordinators() {
-        let Ok(entries) = fs::read_dir(std::env::temp_dir()) else {
+    fn prune_coordinators(base: &Path) {
+        let Ok(entries) = fs::read_dir(base) else {
             return;
         };
         let now = SystemTime::now();
@@ -824,10 +831,18 @@ mod windows_coordination {
         presentation: Option<ProgressContext>,
     ) -> Result<i32> {
         validate_operation_shape(args, "--launch", false)?;
-        prune_coordinators();
+        let base = coordinator_base(args)?;
+        fs::create_dir_all(&base).map_err(|error| {
+            io_error(
+                "coordinator_directory_failed",
+                "Could not create updater coordinator directory",
+                error,
+            )
+        })?;
+        prune_coordinators(&base);
         let directory = Builder::new()
             .prefix(crate::edition::TEMP_PREFIX)
-            .tempdir()
+            .tempdir_in(&base)
             .map_err(|error| {
                 io_error(
                     "coordinator_directory_failed",
@@ -1441,7 +1456,85 @@ mod windows_coordination {
                 .tempdir()
                 .expect("temporary coordinator directory");
             let coordinator = directory.path().join("coordinator.exe");
-            assert!(narrow_coordinator_path(&coordinator));
+            assert!(narrow_coordinator_path(&coordinator, &std::env::temp_dir()));
+        }
+
+        #[test]
+        fn portable_coordinator_requires_the_marker_and_matching_result() {
+            let fixture = tempfile::tempdir().unwrap();
+            let root = fixture.path();
+            let state = root.join("bin/portable/.snow-shot-device-state");
+            let base = state.join("temp");
+            fs::create_dir_all(&base).unwrap();
+            let result = state.join("cache/updates/profile/result.txt");
+            assert_eq!(
+                transaction::coordinator_base(root, &result).unwrap(),
+                std::env::temp_dir()
+            );
+            fs::write(root.join(crate::edition::MARKER_PATH), b"portable").unwrap();
+            assert_eq!(transaction::coordinator_base(root, &result).unwrap(), base);
+            assert_eq!(
+                transaction::coordinator_base(root, &base.join("recovery.txt")).unwrap(),
+                base
+            );
+            assert_eq!(
+                transaction::coordinator_base(root, &root.join("other.txt")).unwrap(),
+                std::env::temp_dir()
+            );
+            let coordinator = base.join(format!(
+                "{}AAAAAA/coordinator.exe",
+                crate::edition::TEMP_PREFIX
+            ));
+            assert!(narrow_coordinator_path(&coordinator, &base));
+            assert!(!narrow_coordinator_path(
+                &coordinator,
+                &std::env::temp_dir()
+            ));
+            for invalid in [b"portable\0other".as_slice(), b"\xff"] {
+                fs::write(root.join(crate::edition::MARKER_PATH), invalid).unwrap();
+                assert!(transaction::coordinator_base(root, &result).is_err());
+            }
+        }
+
+        #[test]
+        fn portable_coordinator_accepts_only_the_marker_base_junction() {
+            use crate::platform::create_test_junction;
+            let fixture = tempfile::tempdir().unwrap();
+            let root = fixture.path();
+            let data = root.join("persist");
+            let alias = root.join("bin/portable");
+            let state = data.join(".snow-shot-device-state");
+            fs::create_dir_all(&state).unwrap();
+            fs::create_dir_all(root.join("bin")).unwrap();
+            fs::write(root.join(crate::edition::MARKER_PATH), b"portable").unwrap();
+            create_test_junction(&alias, &data);
+            for base in [&alias, &data] {
+                let result = base.join(".snow-shot-device-state/cache/updates/app/result.txt");
+                let actual = transaction::coordinator_base(root, &result).unwrap();
+                assert_eq!(
+                    actual,
+                    fs::canonicalize(&data)
+                        .unwrap()
+                        .join(".snow-shot-device-state/temp")
+                );
+                let folder = format!("{}AAAAAA", crate::edition::TEMP_PREFIX);
+                let argument = actual.join(&folder).join("coordinator.exe");
+                let image = state.join("temp").join(&folder).join("coordinator.exe");
+                assert!(narrow_coordinator_path(&image, &actual));
+                assert!(platform::path_eq(&image, &argument));
+            }
+            let unrelated = root.join("unrelated");
+            fs::create_dir(&unrelated).unwrap();
+            let updates = state.join("cache/updates");
+            fs::create_dir_all(&updates).unwrap();
+            create_test_junction(&updates.join("portable"), &unrelated);
+            for base in [&alias, &data] {
+                let result = base.join(".snow-shot-device-state/cache/updates/portable/result.txt");
+                assert!(transaction::coordinator_base(root, &result).is_err());
+            }
+            create_test_junction(&state.join("temp"), &unrelated);
+            assert!(transaction::coordinator_base(root, &state.join("temp/result.txt")).is_err());
+            assert!(!unrelated.join("result.txt").exists());
         }
 
         #[tokio::test]

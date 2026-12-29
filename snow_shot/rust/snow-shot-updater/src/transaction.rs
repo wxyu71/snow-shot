@@ -4,10 +4,9 @@ use crate::contract::{
 };
 use crate::error::{Result, UpdateError, io_error, require};
 use crate::fsutil::{copy_and_persist, read_limited, sha256_file, verify_file, write_atomic};
-use crate::platform;
+use crate::platform::{self, absolute_clean, path_is_within};
 use crate::progress::{Progress, ProgressPhase};
 use fs2::FileExt;
-use path_clean::PathClean;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::cmp::Ordering;
@@ -92,48 +91,37 @@ pub fn installation_root(executable_directory: &Path) -> PathBuf {
         .to_path_buf()
 }
 
-fn absolute_clean(path: &Path) -> PathBuf {
-    if path.is_absolute() {
-        path.clean()
-    } else {
-        std::env::current_dir()
-            .unwrap_or_default()
-            .join(path)
-            .clean()
-    }
-}
-
-fn no_links(path: &Path) -> Result<()> {
-    let mut part = absolute_clean(path);
-    loop {
-        if let Ok(metadata) = fs::symlink_metadata(&part) {
-            require(
-                !metadata.file_type().is_symlink(),
-                "update_path_symlink",
-                "Update paths must not contain symbolic links",
-            )?;
-        }
+fn reject_link(part: &Path) -> Result<()> {
+    if let Ok(metadata) = fs::symlink_metadata(part) {
         require(
-            !platform::path_has_reparse(&part),
-            "update_path_reparse",
-            "Update paths must not contain reparse points",
+            !metadata.file_type().is_symlink(),
+            "update_path_symlink",
+            "Update paths must not contain symbolic links",
         )?;
-        if !part.pop() {
-            break;
-        }
     }
-    Ok(())
+    require(
+        !platform::path_has_reparse(part),
+        "update_path_reparse",
+        "Update paths must not contain reparse points",
+    )
 }
 
-fn selected_data_root(root: &Path) -> Result<Option<PathBuf>> {
+pub(super) fn no_links(path: &Path) -> Result<()> {
+    absolute_clean(path).ancestors().try_for_each(reject_link)
+}
+
+fn configured_data_root(root: &Path) -> Result<Option<PathBuf>> {
     let marker = root.join(crate::edition::MARKER_PATH);
     let mut data = if marker.exists() {
-        String::from_utf8(read_limited(&marker, 32_768)?).map_err(|_| {
-            UpdateError::new(
-                "data_directory_invalid",
-                "An update file would overwrite the selected data directory",
-            )
-        })?
+        String::from_utf8(read_limited(&marker, 32_768)?)
+            .ok()
+            .filter(|value| !value.contains('\0'))
+            .ok_or_else(|| {
+                UpdateError::new(
+                    "data_directory_invalid",
+                    "An update file would overwrite the selected data directory",
+                )
+            })?
     } else {
         "portable".to_owned()
     };
@@ -145,24 +133,14 @@ fn selected_data_root(root: &Path) -> Result<Option<PathBuf>> {
         return Ok(None);
     }
     let selected = absolute_clean(&root.join("bin").join(data));
-    Ok(Some(fs::canonicalize(&selected).unwrap_or(selected)))
+    Ok(Some(selected))
 }
 
-fn comparable_path(path: &Path) -> String {
-    let text = absolute_clean(path)
-        .to_string_lossy()
-        .replace('\\', "/")
-        .to_ascii_lowercase();
-    if let Some(rest) = text.strip_prefix("//?/unc/") {
-        format!("//{rest}")
-    } else if let Some(rest) = text.strip_prefix("//?/") {
-        rest.to_owned()
-    } else {
-        text
-    }
+fn selected_data_root(root: &Path) -> Result<Option<PathBuf>> {
+    Ok(configured_data_root(root)?.map(|path| fs::canonicalize(&path).unwrap_or(path)))
 }
 
-fn resolved_comparable_path(path: &Path) -> String {
+fn resolved_path(path: &Path) -> PathBuf {
     let mut ancestor = absolute_clean(path);
     let mut suffix = Vec::new();
     loop {
@@ -170,25 +148,55 @@ fn resolved_comparable_path(path: &Path) -> String {
             for part in suffix.iter().rev() {
                 resolved.push(part);
             }
-            return comparable_path(&resolved);
+            return resolved;
         }
         let Some(name) = ancestor.file_name() else {
-            return comparable_path(path);
+            return absolute_clean(path);
         };
         suffix.push(name.to_os_string());
         if !ancestor.pop() {
-            return comparable_path(path);
+            return absolute_clean(path);
         }
     }
 }
 
-fn path_starts_with_case_insensitive(path: &Path, parent: &Path) -> bool {
-    fn contains(path: &str, parent: &str) -> bool {
-        path == parent
-            || path.strip_prefix(parent).is_some_and(|tail| tail.starts_with('/'))
+fn protected_path_is_within(path: &Path, parent: &Path) -> bool {
+    path_is_within(path, parent) || path_is_within(&resolved_path(path), &resolved_path(parent))
+}
+
+/// Only the installation's own marker can authorize a portable coordinator.
+/// A read-only portable launch passes a system result path and keeps the OS default.
+#[cfg(windows)]
+pub(super) fn coordinator_base(root: &Path, result: &Path) -> Result<PathBuf> {
+    if root.is_absolute()
+        && root.join(crate::edition::MARKER_PATH).is_file()
+        && let Some(configured) = configured_data_root(root)?
+    {
+        // Scoop persists the marker-selected base via a junction. Resolve only
+        // that boundary, never a link inside the device state or a result path.
+        let physical = fs::canonicalize(&configured)
+            .ok()
+            .filter(|path| !platform::path_eq(path, &configured));
+        let data = physical.as_deref().unwrap_or(&configured);
+        let state = data.join(".snow-shot-device-state");
+        for base in std::iter::once(configured.as_path()).chain(physical.as_deref()) {
+            let selected = base.join(".snow-shot-device-state");
+            let recovery = path_is_within(result, &selected.join("temp"));
+            let update = path_is_within(result, &selected.join("cache/updates"));
+            if recovery || update {
+                let temporary = state.join("temp");
+                no_links(&temporary)?;
+                // Check the actual result and every intervening directory. Only
+                // the marker-selected base itself can be an approved junction.
+                absolute_clean(result)
+                    .ancestors()
+                    .take_while(|part| !platform::path_eq(part, base))
+                    .try_for_each(reject_link)?;
+                return Ok(temporary);
+            }
+        }
     }
-    contains(&comparable_path(path), &comparable_path(parent))
-        || contains(&resolved_comparable_path(path), &resolved_comparable_path(parent))
+    Ok(std::env::temp_dir())
 }
 
 fn installation_root_identity(root: &Path) -> Result<PathBuf> {
@@ -214,7 +222,7 @@ fn installation_root_identity(root: &Path) -> Result<PathBuf> {
 
 fn data_collides_with_work_tree(root: &Path, data: &Path) -> bool {
     let work = work_path(root, "");
-    path_starts_with_case_insensitive(&work, data) || path_starts_with_case_insensitive(data, &work)
+    protected_path_is_within(&work, data) || protected_path_is_within(data, &work)
 }
 
 fn selected_data_root_if_known(root: &Path) -> Option<PathBuf> {
@@ -317,7 +325,7 @@ pub fn validate_target_path(root: &Path, relative: &str) -> Result<()> {
     no_links(&target)?;
     if let Some(data) = selected_data_root(root)? {
         require(
-            !path_starts_with_case_insensitive(&target, &data),
+            !protected_path_is_within(&target, &data),
             "selected_data_collision",
             "An update file would overwrite the selected data directory",
         )?;
@@ -1120,8 +1128,7 @@ fn uninstall_target_removable(root: &Path, relative: &str) -> bool {
     }
     let target = root.join(relative);
     no_links(&target).is_ok()
-        && selected_data_root_if_known(root)
-            .is_none_or(|data| !path_starts_with_case_insensitive(&target, &data))
+        && selected_data_root_if_known(root).is_none_or(|data| !protected_path_is_within(&target, &data))
 }
 
 fn acquire_uninstall_lock(root: &Path) -> Result<Option<File>> {
@@ -1279,7 +1286,7 @@ fn installer_helper_source(root: &Path, backup: &Path) -> Result<PathBuf> {
     no_links(&root.join(crate::edition::UPDATER_PATH))?;
     no_links(backup)?;
     require(
-        backup.is_absolute() && !path_starts_with_case_insensitive(backup, root),
+        backup.is_absolute() && !protected_path_is_within(backup, root),
         "invalid_updater_argument",
         "Invalid updater command argument",
     )?;

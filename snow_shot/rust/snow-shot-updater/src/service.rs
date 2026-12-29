@@ -356,8 +356,18 @@ struct AvailableUpdate {
     sha256: String,
 }
 
-fn cache_path(options: &ServiceOptions, name: impl AsRef<Path>) -> PathBuf {
-    options.cache_directory.join(name)
+fn cache_path(options: &ServiceOptions, name: impl AsRef<Path>) -> Result<PathBuf> {
+    // The service can outlive the launch-time storage probe. Validate the
+    // actual record, including intermediate directories, at each use.
+    let path = options.cache_directory.join(name);
+    transaction::no_links(&path)?;
+    Ok(path)
+}
+
+fn cached_archive_matches(options: &ServiceOptions, size: u64, hash: &str) -> bool {
+    cache_path(options, format!("{hash}.zip"))
+        .and_then(|path| fsutil::verify_file(&path, size, hash))
+        .is_ok()
 }
 
 fn failed_version_path(root: &Path) -> PathBuf {
@@ -454,7 +464,7 @@ fn write_persisted(options: &ServiceOptions, persisted: &PersistedState) -> Resu
     let bytes = serde_json::to_vec(persisted).map_err(|error| {
         UpdateError::new("update_state_save_failed", "Could not save update state").detail(error)
     })?;
-    fsutil::write_atomic(&cache_path(options, "state.json"), &bytes)
+    fsutil::write_atomic(&cache_path(options, "state.json")?, &bytes)
 }
 
 fn is_failed_version(root: &Path, version: &str) -> bool {
@@ -473,6 +483,9 @@ fn cached_payload_is_ready(user_initiated: bool, failed_version: bool, valid: bo
 }
 
 fn retain_release_payload(cache: &Path, accepted_hash: Option<&str>) {
+    if transaction::no_links(cache).is_err() {
+        return;
+    }
     let Ok(entries) = std::fs::read_dir(cache) else {
         return;
     };
@@ -511,6 +524,7 @@ impl Service {
         }
         let gitee_api_url = validate_api_url(&options.gitee_api_url, options.allow_local_http)?;
         transaction::validate_root(&options.root)?;
+        let state_path = cache_path(&options, "state.json")?;
         let record = transaction::installation_record(&options.root)?;
         if let Err(error) = transaction::prune_update_work(&options.root) {
             tracing::warn!("could not clean completed update work: {error}");
@@ -523,7 +537,7 @@ impl Service {
             )
         })?;
         let mut service = Self {
-            persisted: read_persisted(&cache_path(&options, "state.json")),
+            persisted: read_persisted(&state_path),
             options,
             dependencies,
             github_api_url,
@@ -564,8 +578,8 @@ impl Service {
     }
 
     fn restore_cached_release(&mut self) {
-        let Ok(release) =
-            crate::contract::verify_release_file(&cache_path(&self.options, "release.json"))
+        let Ok(release) = cache_path(&self.options, "release.json")
+            .and_then(|path| crate::contract::verify_release_file(&path))
         else {
             return;
         };
@@ -584,12 +598,7 @@ impl Service {
             return;
         }
         self.status.version.clone_from(&release.version);
-        self.status.state = if fsutil::verify_file(
-            &cache_path(&self.options, format!("{}.zip", package.sha256)),
-            package.size,
-            &package.sha256,
-        )
-        .is_ok()
+        self.status.state = if cached_archive_matches(&self.options, package.size, &package.sha256)
             && !is_failed_version(&self.options.root, &release.version)
         {
             "Ready"
@@ -606,7 +615,9 @@ impl Service {
     }
 
     fn consume_legacy_result(&mut self) {
-        let path = cache_path(&self.options, "result.txt");
+        let Ok(path) = cache_path(&self.options, "result.txt") else {
+            return;
+        };
         let Ok(bytes) = fsutil::read_limited(&path, RESULT_LIMIT) else {
             return;
         };
@@ -641,12 +652,7 @@ impl Service {
 
     fn cached_payload_matches(&self) -> bool {
         self.available.as_ref().is_some_and(|package| {
-            fsutil::verify_file(
-                &cache_path(&self.options, format!("{}.zip", package.sha256)),
-                package.size,
-                &package.sha256,
-            )
-            .is_ok()
+            cached_archive_matches(&self.options, package.size, &package.sha256)
         })
     }
 }
@@ -1152,7 +1158,7 @@ async fn download_once(
 ) -> Result<PathBuf> {
     let package = &inputs.package;
     let url = inputs.package_url.clone().ok_or_else(github::error)?;
-    let partial = cache_path(&inputs.options, format!("{}.part", package.sha256));
+    let partial = cache_path(&inputs.options, format!("{}.part", package.sha256))?;
     let mut offset = tokio::fs::metadata(&partial)
         .await
         .map(|value| value.len())
@@ -1618,10 +1624,10 @@ async fn accept_metadata(
         write_status(writer, &service.status).await?;
         return Ok(());
     }
-    fsutil::write_atomic(&cache_path(&service.options, "release.json"), &bytes)?;
+    fsutil::write_atomic(&cache_path(&service.options, "release.json")?, &bytes)?;
     retain_release_payload(&service.options.cache_directory, Some(&available.sha256));
     let suppressed = is_failed_version(&service.options.root, &release.version);
-    let complete = cache_path(&service.options, format!("{}.zip", available.sha256));
+    let complete = cache_path(&service.options, format!("{}.zip", available.sha256))?;
     let complete_valid = fsutil::verify_file(&complete, available.size, &available.sha256).is_ok();
     if cached_payload_is_ready(manual, suppressed, complete_valid) {
         service.available = Some(available);
@@ -1648,9 +1654,9 @@ fn prepare_apply(
     operation_sender: &mpsc::Sender<OperationMessage>,
 ) -> Result<()> {
     let package = service.package()?;
-    let archive = cache_path(&service.options, format!("{}.zip", package.sha256));
-    let manifest = cache_path(&service.options, "release.json");
-    let result = cache_path(&service.options, "result.txt");
+    let archive = cache_path(&service.options, format!("{}.zip", package.sha256))?;
+    let manifest = cache_path(&service.options, "release.json")?;
+    let result = cache_path(&service.options, "result.txt")?;
     let args = vec![
         "--launch".to_owned(),
         "--target".to_owned(),
@@ -2011,6 +2017,7 @@ async fn handle_operation(
             let verification_path = partial.clone();
             let verification_package = package.clone();
             let verified = tokio::task::spawn_blocking(move || {
+                transaction::no_links(&verification_path)?;
                 fsutil::verify_file(
                     &verification_path,
                     verification_package.size,
@@ -2032,7 +2039,7 @@ async fn handle_operation(
                 write_status(writer, &service.status).await?;
                 return Ok(Some("failed"));
             }
-            let complete = cache_path(&service.options, format!("{}.zip", package.sha256));
+            let complete = cache_path(&service.options, format!("{}.zip", package.sha256))?;
             crate::platform::replace_file(&partial, &complete)?;
             service.persisted.partial_hash.clear();
             service.persisted.validator.clear();
@@ -2471,6 +2478,59 @@ mod tests {
         std::fs::create_dir_all(&inputs.options.cache_directory).unwrap();
     }
 
+    fn install_portable(root: &Path, installed_version: &str) {
+        std::fs::create_dir_all(root.join("bin")).unwrap();
+        std::fs::write(
+            root.join(transaction::INSTALLATION_RECORD),
+            serde_json::to_vec(&json!({
+                "schema": 1,
+                "platform": crate::edition::PLATFORM,
+                "product": crate::edition::PRODUCT,
+                "variant": "portable",
+                "version": installed_version,
+                "files": [{"path": crate::edition::APP_PATH, "size": 0, "sha256": "0".repeat(64)}]
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn redirected_update_cache_cannot_restore_write_or_prune_external_files() {
+        let temporary = TempDir::new().unwrap();
+        let mut service = ready_service(&temporary, FakeNetwork::new([]));
+        install_portable(&service.options.root, "2.0.0");
+        let cache = service
+            .options
+            .root
+            .join("bin/portable/.snow-shot-device-state/cache");
+        let outside = temporary.path().join("unrelated");
+        let external_cache = outside.join("portable");
+        std::fs::create_dir_all(&external_cache).unwrap();
+        let payload = external_cache.join(format!("{}.zip", "a".repeat(64)));
+        std::fs::write(&payload, b"keep").unwrap();
+        std::fs::create_dir_all(&cache).unwrap();
+        let updates = cache.join("updates");
+        service.options.cache_directory = updates.join("portable");
+        crate::platform::create_test_junction(&updates, &outside);
+
+        let error = Service::initialize(service.options.clone(), service.dependencies.clone())
+            .err()
+            .expect("a redirected cache must prevent service initialization");
+        assert!(
+            matches!(
+                error.code.as_ref(),
+                "update_path_symlink" | "update_path_reparse"
+            ),
+            "unexpected startup failure: {error}"
+        );
+        assert!(write_persisted(&service.options, &service.persisted).is_err());
+        retain_release_payload(&service.options.cache_directory, None);
+        assert_eq!(std::fs::read(&payload).unwrap(), b"keep");
+        assert!(!external_cache.join("state.json").exists());
+    }
+
     #[test]
     fn initialization_prunes_completed_transaction_payloads_and_preserves_retry_state() {
         for pending in [false, true] {
@@ -2482,20 +2542,7 @@ mod tests {
                 0,
             );
             let root = &inputs.options.root;
-            std::fs::create_dir_all(root.join("bin")).unwrap();
-            std::fs::write(
-                root.join(transaction::INSTALLATION_RECORD),
-                serde_json::to_vec(&json!({
-                    "schema": 1,
-                    "platform": crate::edition::PLATFORM,
-                    "product": crate::edition::PRODUCT,
-                    "variant": "portable",
-                    "version": "1.0.0",
-                    "files": [{"path": crate::edition::APP_PATH, "size": 0, "sha256": "0".repeat(64)}]
-                }))
-                .unwrap(),
-            )
-            .unwrap();
+            install_portable(root, "1.0.0");
             let work = root.join(transaction::UPDATE_WORK);
             for name in ["stage", "backup"] {
                 std::fs::create_dir_all(work.join(name)).unwrap();
@@ -2541,20 +2588,7 @@ mod tests {
             service.persisted.observed_version = observed_version.to_owned();
             write_persisted(&service.options, &service.persisted).unwrap();
             let root = &service.options.root;
-            std::fs::create_dir_all(root.join("bin")).unwrap();
-            std::fs::write(
-                root.join(transaction::INSTALLATION_RECORD),
-                serde_json::to_vec(&json!({
-                    "schema": 1,
-                    "platform": crate::edition::PLATFORM,
-                    "product": crate::edition::PRODUCT,
-                    "variant": "portable",
-                    "version": installed_version,
-                    "files": [{"path": crate::edition::APP_PATH, "size": 0, "sha256": "0".repeat(64)}]
-                }))
-                .unwrap(),
-            )
-            .unwrap();
+            install_portable(root, installed_version);
             let work = root.join(transaction::UPDATE_WORK);
             std::fs::create_dir_all(&work).unwrap();
             std::fs::write(work.join("failed-version.txt"), b"2.0.0").unwrap();
@@ -2624,7 +2658,8 @@ mod tests {
         let payload = cache_path(
             &service.options,
             format!("{}.zip", service.persisted.observed_hash),
-        );
+        )
+        .unwrap();
         let locked = std::fs::OpenOptions::new()
             .read(true)
             .share_mode(0)
@@ -2649,7 +2684,11 @@ mod tests {
         };
         std::fs::create_dir_all(&options.cache_directory).unwrap();
         let hash = format!("{:x}", Sha256::digest(b"old release"));
-        std::fs::write(cache_path(&options, format!("{hash}.zip")), b"old release").unwrap();
+        std::fs::write(
+            cache_path(&options, format!("{hash}.zip")).unwrap(),
+            b"old release",
+        )
+        .unwrap();
         Service {
             options,
             dependencies: ServiceDependencies {
@@ -2869,7 +2908,7 @@ mod tests {
                 }],
                 envelope: Vec::new(),
             };
-            let payload = cache_path(&service.options, format!("{}.zip", update.sha256));
+            let payload = cache_path(&service.options, format!("{}.zip", update.sha256)).unwrap();
             match scenario {
                 "missing" => {
                     std::fs::rename(&payload, payload.with_extension("part")).unwrap();
@@ -2980,7 +3019,7 @@ mod tests {
             );
             assert_eq!((service.status.received, service.status.total), (4, 11));
             let package = service.package().unwrap();
-            let partial = cache_path(&service.options, "payload.part");
+            let partial = cache_path(&service.options, "payload.part").unwrap();
             std::fs::write(&partial, b"old release").unwrap();
             assert_eq!(
                 handle_operation(
@@ -3111,7 +3150,11 @@ mod tests {
         assert_eq!(service.status.state, "Available");
         assert_eq!(service.status.version, "3.0.0");
         assert_eq!(service.available.as_ref().unwrap().version, "3.0.0");
-        assert!(!cache_path(&service.options, format!("{old_hash}.zip")).exists());
+        assert!(
+            !cache_path(&service.options, format!("{old_hash}.zip"))
+                .unwrap()
+                .exists()
+        );
     }
 
     #[tokio::test]
@@ -3171,7 +3214,11 @@ mod tests {
         assert_eq!(outcome, Some("failed"));
         assert_eq!(service.status.state, "Failed");
         assert!(!service.awaiting_handoff);
-        assert!(cache_path(&service.options, format!("{old_hash}.zip")).exists());
+        assert!(
+            cache_path(&service.options, format!("{old_hash}.zip"))
+                .unwrap()
+                .exists()
+        );
     }
 
     #[tokio::test]
@@ -3225,7 +3272,11 @@ mod tests {
         .unwrap();
         assert_eq!(service.status.state, "Idle");
         assert!(service.available.is_none());
-        assert!(!cache_path(&service.options, format!("{}.zip", package.sha256)).exists());
+        assert!(
+            !cache_path(&service.options, format!("{}.zip", package.sha256))
+                .unwrap()
+                .exists()
+        );
         assert_eq!(service.persisted.observed_version, package.version);
         assert_eq!(service.persisted.observed_hash, package.sha256);
     }
@@ -3358,7 +3409,8 @@ mod tests {
             6,
         );
         initialize_cache(&inputs);
-        let partial = cache_path(&inputs.options, format!("{}.part", inputs.package.sha256));
+        let partial =
+            cache_path(&inputs.options, format!("{}.part", inputs.package.sha256)).unwrap();
         std::fs::write(&partial, b"abc").unwrap();
         let mut resume = DownloadResume {
             package_hash: inputs.saved_hash.clone(),
@@ -3393,7 +3445,8 @@ mod tests {
             6,
         );
         initialize_cache(&inputs);
-        let partial = cache_path(&inputs.options, format!("{}.part", inputs.package.sha256));
+        let partial =
+            cache_path(&inputs.options, format!("{}.part", inputs.package.sha256)).unwrap();
         std::fs::write(&partial, b"abc").unwrap();
         let mut resume = DownloadResume {
             package_hash: inputs.saved_hash.clone(),
@@ -3425,7 +3478,8 @@ mod tests {
             6,
         );
         initialize_cache(&inputs);
-        let partial = cache_path(&inputs.options, format!("{}.part", inputs.package.sha256));
+        let partial =
+            cache_path(&inputs.options, format!("{}.part", inputs.package.sha256)).unwrap();
         std::fs::write(&partial, b"abc").unwrap();
         let mut resume = DownloadResume {
             package_hash: inputs.saved_hash.clone(),
@@ -4010,7 +4064,7 @@ mod tests {
         inputs.saved_url = first_url.to_owned();
         initialize_cache(&inputs);
         std::fs::write(
-            cache_path(&inputs.options, format!("{}.part", inputs.package.sha256)),
+            cache_path(&inputs.options, format!("{}.part", inputs.package.sha256)).unwrap(),
             b"a",
         )
         .unwrap();
@@ -4056,7 +4110,7 @@ mod tests {
             "https://github.com/wxyu71/snow-shot/releases/download/v2.0.0_snow-shot/package.zip"
                 .to_owned();
         write_persisted(&service.options, &service.persisted).unwrap();
-        service.persisted = read_persisted(&cache_path(&service.options, "state.json"));
+        service.persisted = read_persisted(&cache_path(&service.options, "state.json").unwrap());
         service.available = None;
         service.restore_verified_release(release.clone());
         assert_eq!(service.persisted.source, Some(ReleaseSource::GitHub));
@@ -4071,7 +4125,11 @@ mod tests {
         service.persisted.observed_hash = "0".repeat(64);
         service.restore_verified_release(release);
         assert!(service.available.is_none());
-        std::fs::write(cache_path(&service.options, "release.json"), b"unsigned").unwrap();
+        std::fs::write(
+            cache_path(&service.options, "release.json").unwrap(),
+            b"unsigned",
+        )
+        .unwrap();
         service.restore_cached_release();
         assert!(service.available.is_none());
     }

@@ -6203,6 +6203,10 @@ Unavailable: %2</translation>
             <translation>Migrating screenshot history — %1/%2</translation>
         </message>
         <message>
+            <source>No files will be moved. Keep using the default directory %1 instead of the unavailable directory %2?</source>
+            <translation>No files will be moved. Keep using the default directory %1 instead of the unavailable directory %2?</translation>
+        </message>
+        <message>
             <source>None</source>
             <translation>None</translation>
         </message>
@@ -6217,6 +6221,10 @@ Unavailable: %2</translation>
         <message>
             <source>OK</source>
             <translation>OK</translation>
+        </message>
+        <message>
+            <source>Only data from %1 is available. Files in %2 will stay there</source>
+            <translation>Only data from %1 is available. Files in %2 will stay there</translation>
         </message>
         <message>
             <source>Other app data disk usage</source>
@@ -6273,6 +6281,10 @@ Unavailable: %2</translation>
         <message>
             <source>Restore default directory</source>
             <translation>Restore default directory</translation>
+        </message>
+        <message>
+            <source>Runtime directory</source>
+            <translation>Runtime directory</translation>
         </message>
         <message>
             <source>Scanning…</source>
