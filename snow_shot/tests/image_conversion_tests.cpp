@@ -2213,6 +2213,18 @@ void conversionToolbarMigration() {
          {QStringLiteral("save-as-file")}},
         {}};
 
+    const auto airDrop = QStringLiteral("airdrop");
+    const auto external = QStringLiteral("open-in-another-app");
+    const auto order = layout::defaultOrder(storage::ScreenshotToolbarLayoutKind::ActionTools);
+    const bool supportsAirDrop = order.contains(airDrop);
+    const bool supportsExternal = order.contains(external);
+    QStringList hiddenSaveStack{QStringLiteral("save-as-file"), QStringLiteral("upload-to-cloud"),
+                                QStringLiteral("quick-save"), QStringLiteral("print")};
+    if (supportsAirDrop)
+        hiddenSaveStack.append(airDrop);
+    hiddenSaveStack.append(QStringLiteral("image-editing"));
+    if (supportsExternal)
+        hiddenSaveStack.append(external);
     const storage::ScreenshotToolbarSettings settings;
     for (const auto kind : {storage::ScreenshotToolbarLayoutKind::ActionTools,
                             storage::ScreenshotToolbarLayoutKind::PinnedActionTools}) {
@@ -2253,6 +2265,31 @@ void conversionToolbarMigration() {
         }
         require(defaultOnlineOcrCount == 1,
                 "community defaults expose exactly one configurable Online OCR action");
+        for (bool hideSave : {false, true}) {
+            storage::ScreenshotToolbarLayout saveLayout;
+            if (hideSave)
+                saveLayout.hidden = {QStringLiteral("save-as-file")};
+            else
+                saveLayout.positions = {{QStringLiteral("save-as-file")}};
+            const auto result = layout::normalizedLayout(saveLayout, kind);
+            if (hideSave) {
+                require(result.hidden == hiddenSaveStack,
+                        "save actions inherit hidden Save as file visibility in both toolbars");
+            } else {
+                QStringList expected{QStringLiteral("image-editing"), QStringLiteral("upload-to-cloud"),
+                                     QStringLiteral("print"), QStringLiteral("quick-save"),
+                                     QStringLiteral("save-as-file")};
+                if (supportsAirDrop)
+                    expected.insert(2, airDrop);
+                if (supportsExternal)
+                    expected.prepend(external);
+                require(result.positions.front() == expected,
+                        "save actions join the existing Save as file stack in both toolbars");
+            }
+            require(settings.setLayout(kind, saveLayout) && settings.layout(kind) == result,
+                    "storage preserves inherited save placement and visibility");
+        }
+
     }
 }
 } // namespace

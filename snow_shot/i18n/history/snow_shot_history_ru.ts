@@ -35,8 +35,8 @@
             <translation>Сохранить выбранные изображения</translation>
         </message>
         <message>
-            <source>Succeeded %1. Failed %2.</source>
-            <translation>Успешно %1. Ошибок %2.</translation>
+            <source>Succeeded %1. Failed %2</source>
+            <translation>Успешно %1. Ошибок %2</translation>
         </message>
         <message>
             <source>The clipboard changed before the files could be copied</source>
@@ -132,6 +132,10 @@
         <message>
             <source>Online OCR</source>
             <translation>Онлайн-OCR</translation>
+        </message>
+        <message>
+            <source>Open in another app</source>
+            <translation>Открыть в другом приложении</translation>
         </message>
         <message>
             <source>Pin this screenshot to the screen</source>
@@ -729,8 +733,8 @@
             <translation>Перетащите файлы изображений сюда или нажмите «Добавить изображения»</translation>
         </message>
         <message>
-            <source>Drag to move an image. Hold %1 to snap to other images. Drag a handle to resize around the center.</source>
-            <translation>Перетащите изображение, чтобы переместить его. Удерживайте %1 для привязки к другим изображениям. Потяните за маркер, чтобы изменить размер относительно центра.</translation>
+            <source>Drag to move an image. Hold %1 to snap to other images. Drag a handle to resize around the center</source>
+            <translation>Перетащите изображение, чтобы переместить его. Удерживайте %1 для привязки к другим изображениям. Потяните за маркер, чтобы изменить размер относительно центра</translation>
         </message>
         <message>
             <source>Drop images to stitch</source>
@@ -1958,6 +1962,10 @@ Files:
         <message>
             <source>No screenshot history</source>
             <translation>История скриншотов пуста</translation>
+        </message>
+        <message>
+            <source>Open in another app</source>
+            <translation>Открыть в другом приложении</translation>
         </message>
         <message>
             <source>Pin to screen</source>

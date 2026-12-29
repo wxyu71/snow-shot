@@ -13,10 +13,10 @@ use snow_recording_runtime::DirectRecordingSession;
 #[cfg(target_os = "macos")]
 use snow_recording_runtime::macos::DirectSession as DirectRecordingSession;
 use snow_recording_runtime::{
-    DirectRecordingConfig, RecordingRegion, RecordingState, ScreenRecorderError,
+    CancellationToken, DirectRecordingConfig, RecordingRegion, RecordingState, ScreenRecorderError,
 };
 use std::cell::RefCell;
-use std::ffi::{CStr, CString, c_char};
+use std::ffi::{CStr, CString, c_char, c_void};
 use std::path::PathBuf;
 use std::ptr;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -461,10 +461,64 @@ pub unsafe extern "C" fn snow_recording_session_take_audio_levels(
     clear_last_error();
     1
 }
+
+type MicrophoneCallback = unsafe extern "C" fn(*mut c_void, *const c_char, *const c_char);
+
+fn visit_microphones(
+    devices: Vec<snow_audio_recorder::AudioDeviceInfo>,
+    mut visit: impl FnMut(&CStr, &CStr),
+) {
+    for device in devices {
+        if device.flow != snow_audio_recorder::DeviceFlow::Capture || device.id.is_empty() {
+            continue;
+        }
+        if let Ok(id) = CString::new(device.id) {
+            visit(&id, &sanitize_cstring(device.name));
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn snow_recording_enumerate_microphones(
+    callback: Option<MicrophoneCallback>,
+    context: *mut c_void,
+) -> SnowRecordingResult {
+    let Some(callback) = callback else {
+        set_last_error("missing microphone callback");
+        return SnowRecordingResult::InvalidArgument;
+    };
+    let devices = snow_audio_recorder::AudioSession::new()
+        .and_then(|session| session.enumerate_capture_devices());
+    match devices {
+        Ok(devices) => {
+            visit_microphones(devices, |id, name| unsafe {
+                callback(context, id.as_ptr(), name.as_ptr());
+            });
+            clear_last_error();
+            SnowRecordingResult::Ok
+        }
+        Err(err) => {
+            set_last_error(err.to_string());
+            SnowRecordingResult::CaptureError
+        }
+    }
+}
+
+fn microphone_device_id(value: *const c_char) -> Result<Option<String>, String> {
+    if value.is_null() {
+        return Ok(None);
+    }
+    let id = unsafe { CStr::from_ptr(value) }
+        .to_str()
+        .map_err(|_| "microphone ID is not UTF-8")?;
+    Ok((!id.is_empty()).then(|| id.to_owned()))
+}
+
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn snow_recording_audio_monitor_create(
     source: u32,
     gain_db: i32,
+    microphone_device_id_utf8: *const c_char,
     monitor: *mut *mut SnowRecordingAudioMonitorImpl,
 ) -> SnowRecordingResult {
     if monitor.is_null() {
@@ -481,7 +535,14 @@ pub unsafe extern "C" fn snow_recording_audio_monitor_create(
             return SnowRecordingResult::InvalidArgument;
         }
     };
-    match AudioMonitor::start(source, gain_db) {
+    let microphone_id = match microphone_device_id(microphone_device_id_utf8) {
+        Ok(id) => id,
+        Err(error) => {
+            set_last_error(error);
+            return SnowRecordingResult::InvalidArgument;
+        }
+    };
+    match AudioMonitor::start(source, gain_db, microphone_id.as_deref()) {
         Ok(value) => {
             unsafe {
                 *monitor = Box::into_raw(Box::new(SnowRecordingAudioMonitorImpl {
@@ -689,6 +750,8 @@ pub struct SnowCaptureDirectRecordingConfig {
     follow_mouse_optimize_full_screen: u32,
     playback_overlay: u32,
     animation_source: u32,
+    merge_consecutive_text: u32,
+    microphone_device_id_utf8: *const c_char,
 }
 
 #[repr(C)]
@@ -698,7 +761,7 @@ struct OptionsHeader {
     struct_size: u32,
 }
 
-pub const DIRECT_RECORDING_CONFIG_VERSION: u32 = 26;
+pub const DIRECT_RECORDING_CONFIG_VERSION: u32 = 28;
 // All recording options begin with the same two u32 fields. Read only that
 // header until the caller's version and allocation size have been checked.
 unsafe fn read_options<T: Copy>(options: *const T, version: u32, label: &str) -> Result<T, String> {
@@ -773,11 +836,10 @@ pub unsafe extern "C" fn snow_recording_session_destroy(session: *mut SnowRecord
     drop(unsafe { Box::from_raw(session) });
 }
 
-#[cfg(target_os = "macos")]
 #[unsafe(no_mangle)]
-pub extern "C" fn snow_recording_macos_cancellation(
+pub extern "C" fn snow_recording_session_cancellation(
     session: *const SnowRecordingSessionImpl,
-) -> *mut snow_macos::CancellationToken {
+) -> *mut CancellationToken {
     recording_session_ref(session)
         .and_then(|session| session.recording.as_ref())
         .map_or(ptr::null_mut(), |recording| {
@@ -785,19 +847,15 @@ pub extern "C" fn snow_recording_macos_cancellation(
         })
 }
 
-#[cfg(target_os = "macos")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn snow_recording_macos_cancel(token: *const snow_macos::CancellationToken) {
+pub unsafe extern "C" fn snow_recording_cancellation_cancel(token: *const CancellationToken) {
     if let Some(token) = unsafe { token.as_ref() } {
         token.cancel();
     }
 }
 
-#[cfg(target_os = "macos")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn snow_recording_macos_cancellation_destroy(
-    token: *mut snow_macos::CancellationToken,
-) {
+pub unsafe extern "C" fn snow_recording_cancellation_destroy(token: *mut CancellationToken) {
     if !token.is_null() {
         drop(unsafe { Box::from_raw(token) });
     }
@@ -941,6 +999,7 @@ fn parse_keyboard_config(
     if config.show_keyboard > 1
         || config.record_mouse_clicks > 1
         || config.record_mouse_scrolling > 1
+        || config.merge_consecutive_text > 1
         || !(32..=128).contains(&config.keyboard_size)
         || config.keyboard_label_count > 256
     {
@@ -986,6 +1045,7 @@ fn parse_keyboard_config(
             )
         }?,
         keycap_size: config.keyboard_size,
+        merge_consecutive_text: config.merge_consecutive_text != 0,
         background_rgba: packed_rgba(config.keyboard_background_rgba),
         text_rgba: packed_rgba(config.keyboard_text_rgba),
         border_rgba: packed_rgba(config.keyboard_border_rgba),
@@ -1056,6 +1116,11 @@ fn parse_direct_recording_config(
         system_audio_gain_db: config.system_audio_gain_db,
         microphone_gain_db: config.microphone_gain_db,
         enable_microphone: config.enable_microphone != 0 && !format.is_animated_image(),
+        microphone_device_id: if config.enable_microphone != 0 && !format.is_animated_image() {
+            microphone_device_id(config.microphone_device_id_utf8)?
+        } else {
+            None
+        },
         enable_system_audio: config.enable_system_audio != 0 && !format.is_animated_image(),
         ..DirectRecordingConfig::audio_only(output_path)
     };
@@ -1586,6 +1651,23 @@ mod tests {
         }
     }
     #[test]
+    fn merge_consecutive_text_is_opt_in_and_validated() {
+        let mut raw = direct_config(c"keyboard.mp4");
+        raw.show_keyboard = 1;
+        for value in [0, 1] {
+            raw.merge_consecutive_text = value;
+            let copied = unsafe { read_direct_recording_config(&raw) }.unwrap();
+            let style = parse_direct_recording_config(&copied)
+                .unwrap()
+                .keyboard
+                .unwrap();
+            assert_eq!(style.merge_consecutive_text, value == 1);
+        }
+        raw.merge_consecutive_text = 2;
+        assert!(parse_direct_recording_config(&raw).is_err());
+    }
+
+    #[test]
     fn keyboard_filter_flags_round_trip_and_validate() {
         for mask in 0..16 {
             let mut raw = direct_config(c"keyboard-filter.mp4");
@@ -1642,6 +1724,73 @@ mod tests {
         raw.keyboard_font_weight = 400;
         raw.keyboard_cjk_font_family_utf8 = std::ptr::null();
         assert!(parse_keyboard_config(&raw).is_err());
+    }
+
+    #[test]
+    fn microphone_options_only_include_inputs_with_ids_and_retain_default_by_id() {
+        use snow_audio_recorder::{AudioDeviceInfo, DeviceFlow};
+        let input = AudioDeviceInfo {
+            id: "a".into(),
+            name: "USB 麦克风".into(),
+            is_default: true,
+            flow: DeviceFlow::Capture,
+        };
+        let mut seen = Vec::new();
+        visit_microphones(
+            vec![
+                input.clone(),
+                AudioDeviceInfo {
+                    id: "b".into(),
+                    is_default: false,
+                    ..input.clone()
+                },
+                AudioDeviceInfo {
+                    flow: DeviceFlow::Render,
+                    ..input.clone()
+                },
+                AudioDeviceInfo {
+                    id: String::new(),
+                    ..input
+                },
+            ],
+            |id, name| {
+                assert_eq!(name.to_str().unwrap(), "USB 麦克风");
+                seen.push(id.to_str().unwrap().to_owned());
+            },
+        );
+        assert_eq!(seen, ["a", "b"]);
+    }
+
+    #[test]
+    fn recording_copies_the_microphone_preference_and_ignores_it_when_disabled() {
+        let mut raw = direct_config(c"recording.mp4");
+        assert_eq!(
+            parse_direct_recording_config(&raw)
+                .unwrap()
+                .microphone_device_id,
+            None
+        );
+        raw.microphone_device_id_utf8 = c"".as_ptr();
+        assert_eq!(
+            parse_direct_recording_config(&raw)
+                .unwrap()
+                .microphone_device_id,
+            None
+        );
+        let id = CString::new("usb-🎙").unwrap();
+        raw.microphone_device_id_utf8 = id.as_ptr();
+        let parsed = parse_direct_recording_config(&raw).unwrap();
+        drop(id);
+        assert_eq!(parsed.microphone_device_id.as_deref(), Some("usb-🎙"));
+        raw.microphone_device_id_utf8 = c"\xff".as_ptr();
+        assert!(parse_direct_recording_config(&raw).is_err());
+        raw.enable_microphone = 0;
+        assert_eq!(
+            parse_direct_recording_config(&raw)
+                .unwrap()
+                .microphone_device_id,
+            None
+        );
     }
 
     #[test]
@@ -1756,12 +1905,12 @@ mod tests {
         );
         let mut monitor = ptr::null_mut();
         assert_eq!(
-            unsafe { snow_recording_audio_monitor_create(0, 25, &mut monitor) },
+            unsafe { snow_recording_audio_monitor_create(0, 25, ptr::null(), &mut monitor) },
             SnowRecordingResult::InvalidArgument
         );
         assert!(monitor.is_null());
         assert_eq!(
-            unsafe { snow_recording_audio_monitor_create(2, 0, &mut monitor) },
+            unsafe { snow_recording_audio_monitor_create(2, 0, ptr::null(), &mut monitor) },
             SnowRecordingResult::InvalidArgument
         );
         unsafe {
@@ -1919,7 +2068,11 @@ mod tests {
 
     #[test]
     fn direct_recording_exclusion_abi_layout() {
-        assert_eq!(DIRECT_RECORDING_CONFIG_VERSION, 26);
+        assert_eq!(DIRECT_RECORDING_CONFIG_VERSION, 28);
+        assert_eq!(
+            std::mem::offset_of!(SnowCaptureDirectRecordingConfig, merge_consecutive_text),
+            352
+        );
         assert_eq!(
             std::mem::offset_of!(SnowCaptureDirectRecordingConfig, animation_source),
             348
@@ -1928,7 +2081,11 @@ mod tests {
             std::mem::offset_of!(SnowCaptureDirectRecordingConfig, exclusions),
             192
         );
-        assert_eq!(DIRECT_RECORDING_CONFIG_SIZE, 352);
+        assert_eq!(
+            std::mem::offset_of!(SnowCaptureDirectRecordingConfig, microphone_device_id_utf8),
+            360
+        );
+        assert_eq!(DIRECT_RECORDING_CONFIG_SIZE, 368);
         assert_eq!(
             std::mem::offset_of!(SnowCaptureDirectRecordingConfig, playback_overlay),
             344
@@ -2250,6 +2407,7 @@ mod tests {
             record_letters_and_symbols: 1,
             record_control_keys: 1,
             preserve_keyboard_shortcuts: 1,
+            merge_consecutive_text: 0,
             follow_mouse: 0,
             follow_mouse_smooth_movement: 0,
             follow_mouse_reduce_jitter: 0,
@@ -2281,6 +2439,7 @@ mod tests {
             preset: 1,
             encoder_preference: 1,
             enable_microphone: 1,
+            microphone_device_id_utf8: ptr::null(),
             enable_system_audio: 1,
             show_cursor: 1,
             retain_capture_identity: 0,
@@ -2504,7 +2663,6 @@ mod tests {
             SnowRecordingResult::InvalidArgument
         );
     }
-    #[cfg(target_os = "macos")]
     #[test]
     fn canceled_start_cannot_publish_a_session() {
         let _guard = SESSION_TEST_LOCK
@@ -2518,15 +2676,15 @@ mod tests {
             unsafe { snow_recording_session_create_direct(&config, &mut session) },
             SnowRecordingResult::Ok
         );
-        let token = snow_recording_macos_cancellation(session);
+        let token = snow_recording_session_cancellation(session);
         assert!(!token.is_null());
-        unsafe { snow_recording_macos_cancel(token) };
+        unsafe { snow_recording_cancellation_cancel(token) };
         assert_eq!(snow_recording_session_start(session), 0);
         unsafe {
             snow_recording_session_destroy(session);
             // The GUI's token can safely outlive the worker's exclusive session.
-            snow_recording_macos_cancel(token);
-            snow_recording_macos_cancellation_destroy(token);
+            snow_recording_cancellation_cancel(token);
+            snow_recording_cancellation_destroy(token);
         }
     }
 

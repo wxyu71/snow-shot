@@ -102,7 +102,7 @@ void everySnowShotEntryRenders() {
     const auto registered = icons::registerWith(renderer);
     require(registered.ok(), "Snow Shot pack registration should succeed");
     const adqt::icons::IconPack* staticPack = icons::pack().staticPack();
-    require(staticPack != nullptr && staticPack->entryCount == 244,
+    require(staticPack != nullptr && staticPack->entryCount == 246,
             "Snow Shot pack should contain all project-owned icon entries");
     require(adqt::icons::describeIcon(icons::outlined::FitToWindow()).key.name ==
                 QStringLiteral("fit-to-window"),
@@ -550,6 +550,21 @@ void recognitionIconsComeFromAntDesign() {
         require(containsOpaqueColor(image, tint),
                 "recognition glyphs should render with the control tint at marker size");
     }
+}
+
+void openInAnotherAppUsesAntDesignGrid() {
+    namespace icons = snow_shot::presentation::icons::custom::outlined;
+    const QSize size(24, 24);
+    const QImage grid = render(adqt::icons::antd::outlined::Appstore(), size).toImage();
+    const QImage open = render(icons::OpenInAnotherApp(), size).toImage();
+    const QRect left(0, 0, 12, 24);
+    const QRect bottomRight(12, 12, 12, 12);
+    require(open.copy(left) == grid.copy(left) && open.copy(bottomRight) == grid.copy(bottomRight),
+            "Open in another app keeps the three Ant Design app squares at toolbar size");
+    require(qAlpha(open.pixel(16, 7)) > 128 && qAlpha(open.pixel(16, 4)) > 128 &&
+                qAlpha(open.pixel(19, 7)) > 128 && qAlpha(open.pixel(13, 7)) == 0 &&
+                qAlpha(open.pixel(16, 10)) == 0,
+            "an outward arrow replaces the upper-right square");
 }
 
 void serialNumberIsBalancedInsideItsRing() {
@@ -1189,7 +1204,8 @@ void cropIconsFollowAntDesign() {
     namespace icons = snow_shot::presentation::icons::custom::outlined;
     const std::array refs{icons::CropVertical(),   icons::CropHorizontal(),
                           icons::ExpandVertical(), icons::ExpandHorizontal(),
-                          icons::ApplyCrop(),      icons::CancelCrop()};
+                          icons::ApplyCrop(),      icons::CancelCrop(),
+                          icons::CropEffectSize()};
     QImage preview(240 * static_cast<int>(refs.size()), 160, QImage::Format_ARGB32_Premultiplied);
     QPainter painter(&preview);
     for (int row = 0; row < 2; ++row) {
@@ -1682,6 +1698,7 @@ int main(int argc, char** argv) {
         projectIconColorsAndModelsArePreserved();
         miniLogoPreservesTheWordmarkAndAddsRoundedVectorLettering();
         recognitionIconsComeFromAntDesign();
+        openInAnotherAppUsesAntDesignGrid();
         serialNumberIsBalancedInsideItsRing();
         watermarkPreservesItsOriginalStripeLayout();
         recordingOptionsShareTheToolbarIconScale();

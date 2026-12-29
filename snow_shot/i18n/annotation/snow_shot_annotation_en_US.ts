@@ -31,6 +31,10 @@
             <translation>%1 (unavailable)</translation>
         </message>
         <message>
+            <source>%1 px</source>
+            <translation>%1 px</translation>
+        </message>
+        <message>
             <source>1 decimal place</source>
             <translation>1 decimal place</translation>
         </message>
@@ -135,8 +139,8 @@
             <translation>Angle unit</translation>
         </message>
         <message>
-            <source>Animate the recording area as it follows the cursor.</source>
-            <translation>Animate the recording area as it follows the cursor.</translation>
+            <source>Animate the recording area as it follows the cursor</source>
+            <translation>Animate the recording area as it follows the cursor</translation>
         </message>
         <message>
             <source>Animated recording formats do not contain audio</source>
@@ -399,6 +403,10 @@
             <translation>Could not save the annotation template</translation>
         </message>
         <message>
+            <source>Crop style</source>
+            <translation>Crop style</translation>
+        </message>
+        <message>
             <source>Cross</source>
             <translation>Cross</translation>
         </message>
@@ -451,8 +459,8 @@
             <translation>Dedicated model</translation>
         </message>
         <message>
-            <source>Default</source>
-            <translation>Default</translation>
+            <source>Default font</source>
+            <translation>Default font</translation>
         </message>
         <message>
             <source>Degrees</source>
@@ -545,6 +553,10 @@
         <message>
             <source>Effect settings</source>
             <translation>Effect settings</translation>
+        </message>
+        <message>
+            <source>Effect size</source>
+            <translation>Effect size</translation>
         </message>
         <message>
             <source>Elbow arrow</source>
@@ -673,6 +685,14 @@
         <message>
             <source>Freehand region</source>
             <translation>Freehand region</translation>
+        </message>
+        <message>
+            <source>Gap color</source>
+            <translation>Gap color</translation>
+        </message>
+        <message>
+            <source>Gap color %1</source>
+            <translation>Gap color %1</translation>
         </message>
         <message>
             <source>Gaussian blur</source>
@@ -879,6 +899,10 @@
             <translation>Merge cells</translation>
         </message>
         <message>
+            <source>Merge consecutive text</source>
+            <translation>Merge consecutive text</translation>
+        </message>
+        <message>
             <source>Message box</source>
             <translation>Message box</translation>
         </message>
@@ -967,6 +991,10 @@
             <translation>Multilingual (Fast)</translation>
         </message>
         <message>
+            <source>No effect</source>
+            <translation>No effect</translation>
+        </message>
+        <message>
             <source>No fill</source>
             <translation>No fill</translation>
         </message>
@@ -997,6 +1025,10 @@
         <message>
             <source>Open document file</source>
             <translation>Open document file</translation>
+        </message>
+        <message>
+            <source>Open in another app</source>
+            <translation>Open in another app</translation>
         </message>
         <message>
             <source>Open recording folder</source>
@@ -1209,6 +1241,10 @@
         <message>
             <source>Save to file</source>
             <translation>Save to file</translation>
+        </message>
+        <message>
+            <source>Sawtooth</source>
+            <translation>Sawtooth</translation>
         </message>
         <message>
             <source>Screen recording settings</source>
@@ -1459,8 +1495,8 @@
             <translation>Start arrowhead triangle outline</translation>
         </message>
         <message>
-            <source>Start moving the recording area when the cursor enters the outer twelfth of its width or height.</source>
-            <translation>Start moving the recording area when the cursor enters the outer twelfth of its width or height.</translation>
+            <source>Start moving the recording area when the cursor enters the outer twelfth of its width or height</source>
+            <translation>Start moving the recording area when the cursor enters the outer twelfth of its width or height</translation>
         </message>
         <message>
             <source>Start recording</source>
@@ -1647,6 +1683,10 @@
             <translation>Thought bubble</translation>
         </message>
         <message>
+            <source>Torn Paper</source>
+            <translation>Torn Paper</translation>
+        </message>
+        <message>
             <source>Translation service</source>
             <translation>Translation service</translation>
         </message>
@@ -1727,6 +1767,10 @@
             <translation>Watermark text</translation>
         </message>
         <message>
+            <source>Wave</source>
+            <translation>Wave</translation>
+        </message>
+        <message>
             <source>Webcam frame rate</source>
             <translation>Webcam frame rate</translation>
         </message>
@@ -1739,8 +1783,8 @@
             <translation>When enabled, scrolling screenshots may include the screenshot toolbar and the scrolling screenshot thumbnail preview</translation>
         </message>
         <message>
-            <source>When recording a full monitor, capture the entire monitor under the cursor.</source>
-            <translation>When recording a full monitor, capture the entire monitor under the cursor.</translation>
+            <source>When recording a full monitor, capture the entire monitor under the cursor</source>
+            <translation>When recording a full monitor, capture the entire monitor under the cursor</translation>
         </message>
         <message>
             <source>Yellow</source>

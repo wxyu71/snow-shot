@@ -1117,6 +1117,7 @@ fn run_sample(
     let keyboard = scenario.keyboard_overlay.then(|| KeyboardOverlayConfig {
         font: None,
         keycap_size: 64,
+        merge_consecutive_text: false,
         background_rgba: KEYBOARD_BACKGROUND_RGBA,
         text_rgba: KEYBOARD_TEXT_RGBA,
         border_rgba: KEYBOARD_BORDER_RGBA,
@@ -1189,6 +1190,7 @@ fn run_sample(
         quality: 80,
         prefer_hardware_encoder: options.prefer_hardware,
         enable_microphone: false,
+        microphone_device_id: None,
         enable_system_audio: options.audio,
         show_cursor: scenario.mouse_effects || scenario.name == "application-default",
         keyboard,

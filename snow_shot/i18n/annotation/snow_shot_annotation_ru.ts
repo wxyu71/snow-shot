@@ -31,6 +31,10 @@
             <translation>%1 (недоступно)</translation>
         </message>
         <message>
+            <source>%1 px</source>
+            <translation>%1 px</translation>
+        </message>
+        <message>
             <source>1 decimal place</source>
             <translation>1 знак после запятой</translation>
         </message>
@@ -135,8 +139,8 @@
             <translation>Единица измерения угла</translation>
         </message>
         <message>
-            <source>Animate the recording area as it follows the cursor.</source>
-            <translation>Плавно перемещать область записи вслед за курсором.</translation>
+            <source>Animate the recording area as it follows the cursor</source>
+            <translation>Плавно перемещать область записи вслед за курсором</translation>
         </message>
         <message>
             <source>Animated recording formats do not contain audio</source>
@@ -399,6 +403,10 @@
             <translation>Не удалось сохранить шаблон разметки</translation>
         </message>
         <message>
+            <source>Crop style</source>
+            <translation>Стиль обрезки</translation>
+        </message>
+        <message>
             <source>Cross</source>
             <translation>Крестик</translation>
         </message>
@@ -451,8 +459,8 @@
             <translation>Специализированная модель</translation>
         </message>
         <message>
-            <source>Default</source>
-            <translation>По умолчанию</translation>
+            <source>Default font</source>
+            <translation>Шрифт по умолчанию</translation>
         </message>
         <message>
             <source>Degrees</source>
@@ -468,7 +476,7 @@
         </message>
         <message>
             <source>Delete annotation template "%1"? This action cannot be undone</source>
-            <translation>Удалить шаблон разметки «%1»? Это действие нельзя отменить.</translation>
+            <translation>Удалить шаблон разметки «%1»? Это действие нельзя отменить</translation>
         </message>
         <message>
             <source>Delete selected elements</source>
@@ -480,7 +488,7 @@
         </message>
         <message>
             <source>Delete template "%1"? This action cannot be undone</source>
-            <translation>Удалить шаблон «%1»? Это действие нельзя отменить.</translation>
+            <translation>Удалить шаблон «%1»? Это действие нельзя отменить</translation>
         </message>
         <message>
             <source>Diamond</source>
@@ -545,6 +553,10 @@
         <message>
             <source>Effect settings</source>
             <translation>Настройки эффектов</translation>
+        </message>
+        <message>
+            <source>Effect size</source>
+            <translation>Размер эффекта</translation>
         </message>
         <message>
             <source>Elbow arrow</source>
@@ -673,6 +685,14 @@
         <message>
             <source>Freehand region</source>
             <translation>Область от руки</translation>
+        </message>
+        <message>
+            <source>Gap color</source>
+            <translation>Цвет зазора</translation>
+        </message>
+        <message>
+            <source>Gap color %1</source>
+            <translation>Цвет зазора %1</translation>
         </message>
         <message>
             <source>Gaussian blur</source>
@@ -879,6 +899,10 @@
             <translation>Объединить ячейки</translation>
         </message>
         <message>
+            <source>Merge consecutive text</source>
+            <translation>Объединять вводимый подряд текст</translation>
+        </message>
+        <message>
             <source>Message box</source>
             <translation>Рамка сообщения</translation>
         </message>
@@ -967,6 +991,10 @@
             <translation>Многоязычное (быстрое)</translation>
         </message>
         <message>
+            <source>No effect</source>
+            <translation>Без эффекта</translation>
+        </message>
+        <message>
             <source>No fill</source>
             <translation>Без заливки</translation>
         </message>
@@ -997,6 +1025,10 @@
         <message>
             <source>Open document file</source>
             <translation>Открыть документ</translation>
+        </message>
+        <message>
+            <source>Open in another app</source>
+            <translation>Открыть в другом приложении</translation>
         </message>
         <message>
             <source>Open recording folder</source>
@@ -1209,6 +1241,10 @@
         <message>
             <source>Save to file</source>
             <translation>Сохранить в файл</translation>
+        </message>
+        <message>
+            <source>Sawtooth</source>
+            <translation>Зубцы</translation>
         </message>
         <message>
             <source>Screen recording settings</source>
@@ -1459,8 +1495,8 @@
             <translation>Начальный наконечник: контурный треугольник</translation>
         </message>
         <message>
-            <source>Start moving the recording area when the cursor enters the outer twelfth of its width or height.</source>
-            <translation>Начинать перемещение области записи, когда курсор попадает во внешнюю двенадцатую часть её ширины или высоты.</translation>
+            <source>Start moving the recording area when the cursor enters the outer twelfth of its width or height</source>
+            <translation>Начинать перемещение области записи, когда курсор попадает во внешнюю двенадцатую часть её ширины или высоты</translation>
         </message>
         <message>
             <source>Start recording</source>
@@ -1647,6 +1683,10 @@
             <translation>Облачко мыслей</translation>
         </message>
         <message>
+            <source>Torn Paper</source>
+            <translation>Рваная бумага</translation>
+        </message>
+        <message>
             <source>Translation service</source>
             <translation>Сервис перевода</translation>
         </message>
@@ -1727,6 +1767,10 @@
             <translation>Текст водяного знака</translation>
         </message>
         <message>
+            <source>Wave</source>
+            <translation>Волна</translation>
+        </message>
+        <message>
             <source>Webcam frame rate</source>
             <translation>Частота кадров веб-камеры</translation>
         </message>
@@ -1739,8 +1783,8 @@
             <translation>Если включить эту опцию, на скриншот с прокруткой могут попасть панель инструментов скриншота и миниатюра для его предпросмотра</translation>
         </message>
         <message>
-            <source>When recording a full monitor, capture the entire monitor under the cursor.</source>
-            <translation>При полноэкранной записи захватывать весь экран монитора, на котором находится указатель.</translation>
+            <source>When recording a full monitor, capture the entire monitor under the cursor</source>
+            <translation>При полноэкранной записи захватывать весь экран монитора, на котором находится указатель</translation>
         </message>
         <message>
             <source>Yellow</source>

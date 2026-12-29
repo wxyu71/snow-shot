@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "snow_shot/presentation/imageeditingwindow.h"
+#include "snow_shot/shortcuts/screenshotshortcut.h"
 #include "snow_shot/presentation/components/windowconfirmation.h"
-#include "snow_shot/shortcuts/annotationoptionshortcut.h"
 #include "snow_shot/presentation/canvasdrawingpreferences.h"
 #include "imageeditingexportcontroller.h"
 #include "imageeditcontroller.h"
+#include "snow_shot/storage/imageeditingsettings.h"
 #include "../services/imageimportsourcereader_p.h"
 #include "snow_draw_qt/snow_canvas_image.h"
 #include "snow_shot/presentation/imageeditingcanvas.h"
@@ -38,7 +39,7 @@
 #include "snow_shot/presentation/screenshotrecognitionwindow.h"
 #include "snow_shot/presentation/screenshotmessageservice.h"
 #include "snow_shot/presentation/screenshotautofiltercontroller.h"
-#include "snow_shot/presentation/canvashistoryshortcuts.h"
+#include "snow_shot/presentation/canvasshortcuts.h"
 #include "snow_shot/storage/applicationstorage.h"
 #include "snow_shot/storage/configurationstore.h"
 #include "widgets/modal.h"
@@ -50,6 +51,7 @@
 #include <QClipboard>
 #include <QContextMenuEvent>
 #include <QCursor>
+#include <QMap>
 #include <QMimeData>
 #include <QDragEnterEvent>
 #include <QDropEvent>
@@ -199,6 +201,7 @@ ScreenshotToolPalette::Options editorOptions() {
         storage::ScreenshotToolbarLayoutKind::ImageEditingActionTools);
     options.moveToolPresentation = ScreenshotToolPalette::MoveToolPresentation::Pan;
     options.showAirDropButton = true;
+    options.showOpenInAnotherAppAction = true;
     options.actions = ScreenshotToolPalette::CopyAction | ScreenshotToolPalette::PinAction;
     options.copyButtonWithNeutralIcon = false;
     options.separatorBeforeConfirm = false;
@@ -301,7 +304,7 @@ struct ImageEditingWindow::Impl {
     AdButton *fit, *actual;
     QPointer<AdMessageHandle> statusMessage;
     WindowShortcutManager shortcuts;
-    QVector<WindowShortcutManager::BindingHandle> commandBindings;
+    QMap<QString, WindowShortcutManager::BindingHandle> commandBindings;
     ScreenshotAutoFilterController* autoFilter;
     ScreenshotRecognitionWindow* recognitionView = nullptr;
     bool recognitionVisible = false;
@@ -343,7 +346,7 @@ struct ImageEditingWindow::Impl {
           autoFilter(new ScreenshotAutoFilterController(
               [this] { return document.bounds(); }, [this](auto done) { done(document.image()); },
               &q)),
-          exporter(services.printing, &q, services.pin, services.airDrop) {
+          exporter(services.printing, &q, services.pin, services.airDrop, services.openWith) {
         // Window flag changes and short minimize/restore cycles can hide the
         // modal transiently. Only evict expensive, reproducible data after idle.
         cacheReleaseTimer.setObjectName(QStringLiteral("imageEditingCacheReleaseTimer"));
@@ -448,6 +451,14 @@ struct ImageEditingWindow::Impl {
         });
         QObject::connect(palette, &ScreenshotToolPalette::imageEditingStripToolRequested, &q,
                          [this](ImageEditingMode mode) { drawing(mode); });
+        QObject::connect(
+            palette, &ScreenshotToolPalette::imageCropEffectChanged, &q,
+            [this](const ImageCropEffect& effect) {
+                const auto previous = canvas->cropEffect();
+                canvas->setCropEffect(effect);
+                if (!storage::ImageEditingSettings{}.updateCropEffect(previous, effect))
+                    qWarning("Could not save image crop settings");
+            });
         QObject::connect(fit, &AdButton::clicked, canvas, [this] { canvas->fit(true); });
         QObject::connect(actual, &AdButton::clicked, canvas, &ImageEditingCanvas::actualSize);
         QObject::connect(palette, &ScreenshotToolPalette::moveRequested, &q,
@@ -535,17 +546,17 @@ struct ImageEditingWindow::Impl {
                          [this] { undo(false); });
         QObject::connect(palette, &ScreenshotToolPalette::redoRequested, &q,
                          [this] { undo(true); });
-        new CanvasHistoryShortcuts(
+        new CanvasShortcuts(
             shortcuts, &q,
-            [this](const auto&) {
-                return !document.image().isNull() && !loading && !imageEdits.busy() &&
-                       !canvas->hasActiveTextEditing() &&
-                       !(colorSampling && colorSampling->active());
-            },
-            [this](const QString& action) {
-                undo(action == QStringLiteral("redo"));
-                return true;
-            });
+            {.enabled = [this](const auto&) { return canvasCommandsEnabled(); },
+             .history =
+                 [this](const QString& action) {
+                     undo(action == QStringLiteral("redo"));
+                     return true;
+                 },
+             .toolEnabled =
+                 [this](const QString& id) { return palette->canActivateDrawingShortcut(id); },
+             .tool = [this](const QString& id) { return palette->activateDrawingShortcut(id); }});
         WindowShortcutManager::Binding cancelStrip;
         cancelStrip.id = QStringLiteral("image-editing.cancel-strip");
         cancelStrip.shortcuts = {
@@ -555,7 +566,7 @@ struct ImageEditingWindow::Impl {
         cancelStrip.activate = [this](const auto&) { return canvas->cancelDrag(); };
         static_cast<void>(shortcuts.addBinding(&q, std::move(cancelStrip)));
         bindCanvasDrawingPreferences(document.runtime(), q);
-        reloadShortcuts();
+        registerShortcuts();
         auto& storage = storage::ApplicationStorage::instance();
         if (storage.isInitialized()) {
             QObject::connect(
@@ -573,9 +584,13 @@ struct ImageEditingWindow::Impl {
                         // The floating window commits its scale before this owner callback.
                         // Reanchor after that commit, rather than its intermediate host layout.
                         placeToolbar();
-                    } else if (key.startsWith(QStringLiteral("drawing_shortcuts/")) ||
-                               key.startsWith(QStringLiteral("screenshot_shortcuts/"))) {
-                        reloadShortcuts();
+                    } else if (key.startsWith(u"screenshot_shortcuts/")) {
+                        const auto id = key.sliced(key.indexOf(u'/') + 1);
+                        const auto handle = commandBindings.constFind(id);
+                        if (handle != commandBindings.cend())
+                            static_cast<void>(shortcuts.setShortcuts(
+                                *handle, storage::ScreenshotShortcutSettings().shortcuts(id),
+                                WindowShortcutManager::Update::Refresh));
                     }
                 });
         }
@@ -595,6 +610,8 @@ struct ImageEditingWindow::Impl {
                          [this] { exportContent(ExportOperation::Print); });
         QObject::connect(palette, &ScreenshotToolPalette::cloudUploadRequested, &q,
                          [this] { exportContent(ExportOperation::Upload); });
+        QObject::connect(palette, &ScreenshotToolPalette::openInAnotherAppRequested, &q,
+                         [this] { exportContent(ExportOperation::OpenInAnotherApp); });
 #ifdef Q_OS_MACOS
         QObject::connect(palette, &ScreenshotToolPalette::airDropRequested, &q,
                          [this] { exportContent(ExportOperation::AirDrop); });
@@ -670,57 +687,36 @@ struct ImageEditingWindow::Impl {
         QObject::disconnect(modal, nullptr, &q, nullptr);
         delete modal;
     }
-    void reloadShortcuts() {
-        for (const auto handle : commandBindings)
-            static_cast<void>(shortcuts.removeBinding(handle));
-        commandBindings.clear();
-        const auto registerBindings = [this](const auto& settings, bool drawing) {
-            for (auto it = settings.cbegin(); it != settings.cend(); ++it) {
-                if (!drawing &&
-                    !QStringList{
-                        QStringLiteral("table_recognition"), QStringLiteral("qr_code_recognition"),
-                        QStringLiteral("text_recognition"), QStringLiteral("text_recognition_copy"),
-                        QStringLiteral("text_translation"), QStringLiteral("copy_to_clipboard"),
-                        QStringLiteral("save_as_file"), QStringLiteral("quick_save"),
-                        QStringLiteral("print"), QStringLiteral("upload_to_cloud"),
-                        QStringLiteral("move_tool"), QStringLiteral("pin_to_screen")}
-                         .contains(it.key()))
-                    continue;
-                WindowShortcutManager::Binding binding;
-                binding.id = (drawing ? QStringLiteral("image-editing.drawing.")
-                                      : QStringLiteral("image-editing.action.")) +
-                             it.key();
-                binding.shortcuts = snow_shot::shortcuts::resolveShortcuts(it.value());
-                binding.priority =
-                    drawing ? WindowShortcutManager::StandardPriority::DrawingShortcut
-                            : WindowShortcutManager::StandardPriority::ScreenshotShortcut;
-                binding.canActivate = [this, id = it.key(), drawing](const auto& context) {
-                    if (document.image().isNull() || loading || imageEdits.busy() || closing ||
-                        (colorSampling && colorSampling->active()) ||
-                        WindowShortcutManager::focusAcceptsTextInput(context.focusWidget) ||
-                        canvas->hasActiveTextEditing())
-                        return false;
-                    if (id == snow_shot::shortcuts::kCycleAnnotationToolOptions &&
-                        WindowShortcutManager::inputTargetsPopup(context))
-                        return false;
-                    return drawing ? palette->canActivateDrawingShortcut(id)
-                                   : palette->canActivateScreenshotShortcut(id);
-                };
-                binding.activate = [this, id = it.key(), drawing](const auto&) {
-                    if (id == QStringLiteral("text_recognition_copy")) {
-                        activate(Session::Mode::Text, false,
-                                 ScreenshotClipboardService::reservePublication(
-                                     QApplication::clipboard()));
-                        return true;
-                    }
-                    return drawing ? palette->activateDrawingShortcut(id)
-                                   : palette->activateScreenshotShortcut(id);
-                };
-                commandBindings.append(shortcuts.addBinding(&q, std::move(binding)));
-            }
-        };
-        registerBindings(storage::DrawingShortcutSettings().allShortcuts(), true);
-        registerBindings(storage::ScreenshotShortcutSettings().allShortcuts(), false);
+    bool canvasCommandsEnabled() const {
+        return !document.image().isNull() && !loading && !imageEdits.busy() && !closing &&
+               !(colorSampling && colorSampling->active()) && !canvas->hasActiveTextEditing();
+    }
+    void registerShortcuts() {
+        const storage::ScreenshotShortcutSettings settings;
+        for (const auto& action : snow_shot::shortcuts::screenshotShortcuts) {
+            if (!action.targetsWindow(snow_shot::shortcuts::ShortcutTarget::ImageEditor))
+                continue;
+            const auto id = action.id.toString();
+            WindowShortcutManager::Binding binding;
+            binding.id = QStringLiteral("image-editing.action.") + id;
+            binding.shortcuts = snow_shot::shortcuts::resolveShortcuts(settings.shortcuts(id));
+            binding.priority = WindowShortcutManager::StandardPriority::ScreenshotShortcut;
+            binding.canActivate = [this, id](const auto& context) {
+                return canvasCommandsEnabled() &&
+                       !WindowShortcutManager::focusAcceptsTextInput(context.focusWidget) &&
+                       palette->canActivateScreenshotShortcut(id);
+            };
+            binding.activate = [this, id](const auto&) {
+                if (id == QStringLiteral("text_recognition_copy")) {
+                    activate(
+                        Session::Mode::Text, false,
+                        ScreenshotClipboardService::reservePublication(QApplication::clipboard()));
+                    return true;
+                }
+                return palette->activateScreenshotShortcut(id);
+            };
+            commandBindings.insert(id, shortcuts.addBinding(&q, std::move(binding)));
+        }
     }
     void cancelColorSampling() {
         ++colorGeneration;
@@ -1060,13 +1056,11 @@ struct ImageEditingWindow::Impl {
         stack->setCurrentWidget(canvas);
         static_cast<void>(canvas->resetEditingStatePreservingTool());
         canvas->setMode(mode);
-        palette->setImageEditingMode(mode);
+        palette->setImageEditingMode(mode, canvas->cropEffect());
         fit->setEnabled(true);
         actual->setEnabled(true);
         if (mode == ImageEditingCanvas::Mode::Pan)
             host->setActiveTool(Tool::Move);
-        else if (mode != ImageEditingCanvas::Mode::Draw)
-            host->clearActiveTool();
         canvas->setFocus();
         syncAvailability();
         syncPalette();
@@ -1413,7 +1407,7 @@ void ImageEditingWindow::Impl::activate(
     if (!lifetime || !current || current != session)
         return;
     syncAvailability();
-    palette->setImageEditingMode(ImageEditingMode::Pan);
+    palette->setImageEditingMode(ImageEditingMode::Pan, canvas->cropEffect());
     if (translate && translateWhenReady && session->hasTextResult()) {
         translateWhenReady = false;
         session->beginTextTranslation();
@@ -1551,10 +1545,13 @@ bool ImageEditingWindow::Impl::exportContent(ExportOperation operation,
         operation != ExportOperation::Pin && session && session->active() ? session : nullptr;
     const QString contentKey = recognition ? recognition->activeContentKey() : QString{};
     const auto state = document.rasterKey();
-    const auto finish = [this, lifetime, operation, recognition, contentKey,
-                         state](const QByteArray& checkpoint, bool recognitionContent, bool success,
-                                ImageEditingError error) {
+    const auto finish = [this, lifetime, operation, recognition, contentKey, state,
+                         generation = loadGeneration](const QByteArray& checkpoint,
+                                                      bool recognitionContent, bool success,
+                                                      ImageEditingError error) {
         if (!lifetime || closing)
+            return;
+        if (operation == ExportOperation::OpenInAnotherApp && generation != loadGeneration)
             return;
         if (operation == ExportOperation::Upload)
             palette->setCloudUploadBusy(false);
@@ -1940,6 +1937,7 @@ void ImageEditingWindow::present(ImageEditingSource source) {
     const auto defaults = screenshotCanvasToolStyleDefaults();
     applyScreenshotCanvasToolStyles(*d.canvas, defaults);
     d.palette->setCreationStyleDefaults(defaults);
+    d.canvas->setCropEffect(storage::ImageEditingSettings{}.cropEffect());
     d.syncAvailability();
     d.stack->setCurrentWidget(d.canvas);
     d.canvas->fit();

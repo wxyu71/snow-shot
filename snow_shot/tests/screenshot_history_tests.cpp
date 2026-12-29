@@ -778,7 +778,7 @@ void directImagesPersistWithoutTouchingTheEditor(
                 "direct capture must retain its native desktop origin before canvas normalization");
         require(draft.pngCompressionLevel == 9 && draft.displayPngCompressionLevel == 6 &&
                     draft.preparedResultImage.has_value() &&
-                    draft.preparedResultImage->bytes().constData() == png.constData(),
+                    draft.preparedResultImage->memoryImage().bytes().constData() == png.constData(),
                 "direct capture history did not separate display compression from prepared "
                 "result encoding");
         for (const auto [setting, expected] : {std::pair{ScreenshotCompressionLevel::Low, 0},
@@ -4624,8 +4624,7 @@ void configuredScreenshotShortcutsControlMoveAndCursorNavigation() {
     defaults.insert(QStringLiteral("recapture"), {QStringLiteral("Alt+R")});
     defaults.insert(QStringLiteral("pin_to_screen"), {QStringLiteral("Ctrl+F")});
     defaults.insert(QStringLiteral("cancel_screenshot"), {QStringLiteral("Esc")});
-    defaults.insert(QStringLiteral("copy_to_clipboard"),
-                    {QStringLiteral("Ctrl+C"), QStringLiteral("Return")});
+    defaults.insert(QStringLiteral("copy_to_clipboard"), {QStringLiteral("Ctrl+C")});
     defaults.insert(QStringLiteral("undo"), {QStringLiteral("Ctrl+Z")});
     defaults.insert(QStringLiteral("redo"), {QStringLiteral("Ctrl+Y")});
     require(shortcutSettings.setAllShortcutsAtomic(defaults),
@@ -4652,6 +4651,7 @@ void configuredScreenshotShortcutsControlMoveAndCursorNavigation() {
     int cancelActivations = 0;
     int genericCancelActivations = 0;
     int copyActivations = 0;
+    int quickSaves = 0;
     int undoActivations = 0;
     int redoActivations = 0;
     int recaptureActivations = 0;
@@ -4700,6 +4700,8 @@ void configuredScreenshotShortcutsControlMoveAndCursorNavigation() {
             ++genericCancelActivations;
         } else if (actionId == QStringLiteral("copy_to_clipboard")) {
             ++copyActivations;
+        } else if (actionId == QStringLiteral("quick_save")) {
+            ++quickSaves;
         } else if (actionId == QStringLiteral("undo")) {
             ++undoActivations;
         } else if (actionId == QStringLiteral("redo")) {
@@ -4727,6 +4729,10 @@ void configuredScreenshotShortcutsControlMoveAndCursorNavigation() {
     ScreenshotOverlayShortcutController shortcutController(shortcutManager, handler, interaction,
                                                            intelligent, actions);
 
+    interaction.enterOverlayVisible(false);
+    require(dispatchShortcut(shortcutWindow, Qt::Key_Return) && !interaction.selecting() &&
+                copyActivations == 0,
+            "the first Enter confirms the selection without copying");
     interaction.setCanvasTool(ScreenshotActiveTool::Watermark);
     localShortcutInputAllowed = false;
     require(!dispatchShortcut(shortcutWindow, Qt::Key_W) && cursorMoves.isEmpty(),
@@ -4893,30 +4899,49 @@ void configuredScreenshotShortcutsControlMoveAndCursorNavigation() {
         "customized Move shortcut must replace the default key immediately");
 
     snow_shot::shortcuts::ShortcutBindingMap remappedCommands = shortcutSettings.allShortcuts();
+    remappedCommands.insert(QStringLiteral("quick_save"), {QStringLiteral("F8")});
     remappedCommands.insert(QStringLiteral("pin_to_screen"), {QStringLiteral("Alt+F")});
     remappedCommands.insert(QStringLiteral("cancel_screenshot"), {QStringLiteral("Alt+Esc")});
-    remappedCommands.insert(QStringLiteral("copy_to_clipboard"), {QStringLiteral("Alt+C")});
+    remappedCommands.insert(QStringLiteral("copy_to_clipboard"),
+                            {QStringLiteral("Alt+C"), QStringLiteral("F11")});
     remappedCommands.insert(QStringLiteral("undo"), {QStringLiteral("Alt+Z")});
     remappedCommands.insert(QStringLiteral("redo"), {QStringLiteral("Alt+Y")});
     require(shortcutSettings.setAllShortcutsAtomic(remappedCommands),
             "failed to customize toolbar command shortcuts");
-    shortcutController.reloadConfiguredShortcuts();
+    require(dispatchShortcut(shortcutWindow, Qt::Key_F8) &&
+                !dispatchShortcut(shortcutWindow, Qt::Key_F8, Qt::NoModifier, true) &&
+                quickSaves == 1,
+            "a shared Quick save key invokes the screenshot command once");
     require(!dispatchShortcut(shortcutWindow, Qt::Key_F, Qt::ControlModifier) &&
                 !dispatchShortcut(shortcutWindow, Qt::Key_Escape) &&
                 !dispatchShortcut(shortcutWindow, Qt::Key_C, Qt::ControlModifier) &&
-                !dispatchShortcut(shortcutWindow, Qt::Key_Return) &&
                 !dispatchShortcut(shortcutWindow, Qt::Key_Z, Qt::ControlModifier) &&
                 !dispatchShortcut(shortcutWindow, Qt::Key_Y, Qt::ControlModifier),
-            "custom toolbar bindings must remove every default shortcut");
+            "custom toolbar bindings must remove configurable defaults");
     require(dispatchShortcut(shortcutWindow, Qt::Key_F, Qt::AltModifier) &&
                 dispatchShortcut(shortcutWindow, Qt::Key_Escape, Qt::AltModifier) &&
-                dispatchShortcutRelease(shortcutWindow, Qt::Key_Escape) &&
-                dispatchShortcut(shortcutWindow, Qt::Key_C, Qt::AltModifier) &&
+                shortcutSettings.setShortcuts(QStringLiteral("print"), {}) &&
+                dispatchShortcutRelease(shortcutWindow, Qt::Key_Escape) && cancelActivations == 2,
+            "editing a shared action must preserve an unrelated command waiting for key release");
+    require(dispatchShortcut(shortcutWindow, Qt::Key_C, Qt::AltModifier) &&
                 dispatchShortcut(shortcutWindow, Qt::Key_Z, Qt::AltModifier) &&
                 dispatchShortcut(shortcutWindow, Qt::Key_Y, Qt::AltModifier) &&
                 pinActivations == 2 && cancelActivations == 2 && copyActivations == 3 &&
                 undoActivations == 2 && redoActivations == 2,
             "custom toolbar bindings must invoke commands at their configured phase");
+
+    require(dispatchShortcut(shortcutWindow, Qt::Key_F11) &&
+                dispatchShortcut(shortcutWindow, Qt::Key_Return) &&
+                dispatchShortcut(shortcutWindow, Qt::Key_Enter, Qt::KeypadModifier) &&
+                copyActivations == 6,
+            "both configurable slots and both physical Enter keys must copy");
+    require(shortcutSettings.setShortcuts(QStringLiteral("copy_to_clipboard"), {}),
+            "clear the shared copy setting");
+    require(!dispatchShortcut(shortcutWindow, Qt::Key_F11) &&
+                !dispatchShortcut(shortcutWindow, Qt::Key_C, Qt::AltModifier) &&
+                dispatchShortcut(shortcutWindow, Qt::Key_Return) && copyActivations == 7,
+            "Enter must continue to copy with an empty shared shortcut");
+    require(shortcutSettings.setAllShortcutsAtomic(remappedCommands), "restore copy bindings");
 
     // Recognition presents an independent top-level surface, but it remains
     // part of the screenshot session. Screenshot and drawing commands must
@@ -4936,12 +4961,36 @@ void configuredScreenshotShortcutsControlMoveAndCursorNavigation() {
                 dispatchShortcut(recognitionWindow, Qt::Key_Escape, Qt::AltModifier) &&
                 dispatchShortcutRelease(recognitionWindow, Qt::Key_Escape) &&
                 dispatchShortcut(recognitionWindow, Qt::Key_C, Qt::AltModifier) &&
-                pinActivations == 3 && cancelActivations == 3 && copyActivations == 4,
+                pinActivations == 3 && cancelActivations == 3 && copyActivations == 8,
             "screenshot commands must remain available from a focused recognition surface");
     require(dispatchShortcut(recognitionWindow, Qt::Key_W) && drawingToolActivations == 3,
             "drawing shortcuts must remain available from a focused recognition surface");
     recognitionWindow.hide();
     interaction.setCanvasTool(ScreenshotActiveTool::Shape);
+
+#ifdef Q_OS_MACOS
+    const auto reset = QStringLiteral("reset_canvas");
+    const int previousResets = resetCanvasActivations;
+    const int previousCancels = cancelActivations;
+    require(drawingShortcutSettings.setShortcuts(reset, {QStringLiteral("Ctrl+F4")}),
+            "bind Command+F4 to Reset during capture");
+    const auto commandF4 = [&] {
+        dispatchShortcut(shortcutWindow, Qt::Key_F4, Qt::ControlModifier);
+        dispatchShortcutRelease(shortcutWindow, Qt::Key_F4);
+    };
+    commandF4();
+    require(resetCanvasActivations == previousResets + 1 && cancelActivations == previousCancels,
+            "Command+F4 must reset once without closing capture on release");
+    localShortcutInputAllowed = false;
+    commandF4();
+    require(resetCanvasActivations == previousResets + 1 && cancelActivations == previousCancels,
+            "blocked Reset must not fall through to Close");
+    require(drawingShortcutSettings.setShortcuts(reset, {}), "remove the Reset shortcut");
+    commandF4();
+    require(cancelActivations == previousCancels + 1,
+            "unbinding Command+F4 restores standard Close immediately");
+    localShortcutInputAllowed = true;
+#endif
 
     require(shortcutSettings.setAllShortcutsAtomic(originalShortcuts),
             "failed to restore screenshot shortcuts after input test");
@@ -4990,6 +5039,15 @@ void standardCloseExitsScreenshotSession() {
     const auto release = [&](QWidget& receiver) {
         return dispatchShortcutRelease(receiver, Qt::Key_W, Qt::ControlModifier);
     };
+    const storage::ScreenshotShortcutSettings settings;
+    const auto original = settings.allShortcuts();
+    auto remapped = original;
+    remapped.insert(QStringLiteral("move_cursor_up"), {QStringLiteral("Up")});
+    remapped.insert(QStringLiteral("move_entire_selection"), {QStringLiteral("W")});
+    require(settings.setAllShortcutsAtomic(remapped), "bind plain W to Move entire selection");
+    require(press(overlay) && release(overlay) && exits == 1,
+            "outside a drag, a plain W shortcut must leave Command+W available");
+    require(settings.setAllShortcutsAtomic(original), "restore selection shortcuts");
     for (QWidget* receiver : {&overlay, &toolbar, static_cast<QWidget*>(&editor)}) {
         const int previous = exits;
         require(press(*receiver) && exits == previous,
@@ -5848,15 +5906,15 @@ void heldCursorMovementShortcutsCombineDirections() {
     auto configured = original;
     for (auto& bindings : configured)
         bindings.clear();
-    configured[QStringLiteral("move_cursor_left")] = {QStringLiteral("Ctrl+Alt+J")};
+    configured[QStringLiteral("move_cursor_left")] = {QStringLiteral("Ctrl+Alt+K")};
     configured[QStringLiteral("move_cursor_up")] = {QStringLiteral("Ctrl+Alt+I")};
     require(settings.setAllShortcutsAtomic(configured), "configure custom cursor directions");
     moves.clear();
-    require(dispatchShortcut(window, Qt::Key_J, Qt::ControlModifier | Qt::AltModifier) &&
+    require(dispatchShortcut(window, Qt::Key_K, Qt::ControlModifier | Qt::AltModifier) &&
                 dispatchShortcut(window, Qt::Key_I, Qt::ControlModifier | Qt::AltModifier) &&
                 moves == QVector<QPoint>{QPoint(-1, 0), QPoint(-1, -1)},
             "configured movement chords must stack by direction");
-    require(dispatchShortcutRelease(window, Qt::Key_J) &&
+    require(dispatchShortcutRelease(window, Qt::Key_K) &&
                 dispatchShortcut(window, Qt::Key_I, Qt::ControlModifier | Qt::AltModifier, true) &&
                 moves.size() == 3 && moves.constLast() == QPoint(0, -1),
             "movement chord releases must balance even after their modifiers are released");

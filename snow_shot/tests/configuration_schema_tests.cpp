@@ -1,8 +1,11 @@
 #include "snow_shot/storage/configurationschema.h"
+#include "snow_shot/storage/shortcutmigration.h"
+#include "snow_shot/shortcuts/screenshotshortcut.h"
 #include "snow_shot/storage/configurationstore.h"
 #include "snow_shot/storage/floatingtoolbarsettings.h"
 #include "snow_shot/storage/radialmenusettings.h"
 #include "snow_shot/storage/exporttasks.h"
+#include "snow_shot/storage/screenshottoolbarlayout.h"
 #include "snow_shot/storage/settingsadapters.h"
 #include "snow_shot/app/edition.h"
 #include "snow_shot/shortcuts/shortcutbinding.h"
@@ -225,6 +228,8 @@ void publicMetadataMatchesOriginal(const QJsonArray& allActual, [[maybe_unused]]
     };
     const auto includeEntry = [exportTasksOnly, &isReplacedLayoutKey](QStringView key) {
         return !isReplacedLayoutKey(key) &&
+               !snow_shot::storage::shortcutMigration::retiredPinKey(key) &&
+               key != u"screenshot_shortcuts/copy_to_clipboard" && key != u"storage/schema_version" &&
                (!exportTasksOnly || key.startsWith(u"export_tasks/"));
     };
     QJsonArray expected;
@@ -252,9 +257,15 @@ void publicMetadataMatchesOriginal(const QJsonArray& allActual, [[maybe_unused]]
 #endif
         // New wheel size and selection offsets have independent exact
         // validation in desktopToolLayouts() and selectionOffsetsAreSignedIntegers().
-        if (!isReplacedLayoutKey(key) && key != snow_shot::storage::radialMenuButtonSizeKey() &&
+        if (!isReplacedLayoutKey(key) &&
+            !snow_shot::storage::shortcutMigration::retiredPinKey(key) &&
+            key != u"screenshot_shortcuts/copy_to_clipboard" && key != u"storage/schema_version" &&
+            key != snow_shot::storage::radialMenuButtonSizeKey() &&
+            key != u"screenshot_ui/toolbar_tooltip_delay" &&
+            key != u"screen_recording/merge_consecutive_text" &&
             !historyViewModeKeys().contains(key) && !selectionOffsetKeys().contains(key) &&
-            !key.startsWith(u"silent_execution/"))
+            !key.startsWith(u"silent_execution/") && key != u"image_editing/crop_effect" &&
+            key != u"screenshot_shortcuts/open_in_another_app")
             actual.append(value);
     }
     require(priorityEntries == (snow_shot::app::edition::isMini ? 0 : 1),
@@ -348,6 +359,93 @@ void publicMetadataMatchesOriginal(const QJsonArray& allActual, [[maybe_unused]]
     require(allActual.size() == ConfigurationSchema::entries().size(),
             "every native entry must expose complete metadata");
 #endif
+}
+
+void sharedShortcutSchemaRemainsUnique() {
+    const auto copy = QStringLiteral("screenshot_shortcuts/copy_to_clipboard");
+    require(ConfigurationSchema::currentVersion() == 14 &&
+                ConfigurationSchema::defaultValue(copy) ==
+                    ConfigurationSchema::normalize(copy, QJsonArray{QStringLiteral("Ctrl+C")}).value,
+            "v14 reserves Enter and leaves Ctrl+C for the copy setting");
+    QSet<QString> registered;
+    for (const auto& action : snow_shot::shortcuts::screenshotShortcuts) {
+        require(!registered.contains(action.key()) &&
+                    action.targets != snow_shot::shortcuts::ShortcutTargets{},
+                "each shortcut has a distinct registration and a target");
+        registered.insert(action.key());
+        if (action.section == snow_shot::shortcuts::ShortcutSection::Shared)
+            require(ConfigurationSchema::contains(action.key()) &&
+                        !ConfigurationSchema::contains(QStringLiteral("pin_to_screen_shortcuts/") + action.id),
+                    "shared action has only one persisted binding");
+    }
+    for (const auto& entry : ConfigurationSchema::entries())
+        if (entry.key.startsWith(u"screenshot_shortcuts/"))
+            require(registered.contains(entry.key), "every screenshot shortcut is registered");
+    const auto microphone = QStringLiteral("screen_recording/microphone_device_id");
+    require(ConfigurationSchema::defaultValue(microphone) == QStringLiteral("") &&
+                ConfigurationSchema::normalize(microphone, QStringLiteral(" USB 01 ")).value ==
+                    QStringLiteral(" USB 01 ") &&
+                !ConfigurationSchema::normalize(microphone, 1).valid,
+            "microphone IDs remain opaque and local");
+}
+
+void toolbarLayoutsNormalizeOnce() {
+    using Kind = snow_shot::storage::ScreenshotToolbarLayoutKind;
+    namespace toolbar = snow_shot::storage::toolbar;
+    for (const auto kind :
+         {Kind::DrawingTools, Kind::ActionTools, Kind::PinnedActionTools,
+          Kind::ImageEditingActionTools, Kind::FloatingTools, Kind::RecordingActionTools}) {
+        const auto key = toolbar::key(kind);
+        const auto& defaults = toolbar::defaultLayout(kind);
+        require(toolbar::kindForKey(key) == kind &&
+                    ConfigurationSchema::defaultValue(key) == toolbar::toJson(defaults),
+                "the schema and toolbar must have the same defaults");
+        auto ids = toolbar::itemIds(kind);
+        auto input = defaults;
+        input.positions[0].append(QStringLiteral("obsolete-tool"));
+        input.positions[0].append(input.positions.last().first());
+        input.hidden.append(input.positions.first().first());
+        const auto first = ConfigurationSchema::normalize(key, toolbar::toJson(input));
+        const auto second = ConfigurationSchema::normalize(key, first.value);
+        require(first.valid && second.valid && second.value == first.value,
+                "normalizing a customized toolbar twice must preserve the first result");
+        const auto layout = toolbar::fromJson(first.value.toObject());
+        auto actual = layout.hidden;
+        for (const auto& position : layout.positions) {
+            for (const auto& id : position)
+                require(!toolbar::requiresOwnPosition(id, kind) || position.size() == 1,
+                        "separators and duration must stay standalone");
+            actual.append(position);
+        }
+        actual.sort();
+        ids.sort();
+        require(actual == ids && actual.removeDuplicates() == 0,
+                "each supported control must appear exactly once in positions or hidden");
+    }
+}
+
+void toolbarTooltipDelayIsValidatedAndPersisted() {
+    using snow_shot::storage::ConfigurationStore;
+    const auto key = QStringLiteral("screenshot_ui/toolbar_tooltip_delay");
+    const auto normal = QStringLiteral("normal");
+    const auto immediate = QStringLiteral("immediate");
+    require(ConfigurationSchema::defaultValue(key) == normal &&
+                ConfigurationSchema::normalize(key, normal).valid &&
+                ConfigurationSchema::normalize(key, immediate).valid &&
+                !ConfigurationSchema::normalize(key, QStringLiteral("slow")).valid &&
+                !ConfigurationSchema::normalize(key, 0).valid,
+            "toolbar tooltip delay defaults to Normal and accepts just the two modes");
+    QTemporaryDir directory;
+    require(directory.isValid(), "tooltip delay requires an isolated configuration directory");
+    const QString file = directory.filePath(QStringLiteral("settings.json"));
+    {
+        ConfigurationStore store(file, true, true);
+        require(store.value(key) == normal && store.setValue(key, immediate) &&
+                    store.flushNow().success,
+                "save the immediate tooltip preference");
+    }
+    require(ConfigurationStore(file, true, false).value(key) == immediate,
+            "restore the saved toolbar tooltip delay");
 }
 
 void historyViewModesAreValidatedAndPersisted() {
@@ -779,6 +877,14 @@ int main(int argc, char** argv) {
     }
 #endif
     publicMetadataMatchesOriginal(before);
+    const auto mergeText = QStringLiteral("screen_recording/merge_consecutive_text");
+    require(ConfigurationSchema::defaultValue(mergeText) == false &&
+                ConfigurationSchema::normalize(mergeText, true).valid &&
+                !ConfigurationSchema::normalize(mergeText, QStringLiteral("true")).valid,
+            "consecutive text grouping is an opt-in boolean in both editions");
+    sharedShortcutSchemaRemainsUnique();
+    toolbarLayoutsNormalizeOnce();
+    toolbarTooltipDelayIsValidatedAndPersisted();
     historyViewModesAreValidatedAndPersisted();
     customLayoutSettingsAreValidated();
     selectionOffsetsAreSignedIntegers();

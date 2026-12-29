@@ -31,6 +31,10 @@
             <translation>%1（無法使用）</translation>
         </message>
         <message>
+            <source>%1 px</source>
+            <translation>%1 px</translation>
+        </message>
+        <message>
             <source>1 decimal place</source>
             <translation>1 位小數</translation>
         </message>
@@ -135,8 +139,8 @@
             <translation>角度單位</translation>
         </message>
         <message>
-            <source>Animate the recording area as it follows the cursor.</source>
-            <translation>錄製區域跟隨滑鼠游標時平滑移動。</translation>
+            <source>Animate the recording area as it follows the cursor</source>
+            <translation>錄製區域跟隨滑鼠游標時平滑移動</translation>
         </message>
         <message>
             <source>Animated recording formats do not contain audio</source>
@@ -399,6 +403,10 @@
             <translation>無法儲存標註範本</translation>
         </message>
         <message>
+            <source>Crop style</source>
+            <translation>裁剪樣式</translation>
+        </message>
+        <message>
             <source>Cross</source>
             <translation>叉號</translation>
         </message>
@@ -451,8 +459,8 @@
             <translation>專用模型</translation>
         </message>
         <message>
-            <source>Default</source>
-            <translation>預設</translation>
+            <source>Default font</source>
+            <translation>預設字型</translation>
         </message>
         <message>
             <source>Degrees</source>
@@ -545,6 +553,10 @@
         <message>
             <source>Effect settings</source>
             <translation>效果設定</translation>
+        </message>
+        <message>
+            <source>Effect size</source>
+            <translation>效果大小</translation>
         </message>
         <message>
             <source>Elbow arrow</source>
@@ -673,6 +685,14 @@
         <message>
             <source>Freehand region</source>
             <translation>自由繪製區域</translation>
+        </message>
+        <message>
+            <source>Gap color</source>
+            <translation>間隙顏色</translation>
+        </message>
+        <message>
+            <source>Gap color %1</source>
+            <translation>間隙顏色 %1</translation>
         </message>
         <message>
             <source>Gaussian blur</source>
@@ -879,6 +899,10 @@
             <translation>合併儲存格</translation>
         </message>
         <message>
+            <source>Merge consecutive text</source>
+            <translation>合併連續輸入的文字</translation>
+        </message>
+        <message>
             <source>Message box</source>
             <translation>訊息框</translation>
         </message>
@@ -967,6 +991,10 @@
             <translation>多語言（快速）</translation>
         </message>
         <message>
+            <source>No effect</source>
+            <translation>無效果</translation>
+        </message>
+        <message>
             <source>No fill</source>
             <translation>無填滿</translation>
         </message>
@@ -997,6 +1025,10 @@
         <message>
             <source>Open document file</source>
             <translation>開啟文件檔案</translation>
+        </message>
+        <message>
+            <source>Open in another app</source>
+            <translation>在其他應用程式中開啟</translation>
         </message>
         <message>
             <source>Open recording folder</source>
@@ -1209,6 +1241,10 @@
         <message>
             <source>Save to file</source>
             <translation>儲存至檔案</translation>
+        </message>
+        <message>
+            <source>Sawtooth</source>
+            <translation>鋸齒</translation>
         </message>
         <message>
             <source>Screen recording settings</source>
@@ -1459,8 +1495,8 @@
             <translation>起始箭頭 空心三角形</translation>
         </message>
         <message>
-            <source>Start moving the recording area when the cursor enters the outer twelfth of its width or height.</source>
-            <translation>滑鼠游標進入距邊緣十二分之一寬度或高度的範圍時，開始移動錄製區域。</translation>
+            <source>Start moving the recording area when the cursor enters the outer twelfth of its width or height</source>
+            <translation>滑鼠游標進入距邊緣十二分之一寬度或高度的範圍時，開始移動錄製區域</translation>
         </message>
         <message>
             <source>Start recording</source>
@@ -1647,6 +1683,10 @@
             <translation>思考氣泡</translation>
         </message>
         <message>
+            <source>Torn Paper</source>
+            <translation>撕紙</translation>
+        </message>
+        <message>
             <source>Translation service</source>
             <translation>翻譯服務</translation>
         </message>
@@ -1727,6 +1767,10 @@
             <translation>浮水印文字</translation>
         </message>
         <message>
+            <source>Wave</source>
+            <translation>波浪</translation>
+        </message>
+        <message>
             <source>Webcam frame rate</source>
             <translation>攝影機影格率</translation>
         </message>
@@ -1739,8 +1783,8 @@
             <translation>啟用後，捲動截圖可能會擷取截圖工具列和捲動截圖的縮圖預覽</translation>
         </message>
         <message>
-            <source>When recording a full monitor, capture the entire monitor under the cursor.</source>
-            <translation>錄製整個顯示器時，擷取游標所在顯示器的完整畫面。</translation>
+            <source>When recording a full monitor, capture the entire monitor under the cursor</source>
+            <translation>錄製整個顯示器時，擷取游標所在顯示器的完整畫面</translation>
         </message>
         <message>
             <source>Yellow</source>

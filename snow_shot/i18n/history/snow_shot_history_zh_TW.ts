@@ -35,8 +35,8 @@
             <translation>儲存選取的影像</translation>
         </message>
         <message>
-            <source>Succeeded %1. Failed %2.</source>
-            <translation>成功 %1 項，失敗 %2 項。</translation>
+            <source>Succeeded %1. Failed %2</source>
+            <translation>成功 %1 項，失敗 %2 項</translation>
         </message>
         <message>
             <source>The clipboard changed before the files could be copied</source>
@@ -132,6 +132,10 @@
         <message>
             <source>Online OCR</source>
             <translation>線上辨識</translation>
+        </message>
+        <message>
+            <source>Open in another app</source>
+            <translation>在其他應用程式中開啟</translation>
         </message>
         <message>
             <source>Pin this screenshot to the screen</source>
@@ -729,8 +733,8 @@
             <translation>將影像檔案拖曳至此處，或選擇「新增影像」</translation>
         </message>
         <message>
-            <source>Drag to move an image. Hold %1 to snap to other images. Drag a handle to resize around the center.</source>
-            <translation>拖曳影像可移動它。按住 %1 可吸附到其他影像。拖曳控制點可圍繞中心縮放。</translation>
+            <source>Drag to move an image. Hold %1 to snap to other images. Drag a handle to resize around the center</source>
+            <translation>拖曳影像可移動它。按住 %1 可吸附到其他影像。拖曳控制點可圍繞中心縮放</translation>
         </message>
         <message>
             <source>Drop images to stitch</source>
@@ -1948,6 +1952,10 @@ Files:
         <message>
             <source>No screenshot history</source>
             <translation>沒有截圖歷史</translation>
+        </message>
+        <message>
+            <source>Open in another app</source>
+            <translation>在其他應用程式中開啟</translation>
         </message>
         <message>
             <source>Pin to screen</source>

@@ -1,5 +1,5 @@
+#include "snow_shot/platform/windowcaptureexclusion.h"
 #include "snow_shot/shortcuts/shortcutresolver.h"
-#include "snow_shot/presentation/windowcloseshortcut.h"
 #include "snow_shot/presentation/screenrecordingareawindow.h"
 #include "snow_shot/presentation/canvastexteditingpreferences.h"
 #include "snow_shot/presentation/canvasdrawingpreferences.h"
@@ -142,9 +142,18 @@ ScreenRecordingAreaWindow::ScreenRecordingAreaWindow(QWidget* parent)
       m_canvas(new SnowCanvasWidget(*m_canvasRuntime, this)) {
     snow_shot::presentation::configureCanvasCrosshairCursor(*m_canvas);
     snow_shot::presentation::bindCanvasTextEditingPreferences(*m_canvas);
-    snow_shot::presentation::installWindowCloseShortcut(this, [this] { close(); });
     setAttribute(Qt::WA_TranslucentBackground, true);
     setAttribute(Qt::WA_NoSystemBackground, true);
+    snow_shot::platform::prepareWindowForCaptureExclusion(this, [this]() -> std::optional<QRegion> {
+        // Only follow mode guarantees a transparent interior. Children such as
+        // countdowns and warnings need the actual alpha of the composed frame.
+        if (!m_followCaptureActive || m_trimming || !childrenRegion().isEmpty() ||
+            !qFuzzyCompare(m_viewportScale, devicePixelRatioF()))
+            return std::nullopt;
+        const auto border = snow_shot::presentation::recording::screenRecordingAreaBorderGeometry(
+            m_frameRect, m_selectionRect, m_paddingWidth, m_viewportScale);
+        return border.physicalRegion(m_viewportScale) & QRect(QPoint(), size() * m_viewportScale);
+    });
     setMouseTracking(true);
     m_canvas->setMouseTracking(true);
     m_canvas->setObjectName(QStringLiteral("screenRecordingCanvas"));

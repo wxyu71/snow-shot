@@ -129,6 +129,10 @@
             <translation>在线识别正在后台处理，你可以继续使用 Snow Shot。</translation>
         </message>
         <message>
+            <source>Hardware acceleration failed. Text recognition will use the CPU until Snow Shot restarts</source>
+            <translation>硬件加速失败。重启 Snow Shot 前，文本识别将使用 CPU</translation>
+        </message>
+        <message>
             <source>Select an area to recognize</source>
             <translation>选择要识别的区域</translation>
         </message>

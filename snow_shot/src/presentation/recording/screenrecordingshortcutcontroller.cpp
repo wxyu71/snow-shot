@@ -1,6 +1,7 @@
-#include "snow_shot/presentation/canvashistoryshortcuts.h"
+#include "snow_shot/presentation/shortcutupdates.h"
+#include "snow_shot/presentation/canvasshortcuts.h"
 #include "snow_shot/presentation/screenrecordingshortcutcontroller.h"
-#include "snow_shot/shortcuts/annotationoptionshortcut.h"
+#include "snow_shot/presentation/windowcloseshortcut.h"
 #include "recordingaudiogainpopover.h"
 #include "widgets/popover.h"
 #include "widgets/select.h"
@@ -21,6 +22,12 @@ ScreenRecordingShortcutController::ScreenRecordingShortcutController(
     : QObject(parent), m_area(&area), m_toolbar(&toolbar), m_shortcutManager(this) {
     m_shortcutManager.addScopeWindow(&area);
     m_shortcutManager.addScopeWindow(&toolbar);
+#ifdef Q_OS_MACOS
+    snow_shot::presentation::addWindowCloseShortcut(m_shortcutManager, &area,
+                                                    [&area] { area.close(); });
+    snow_shot::presentation::addWindowCloseShortcut(m_shortcutManager, &toolbar,
+                                                    [&toolbar] { toolbar.close(); });
+#endif
     m_shortcutManager.addScopeWindow(toolbar.autoHideControlWindow());
     connect(toolbar.palette(), &ScreenshotToolPalette::materializedScope, this,
             [this](QWidget* scope) { m_shortcutManager.addScopeWindow(scope); });
@@ -35,29 +42,24 @@ ScreenRecordingShortcutController::ScreenRecordingShortcutController(
     selectScreen.activate = [this](const auto&) { return m_selectCurrentScreen(); };
     static_cast<void>(m_shortcutManager.addBinding(this, std::move(selectScreen)));
 
-    const auto drawingShortcuts = snow_shot::storage::DrawingShortcutSettings().allShortcuts();
-    for (auto tool = drawingShortcuts.cbegin(); tool != drawingShortcuts.cend(); ++tool) {
-        ShortcutManager::Binding binding;
-        binding.id = QStringLiteral("recording.drawing.") + tool.key();
-        binding.priority = ShortcutManager::StandardPriority::DrawingShortcut;
-        binding.canActivate = [this, toolId = tool.key()](const auto& context) {
-            return canActivate(context) && !m_area->drawingBlocked() &&
-                   (toolId != snow_shot::shortcuts::kCycleAnnotationToolOptions ||
-                    !ShortcutManager::inputTargetsPopup(context)) &&
-                   m_toolbar->palette()->canActivateDrawingShortcut(toolId);
-        };
-        binding.activate = [this, toolId = tool.key()](const auto&) {
-            return m_toolbar->palette()->activateDrawingShortcut(toolId);
-        };
-        m_drawingBindings.insert(tool.key(),
-                                 m_shortcutManager.addBinding(this, std::move(binding)));
-    }
-    new snow_shot::presentation::CanvasHistoryShortcuts(
+    new snow_shot::presentation::CanvasShortcuts(
         m_shortcutManager, this,
-        [this](const auto& context) { return canActivate(context) && !m_area->drawingBlocked(); },
-        [this](const QString& action) {
-            return m_toolbar->palette()->activateScreenshotShortcut(action);
-        });
+        {.enabled =
+             [this](const auto& context) {
+                 return canActivate(context) && !m_area->drawingBlocked();
+             },
+         .history =
+             [this](const QString& id) {
+                 return m_toolbar->palette()->activateScreenshotShortcut(id);
+             },
+         .toolEnabled =
+             [this](const QString& id) {
+                 return m_toolbar->palette()->canActivateDrawingShortcut(id);
+             },
+         .tool =
+             [this](const QString& id) {
+                 return m_toolbar->palette()->activateDrawingShortcut(id);
+             }});
     const auto recordingShortcuts =
         snow_shot::storage::ScreenRecordingShortcutSettings().allShortcuts();
     for (auto action = recordingShortcuts.cbegin(); action != recordingShortcuts.cend(); ++action) {
@@ -85,23 +87,15 @@ ScreenRecordingShortcutController::ScreenRecordingShortcutController(
             }
             return m_toolbar->palette()->activateRecordingShortcut(actionId);
         };
-        auto tapBinding = binding;
-        tapBinding.id += QStringLiteral(".tap");
-        tapBinding.activationTrigger = ShortcutManager::Binding::ActivationTrigger::Tap;
-        m_recordingTapBindings.insert(action.key(),
-                                      m_shortcutManager.addBinding(this, std::move(tapBinding)));
+        binding.shortcuts = snow_shot::shortcuts::resolveShortcuts(action.value());
         m_recordingBindings.insert(action.key(),
                                    m_shortcutManager.addBinding(this, std::move(binding)));
     }
-    reloadConfiguredShortcuts();
     auto& storage = snow_shot::storage::ApplicationStorage::instance();
-    connect(&storage.configuration(), &snow_shot::storage::ConfigurationStore::valueChanged, this,
-            [this](const QString& key, const QJsonValue&) {
-                if (key.startsWith(QStringLiteral("drawing_shortcuts/")) ||
-                    key.startsWith(QStringLiteral("screen_recording_shortcuts/"))) {
-                    reloadConfiguredShortcuts();
-                }
-            });
+    snow_shot::presentation::observeShortcutChanges(
+        storage.configuration(), this,
+        [](QStringView key) { return key.startsWith(u"screen_recording_shortcuts/"); },
+        [this] { reloadConfiguredShortcuts(); });
 }
 
 void ScreenRecordingShortcutController::setAreaActions(std::function<bool()> canChange,
@@ -207,19 +201,7 @@ void ScreenRecordingShortcutController::reloadConfiguredShortcuts() {
     const snow_shot::storage::ScreenRecordingShortcutSettings recording;
     for (auto binding = m_recordingBindings.cbegin(); binding != m_recordingBindings.cend();
          ++binding) {
-        snow_shot::shortcuts::ShortcutBindingList presses;
-        snow_shot::shortcuts::ShortcutBindingList taps;
-        for (const auto& shortcut : recording.shortcuts(binding.key())) {
-            (shortcut.portableText == QStringLiteral("Shift") ? taps : presses).append(shortcut);
-        }
-        static_cast<void>(m_shortcutManager.setShortcuts(binding.value(), presses));
-        static_cast<void>(
-            m_shortcutManager.setShortcuts(m_recordingTapBindings.value(binding.key()), taps));
-    }
-    const snow_shot::storage::DrawingShortcutSettings drawing;
-    for (auto binding = m_drawingBindings.cbegin(); binding != m_drawingBindings.cend();
-         ++binding) {
-        static_cast<void>(
-            m_shortcutManager.setShortcuts(binding.value(), drawing.shortcuts(binding.key())));
+        static_cast<void>(m_shortcutManager.setShortcuts(
+            binding.value(), recording.shortcuts(binding.key()), ShortcutManager::Update::Refresh));
     }
 }

@@ -1,12 +1,13 @@
 #include "snow_shot/presentation/screenshotdrawingtoolbaroptions.h"
 #include "snow_shot/presentation/screenshotcanvasoperations.h"
 #include "snow_shot/presentation/screenshotcanvastools.h"
-#include "snow_shot/presentation/canvashistoryshortcuts.h"
+#include "snow_shot/presentation/canvasshortcuts.h"
+#include "snow_shot/presentation/shortcutupdates.h"
+#include "snow_shot/shortcuts/pinnedshortcutcontext.h"
 #include "snow_shot/shortcuts/shortcutresolver.h"
 #include "snow_shot/presentation/pinnedgeometry.h"
 #include "snow_shot/presentation/screenshotautofiltercontroller.h"
 #include "snow_shot/presentation/screenshotpinnededitcontroller.h"
-#include "snow_shot/shortcuts/annotationoptionshortcut.h"
 #include <utility>
 
 #include "snow_shot/presentation/screenshotcanvascolorsamplerwindow.h"
@@ -113,21 +114,13 @@ ScreenshotPinnedEditController::ScreenshotPinnedEditController(
         }
     });
 
-    new snow_shot::presentation::CanvasHistoryShortcuts(
-        m_shortcutManager, this,
-        [this](const auto&) {
-            return m_editMode && !canvasColorSamplingActive() && !m_canvas.hasActiveTextEditing() &&
-                   m_toolbarWindow && m_toolbarWindow->palette();
-        },
-        [this](const QString& action) {
-            return m_toolbarWindow->palette()->activateScreenshotShortcut(action);
-        });
-    registerDrawingShortcuts();
-    reloadDrawingShortcuts();
-    registerScreenshotShortcuts();
-    reloadScreenshotShortcuts();
     auto& storage = snow_shot::storage::ApplicationStorage::instance();
     if (storage.isInitialized()) {
+        snow_shot::presentation::observeShortcutChanges(
+            storage.configuration(), this, snow_shot::shortcuts::isPinnedEditorShortcut, [this] {
+                if (m_editMode)
+                    reloadEditorShortcuts();
+            });
         connect(&storage.configuration(), &snow_shot::storage::ConfigurationStore::valueChanged,
                 this, [this](const QString& key, const QJsonValue&) {
                     if (key == QStringLiteral("pin_to_screen/action_tools_layout")) {
@@ -145,11 +138,6 @@ ScreenshotPinnedEditController::ScreenshotPinnedEditController(
                                     snow_shot::storage::ScreenshotToolbarLayoutKind::DrawingTools));
                             updatePlacement();
                         }
-                    } else if (key.startsWith(QStringLiteral("drawing_shortcuts/"))) {
-                        reloadDrawingShortcuts();
-                    } else if (key.startsWith(QStringLiteral("screenshot_shortcuts/")) ||
-                               key.startsWith(QStringLiteral("pin_to_screen_shortcuts/"))) {
-                        reloadScreenshotShortcuts();
                     }
                 });
     }
@@ -301,51 +289,47 @@ bool ScreenshotPinnedEditController::eventFilter(QObject* watched, QEvent* event
     return QObject::eventFilter(watched, event);
 }
 
-void ScreenshotPinnedEditController::registerDrawingShortcuts() {
-    using ShortcutManager = snow_shot::presentation::WindowShortcutManager;
-    const auto shortcuts = snow_shot::storage::DrawingShortcutSettings().allShortcuts();
-    for (auto tool = shortcuts.cbegin(); tool != shortcuts.cend(); ++tool) {
-        ShortcutManager::Binding binding;
-        binding.id = QStringLiteral("pinned.drawing.") + tool.key();
-        binding.priority = ShortcutManager::StandardPriority::DrawingShortcut;
-        binding.canActivate = [this, toolId = tool.key()](const auto& context) {
-            if (!m_editMode || ShortcutManager::focusAcceptsTextInput(context.focusWidget) ||
-                m_canvas.hasActiveTextEditing() || !m_toolbarWindow || !m_toolbarWindow->palette())
-                return false;
-            if (toolId != snow_shot::shortcuts::kCycleAnnotationToolOptions)
-                return true;
-            return !canvasColorSamplingActive() && !ShortcutManager::inputTargetsPopup(context) &&
-                   m_toolbarWindow->palette()->canActivateDrawingShortcut(toolId);
-        };
-        binding.activate = [this, toolId = tool.key()](const auto&) {
-            ScreenshotToolPalette* toolbar =
-                m_toolbarWindow != nullptr ? m_toolbarWindow->palette() : nullptr;
-            return toolbar != nullptr && toolbar->activateDrawingShortcut(toolId);
-        };
-        m_drawingShortcutBindings.insert(tool.key(),
-                                         m_shortcutManager.addBinding(this, std::move(binding)));
+void ScreenshotPinnedEditController::reloadEditorShortcuts() {
+    using Manager = snow_shot::presentation::WindowShortcutManager;
+    const auto editor = m_editMode ? snow_shot::storage::pinnedEditorShortcuts()
+                                   : snow_shot::storage::PinnedEditorShortcutBindings{};
+    // The controller can outlive annotation mode, or exist only for headless filtering.
+    // Empty maps withdraw editor commands from shortcut arbitration in view mode.
+    if (m_canvasShortcuts) {
+        m_canvasShortcuts->setShortcuts(editor.canvas);
+        for (auto it = m_screenshotShortcutBindings.cbegin();
+             it != m_screenshotShortcutBindings.cend(); ++it)
+            static_cast<void>(m_shortcutManager.setShortcuts(
+                it.value(), editor.actions.value(it.key()), Manager::Update::Refresh));
+        return;
     }
-}
+    m_canvasShortcuts = new snow_shot::presentation::CanvasShortcuts(
+        m_shortcutManager, this,
+        {.enabled =
+             [this](const auto&) {
+                 return m_editMode && !canvasColorSamplingActive() &&
+                        !m_canvas.hasActiveTextEditing() && m_toolbarWindow &&
+                        m_toolbarWindow->palette();
+             },
+         .history =
+             [this](const QString& id) {
+                 return m_toolbarWindow->palette()->activateScreenshotShortcut(id);
+             },
+         .toolEnabled =
+             [this](const QString& id) {
+                 return m_toolbarWindow->palette()->canActivateDrawingShortcut(id);
+             },
+         .tool =
+             [this](const QString& id) {
+                 return m_toolbarWindow->palette()->activateDrawingShortcut(id);
+             }},
+        editor.canvas);
 
-void ScreenshotPinnedEditController::reloadDrawingShortcuts() {
-    const snow_shot::storage::DrawingShortcutSettings settings;
-    for (auto binding = m_drawingShortcutBindings.cbegin();
-         binding != m_drawingShortcutBindings.cend(); ++binding) {
-        static_cast<void>(
-            m_shortcutManager.setShortcuts(binding.value(), settings.shortcuts(binding.key())));
-    }
-}
-
-void ScreenshotPinnedEditController::registerScreenshotShortcuts() {
-    const auto shortcuts = snow_shot::storage::ScreenshotShortcutSettings().allShortcuts();
-    for (const QString& actionId :
-         {QStringLiteral("table_recognition"), QStringLiteral("qr_code_recognition"),
-          QStringLiteral("text_translation")}) {
-        if (!shortcuts.contains(actionId)) {
-            continue;
-        }
+    for (auto it = editor.actions.cbegin(); it != editor.actions.cend(); ++it) {
+        const auto& actionId = it.key();
         snow_shot::presentation::WindowShortcutManager::Binding binding;
         binding.id = QStringLiteral("pinned.screenshot.") + actionId;
+        binding.shortcuts = snow_shot::shortcuts::resolveShortcuts(it.value());
         binding.priority =
             snow_shot::presentation::WindowShortcutManager::StandardPriority::ScreenshotShortcut;
         binding.canActivate = [this](const auto& context) {
@@ -364,15 +348,6 @@ void ScreenshotPinnedEditController::registerScreenshotShortcuts() {
     }
 }
 
-void ScreenshotPinnedEditController::reloadScreenshotShortcuts() {
-    const snow_shot::storage::PinToScreenShortcutSettings settings;
-    for (auto binding = m_screenshotShortcutBindings.cbegin();
-         binding != m_screenshotShortcutBindings.cend(); ++binding) {
-        static_cast<void>(m_shortcutManager.setShortcuts(
-            binding.value(), settings.screenshotShortcuts(binding.key())));
-    }
-}
-
 ScreenshotFloatingToolPaletteWindow* ScreenshotPinnedEditController::toolbarWindow() const {
     return m_toolbarWindow;
 }
@@ -388,6 +363,7 @@ void ScreenshotPinnedEditController::ensureToolbar() {
 
     auto options = snow_shot::presentation::screenshotDrawingToolbarOptions();
     options.showAirDropButton = true;
+    options.showOpenInAnotherAppAction = true;
     options.showImageEditingAction = true;
     m_toolbarWindow = new ScreenshotFloatingToolPaletteWindow(options);
     m_toolbarWindow->setAttribute(Qt::WA_DeleteOnClose, false);
@@ -503,6 +479,7 @@ void ScreenshotPinnedEditController::applyEditMode(EditTransition transition) {
     }
 
     m_editMode = enabled;
+    reloadEditorShortcuts();
     m_tabletFrameGesture = false;
     m_tabletSamplingReleasePending = false;
     m_angleWheelSteps.reset();

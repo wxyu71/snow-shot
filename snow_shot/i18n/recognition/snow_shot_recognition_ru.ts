@@ -129,6 +129,10 @@
             <translation>Онлайн-OCR выполняется в фоновом режиме. Вы можете продолжать пользоваться Snow Shot.</translation>
         </message>
         <message>
+            <source>Hardware acceleration failed. Text recognition will use the CPU until Snow Shot restarts</source>
+            <translation>Сбой аппаратного ускорения. До перезапуска Snow Shot для распознавания текста будет использоваться ЦП</translation>
+        </message>
+        <message>
             <source>Select an area to recognize</source>
             <translation>Выберите область для распознавания</translation>
         </message>

@@ -57,11 +57,13 @@
 #if SNOW_SHOT_ENABLE_TEXT_TRANSLATION
 #include "snow_shot/presentation/selectedtexttranslationcontroller.h"
 #endif
+#include "snow_shot/presentation/screenshotmessageservice.h"
 #include "snow_shot/presentation/screenshotocrrecognitionservice.h"
 #include "snow_shot/presentation/screenshotocrproxyconfiguration.h"
 #include "snow_shot/presentation/screenshotocrruntimeconfiguration.h"
 #include "snow_shot/presentation/screenshotpinnedwindow.h"
 #include "snow_shot/presentation/screenrecordingfolder.h"
+#include "snow_shot/presentation/recordingmicrophones.h"
 #include "snow_shot/presentation/systemtraycontroller.h"
 #include "snow_shot/presentation/floatingtoolbarcontroller.h"
 #include "snow_shot/presentation/globalactiontraits.h"
@@ -421,6 +423,9 @@ class ApplicationController::Impl {
         ocrOptions.textDetectionProcessing = screenshotOcrTextDetectionProcessingFromValue(
             applicationStorage.configuration().value(kOcrTextDetectionProcessingKey).toString());
         ocrRecognition = std::make_unique<ScreenshotOcrRecognitionService>(ocrOptions, &q);
+        QObject::connect(ocrRecognition.get(),
+                         &ScreenshotOcrRecognitionService::switchedToCpuAfterGpuCrash, &q,
+                         &ScreenshotMessageService::showOcrGpuCrashWarning, Qt::QueuedConnection);
         auto& configuration = applicationStorage.configuration();
         presentation::bindOcrProxyConfiguration(*ocrRecognition, configuration);
         updates = new update::UpdateService(update::defaultUpdateServiceOptions(), &app);
@@ -1860,6 +1865,7 @@ class ApplicationController::Impl {
         if (settingsBackend == nullptr) {
             settingsBackend = std::make_unique<presentation::settings::BuiltInSettingsBackend>(
                 globalShortcutManager, nullptr, &globalMouseManager, &permissions);
+            settingsBackend->setMicrophoneProvider(presentation::enumerateRecordingMicrophones);
 #if SNOW_SHOT_ENABLE_TEXT_TRANSLATION
             settingsBackend->setTranslationService(translationService);
 #endif

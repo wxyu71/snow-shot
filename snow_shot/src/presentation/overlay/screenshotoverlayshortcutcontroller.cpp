@@ -1,4 +1,5 @@
-#include "snow_shot/presentation/canvashistoryshortcuts.h"
+#include "snow_shot/presentation/shortcutupdates.h"
+#include "snow_shot/presentation/canvasshortcuts.h"
 #include "snow_shot/presentation/cursormovementshortcuts.h"
 #include "snow_shot/shortcuts/annotationoptionshortcut.h"
 #include "snow_shot/shortcuts/shortcutresolver.h"
@@ -6,8 +7,10 @@
 
 #include "snow_shot/presentation/globalshortcuttypes.h"
 #include "snow_shot/presentation/globalmousedragkeys.h"
+#include "snow_shot/shortcuts/screenshotshortcut.h"
 #include "snow_shot/presentation/screenshotinteractionstate.h"
 #include "snow_shot/presentation/screenshotintelligentselectionmodel.h"
+#include "snow_shot/presentation/windowcloseshortcut.h"
 #include "snow_shot/presentation/windowshortcutmanager.h"
 #include "snow_shot/storage/applicationstorage.h"
 #include "snow_shot/storage/configurationstore.h"
@@ -97,22 +100,29 @@ struct ScreenshotOverlayShortcutController::Impl {
           intelligentSelection(intelligent), actions(std::move(inputActions)) {
         registerFixedBindings();
         registerConfiguredBindings();
-        new snow_shot::presentation::CanvasHistoryShortcuts(
-            shortcutManager, &q, [this](const auto&) { return canActivateToolbarShortcut(); },
-            [this](const QString& action) { return activateToolbarShortcut(action, false); });
+        new snow_shot::presentation::CanvasShortcuts(
+            shortcutManager, &q,
+            {.enabled = [this](const auto&) { return canActivateToolbarShortcut(); },
+             .history = [this](const QString& id) { return activateToolbarShortcut(id, false); },
+             .toolEnabled =
+                 [this](const QString& id) {
+                     return id != snow_shot::shortcuts::kCycleAnnotationToolOptions ||
+                            (interaction.editing() && !inputHandler.canvasColorSamplingActive() &&
+                             actions.canActivateDrawingShortcut(id));
+                 },
+             .tool = [this](const QString& id) { return activateToolbarShortcut(id, true); }});
         reloadConfiguredShortcuts();
 
         auto& storage = snow_shot::storage::ApplicationStorage::instance();
         if (storage.isInitialized()) {
-            QObject::connect(&storage.configuration(),
-                             &snow_shot::storage::ConfigurationStore::valueChanged, &q,
-                             [this](const QString& key, const QJsonValue&) {
-                                 if (key == QStringLiteral("capture_history/retention_mode") ||
-                                     key.startsWith(QStringLiteral("screenshot_shortcuts/")) ||
-                                     key.startsWith(QStringLiteral("drawing_shortcuts/"))) {
-                                     reloadConfiguredShortcuts();
-                                 }
-                             });
+            snow_shot::presentation::observeShortcutChanges(
+                storage.configuration(), &q,
+                [](QStringView key) {
+                    return key == u"capture_history/retention_mode" ||
+                           (key.startsWith(u"screenshot_shortcuts/") &&
+                            !snow_shot::shortcuts::isCanvasHistoryShortcut(key));
+                },
+                [this] { reloadConfiguredShortcuts(); });
         }
     }
 
@@ -183,10 +193,9 @@ struct ScreenshotOverlayShortcutController::Impl {
                     [this] { return inputHandler.canSelectCurrentScreen(); },
                     [this] { return inputHandler.selectCurrentScreen(); })));
 #ifdef Q_OS_MACOS
-        auto close = fixedBinding(QStringLiteral("screenshot.close"),
-                                  snow_shot::shortcuts::standardShortcuts(QKeySequence::Close),
-                                  ShortcutManager::StandardPriority::WindowCommand, {},
-                                  [this] { return actions.cancelCaptureViaShortcut(); });
+        auto close =
+            snow_shot::presentation::standardCloseBinding(QStringLiteral("screenshot.close"));
+        close.activate = [this](const auto&) { return actions.cancelCaptureViaShortcut(); };
         // Retire the complete capture, including every display and the toolbar, after
         // key release. Text editing must not suppress this standard window command.
         close.activationTrigger = ShortcutManager::Binding::ActivationTrigger::Release;
@@ -221,19 +230,18 @@ struct ScreenshotOverlayShortcutController::Impl {
             Qt::ShiftModifier | Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier;
         static_cast<void>(shortcutManager.addBinding(&q, std::move(confirm)));
 
-        static_cast<void>(shortcutManager.addBinding(
-            &q, fixedBinding(
-                    QStringLiteral("screenshot.cycle_color_format"),
-                    {snow_shot::shortcuts::resolveShortcut(
-                        QKeyCombination(Qt::ShiftModifier, Qt::Key_Shift))},
-                    ShortcutManager::StandardPriority::ContextualFallback,
-                    [this]() {
-                        return !inputHandler.externalDragActive() && interaction.moveToolActive() &&
-                               !interaction.dragging() && actions.localShortcutInputAllowed();
-                    },
-                    [this]() {
-                        return inputHandler.acceptInput() && actions.cycleColorPickerFormat();
-                    })));
+        auto colorFormat = fixedBinding(
+            QStringLiteral("screenshot.cycle_color_format"),
+            {snow_shot::shortcuts::resolveShortcut(
+                QKeyCombination(Qt::ShiftModifier, Qt::Key_Shift))},
+            ShortcutManager::StandardPriority::ContextualFallback,
+            [this]() {
+                return !inputHandler.externalDragActive() && interaction.moveToolActive() &&
+                       !interaction.dragging() && actions.localShortcutInputAllowed();
+            },
+            [this]() { return inputHandler.acceptInput() && actions.cycleColorPickerFormat(); });
+        colorFormat.activationTrigger = ShortcutManager::Binding::ActivationTrigger::Press;
+        static_cast<void>(shortcutManager.addBinding(&q, std::move(colorFormat)));
     }
 
     void registerConfiguredBindings() {
@@ -265,45 +273,13 @@ struct ScreenshotOverlayShortcutController::Impl {
                 });
             screenshotBindings.insert(actionId, shortcutManager.addBinding(&q, std::move(binding)));
         }
-        const QStringList screenshotIds = {
-            QStringLiteral("move_tool"),
-            QStringLiteral("move_cursor_up"),
-            QStringLiteral("move_cursor_down"),
-            QStringLiteral("move_cursor_left"),
-            QStringLiteral("move_cursor_right"),
-            QStringLiteral("move_entire_selection"),
-            QStringLiteral("keep_selection_width_and_height_consistent"),
-            QStringLiteral("selection_aspect_ratio_snap"),
-            QStringLiteral("switch_selection_between_window_and_window_sub_element"),
-            QStringLiteral("previous_screenshot_history"),
-            QStringLiteral("next_screenshot_history"),
-            QStringLiteral("duplicate_latest_region"),
-            QStringLiteral("select_previously_selected_area"),
-            QStringLiteral("select_next_previously_selected_area"),
-            QStringLiteral("recapture"),
-            QStringLiteral("toggle_cursor_visibility"),
-            QStringLiteral("copy_color"),
-            QStringLiteral("toggle_coordinate_mode"),
-            QStringLiteral("toggle_guides"),
-            QStringLiteral("table_recognition"),
-            QStringLiteral("qr_code_recognition"),
-            QStringLiteral("video_recording"),
-            QStringLiteral("text_recognition"),
-            QStringLiteral("text_recognition_copy"),
-            QStringLiteral("text_translation"),
-            QStringLiteral("scrolling_screenshot"),
-            QStringLiteral("quick_save"),
-            QStringLiteral("print"),
-            QStringLiteral("save_as_file"),
-            QStringLiteral("image_editing"),
-            QStringLiteral("upload_to_cloud"),
-            QStringLiteral("pin_to_screen"),
-            QStringLiteral("pin_window_to_screen"),
-            QStringLiteral("cancel_screenshot"),
-            QStringLiteral("copy_to_clipboard"),
-        };
         snow_shot::presentation::CursorMovementShortcuts cursorMovement;
-        for (const QString& actionId : screenshotIds) {
+        for (const auto& command : snow_shot::shortcuts::screenshotShortcuts) {
+            if (!command.targetsWindow(snow_shot::shortcuts::ShortcutTarget::Screenshot))
+                continue;
+            const auto actionId = command.id.toString();
+            if (screenshotBindings.contains(actionId))
+                continue; // Selection type and region operations have dedicated priorities above.
             ShortcutManager::Binding binding;
             binding.id = QStringLiteral("screenshot.configured.") + actionId;
             if (actionId == QStringLiteral("cancel_screenshot")) {
@@ -314,6 +290,11 @@ struct ScreenshotOverlayShortcutController::Impl {
             binding.priority = ShortcutManager::StandardPriority::ScreenshotShortcut;
             binding.autoRepeat = actionId.startsWith(QStringLiteral("move_cursor_"));
             binding.canActivate = [this, actionId](const auto& context) {
+                // Plain Enter belongs to selection confirmation until the region is ready.
+                if (actionId == u"copy_to_clipboard" && interaction.selecting() && context.event &&
+                    snow_shot::shortcuts::resolveKeyEvent(*context.event) ==
+                        snow_shot::shortcuts::resolveShortcut(QKeyCombination(Qt::Key_Return)))
+                    return false;
                 if (actionId == QStringLiteral("duplicate_latest_region"))
                     return inputHandler.canDuplicateLatestRegion();
                 if (inputHandler.effectDragActive() &&
@@ -516,51 +497,22 @@ struct ScreenshotOverlayShortcutController::Impl {
             }
             screenshotBindings.insert(actionId, shortcutManager.addBinding(&q, std::move(binding)));
         }
-
-        const auto drawingShortcuts = snow_shot::storage::DrawingShortcutSettings().allShortcuts();
-        for (auto tool = drawingShortcuts.cbegin(); tool != drawingShortcuts.cend(); ++tool) {
-            ShortcutManager::Binding binding;
-            binding.id = QStringLiteral("drawing.configured.") + tool.key();
-            binding.priority = ShortcutManager::StandardPriority::DrawingShortcut;
-            binding.canActivate = [this, toolId = tool.key()](const auto& context) {
-                if (!canActivateToolbarShortcut())
-                    return false;
-                if (toolId != snow_shot::shortcuts::kCycleAnnotationToolOptions)
-                    return true;
-                return interaction.editing() && !inputHandler.canvasColorSamplingActive() &&
-                       !ShortcutManager::inputTargetsPopup(context) &&
-                       actions.canActivateDrawingShortcut(toolId);
-            };
-            binding.activate = [this, toolId = tool.key()](const auto&) {
-                return activateToolbarShortcut(toolId, true);
-            };
-            drawingBindings.insert(tool.key(), shortcutManager.addBinding(&q, std::move(binding)));
-        }
     }
 
     void reloadConfiguredShortcuts() {
         const auto screenshotSettings =
             snow_shot::storage::ScreenshotShortcutSettings().activeShortcuts();
-        static_cast<void>(shortcutManager.setShortcuts(
-            regionMoveBinding, screenshotSettings.value(QStringLiteral("move_entire_selection"))));
+        const auto update = [&](BindingHandle handle, const QString& id) {
+            static_cast<void>(shortcutManager.setShortcuts(handle, screenshotSettings.value(id),
+                                                           ShortcutManager::Update::Refresh));
+        };
+        update(regionMoveBinding, QStringLiteral("move_entire_selection"));
         for (auto binding = screenshotBindings.cbegin(); binding != screenshotBindings.cend();
-             ++binding) {
-            static_cast<void>(shortcutManager.setShortcuts(
-                binding.value(), screenshotSettings.value(binding.key())));
-        }
-
+             ++binding)
+            update(binding.value(), binding.key());
         for (auto binding = externalBindings.cbegin(); binding != externalBindings.cend();
-             ++binding) {
-            static_cast<void>(shortcutManager.setShortcuts(
-                binding.value(), screenshotSettings.value(binding.key())));
-        }
-
-        const snow_shot::storage::DrawingShortcutSettings drawingSettings;
-        for (auto binding = drawingBindings.cbegin(); binding != drawingBindings.cend();
-             ++binding) {
-            static_cast<void>(shortcutManager.setShortcuts(
-                binding.value(), drawingSettings.shortcuts(binding.key())));
-        }
+             ++binding)
+            update(binding.value(), binding.key());
     }
 
     ScreenshotOverlayShortcutController& q;
@@ -571,7 +523,6 @@ struct ScreenshotOverlayShortcutController::Impl {
     ScreenshotOverlayInputActions actions;
     QMap<QString, BindingHandle> screenshotBindings;
     QMap<QString, BindingHandle> externalBindings;
-    QMap<QString, BindingHandle> drawingBindings;
     BindingHandle regionMoveBinding = 0;
 };
 

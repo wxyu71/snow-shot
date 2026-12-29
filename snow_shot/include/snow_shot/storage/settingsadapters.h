@@ -2,6 +2,7 @@
 #define SNOW_SHOT_STORAGE_SETTINGSADAPTERS_H
 
 #include "snow_shot/storage/exporttasks.h"
+#include "snow_shot/storage/screenshottoolbarlayout.h"
 #include "snow_shot/app/edition.h"
 #include "snow_shot/clouduploadconfiguration.h"
 #if SNOW_SHOT_ENABLE_API_CONFIGURATION
@@ -75,29 +76,6 @@ struct ScreenshotSavePathShortcut {
     QString path;
     friend bool operator==(const ScreenshotSavePathShortcut&,
                            const ScreenshotSavePathShortcut&) = default;
-};
-
-struct ScreenshotToolbarLayout {
-    QVector<QStringList> positions;
-    QStringList hidden;
-
-    friend bool operator==(const ScreenshotToolbarLayout& first,
-                           const ScreenshotToolbarLayout& second) {
-        return first.positions == second.positions && first.hidden == second.hidden;
-    }
-    friend bool operator!=(const ScreenshotToolbarLayout& first,
-                           const ScreenshotToolbarLayout& second) {
-        return !(first == second);
-    }
-};
-
-enum class ScreenshotToolbarLayoutKind {
-    PinnedActionTools,
-    DrawingTools,
-    ActionTools,
-    FloatingTools,
-    RecordingActionTools,
-    ImageEditingActionTools,
 };
 
 [[nodiscard]] QColor colorFromRgbaString(const QString& value);
@@ -269,6 +247,8 @@ class ShortcutSettings final {
 
 class GlobalShortcutSettings final {
   public:
+    [[nodiscard]] bool infoAlertDismissed() const;
+    bool dismissInfoAlert() const;
     [[nodiscard]] bool disableOnFocusedFullscreenWindow() const;
     bool setDisableOnFocusedFullscreenWindow(bool disabled) const;
     [[nodiscard]] QString fullscreenWindowFilter() const;
@@ -392,12 +372,23 @@ class DrawingSettings final {
 // Applies partial updates across local shortcut scopes in one commit. Each affected
 // scope is validated against its complete resulting assignment before any values change.
 [[nodiscard]] bool setLocalShortcutValuesAtomic(const QMap<QString, QJsonValue>& values);
-[[nodiscard]] QString localShortcutConflictKey(const QMap<QString, QJsonValue>& current,
-                                               const QString& key,
-                                               const shortcuts::ShortcutBinding& binding);
-[[nodiscard]] bool localShortcutChangesValid(const QMap<QString, QJsonValue>& current,
-                                             const QMap<QString, QJsonValue>& changes,
-                                             bool validateUnchanged = false);
+struct LocalShortcutValidation {
+    enum class Failure { None, Invalid, AlreadyInUse };
+    Failure failure = Failure::None;
+    QString conflictKey;
+
+    [[nodiscard]] bool valid() const {
+        return failure == Failure::None;
+    }
+};
+
+enum class LocalShortcutValidationScope { ChangedValues, EditedGroups };
+
+[[nodiscard]] bool isReservedLocalShortcut(QStringView key,
+                                           const shortcuts::ShortcutBinding& binding);
+[[nodiscard]] LocalShortcutValidation validateLocalShortcutChanges(
+    const QMap<QString, QJsonValue>& current, const QMap<QString, QJsonValue>& changes,
+    LocalShortcutValidationScope scope = LocalShortcutValidationScope::ChangedValues);
 
 // Keeps the shared color and per-tool appearance preferences consistent in one commit.
 // Also accepts drawing section reset values; disabling materializes the current color.
@@ -405,11 +396,6 @@ class DrawingSettings final {
 
 class ScreenshotShortcutSettings final {
   public:
-    [[nodiscard]] static bool isReservedShortcut(const shortcuts::ShortcutBinding& shortcut,
-                                                 const QString& actionId = {});
-    [[nodiscard]] static bool isReservedShortcutAllowed(const QString& actionId,
-                                                        const shortcuts::ShortcutBinding& shortcut);
-
     [[nodiscard]] shortcuts::ShortcutBindingList moveTool() const;
     bool setMoveTool(const shortcuts::ShortcutBindingList& bindings) const;
     [[nodiscard]] shortcuts::ShortcutBindingList moveCursorUp() const;
@@ -436,6 +422,8 @@ class ScreenshotShortcutSettings final {
     [[nodiscard]] shortcuts::ShortcutBindingList shortcuts(const QString& actionId) const;
     bool setShortcuts(const QString& actionId,
                       const shortcuts::ShortcutBindingList& bindings) const;
+    // Only the screenshot window adds the built-in Enter binding to Copy.
+    [[nodiscard]] shortcuts::ShortcutBindingList activeShortcutsFor(const QString& id) const;
     [[nodiscard]] shortcuts::ShortcutBindingMap activeShortcuts() const;
     [[nodiscard]] shortcuts::ShortcutBindingMap allShortcuts() const;
     bool setAllShortcutsAtomic(const shortcuts::ShortcutBindingMap& shortcutsByAction) const;
@@ -443,8 +431,6 @@ class ScreenshotShortcutSettings final {
 
 class DrawingShortcutSettings final {
   public:
-    [[nodiscard]] static bool isReservedShortcut(const shortcuts::ShortcutBinding& shortcut);
-
     [[nodiscard]] shortcuts::ShortcutBindingList select() const;
     bool setSelect(const shortcuts::ShortcutBindingList& bindings) const;
     [[nodiscard]] shortcuts::ShortcutBindingList shape() const;
@@ -460,11 +446,37 @@ class DrawingShortcutSettings final {
     bool setAllShortcutsAtomic(const shortcuts::ShortcutBindingMap& shortcutsByTool) const;
 };
 
+// Resolve conflicts after restoring settings from disk, an archive or the cloud.
+// Only conflicting alternatives are removed. Explicit edits use validation instead.
+[[nodiscard]] QMap<QString, QJsonValue>
+displacedPinShortcuts(const QMap<QString, QJsonValue>& values);
+
+// Effective canvas bindings. Saved assignments remain available to the settings editor.
+struct CanvasShortcutBindings {
+    shortcuts::ShortcutBindingMap history;
+    shortcuts::ShortcutBindingMap drawing;
+};
+[[nodiscard]] CanvasShortcutBindings canvasShortcutBindings();
+
+struct PinnedEditorShortcutBindings {
+    CanvasShortcutBindings canvas;
+    shortcuts::ShortcutBindingMap actions;
+};
+
+[[nodiscard]] PinnedEditorShortcutBindings pinnedEditorShortcuts();
+
+enum class PinnedShortcutMode { View, Edit, Playback };
+
+// Window and editor bindings are resolved together so exclusive chords have a
+// single owner. In view mode the editor maps are empty.
+struct PinnedShortcutBindings {
+    shortcuts::ShortcutBindingMap window;
+    PinnedEditorShortcutBindings editor;
+};
+
 class PinToScreenShortcutSettings final {
   public:
-    [[nodiscard]] static bool isReservedShortcut(const shortcuts::ShortcutBinding& shortcut);
-    [[nodiscard]] static bool actionsMayConflict(const QString& first, const QString& second);
-    [[nodiscard]] shortcuts::ShortcutBindingList screenshotShortcuts(const QString& actionId) const;
+    [[nodiscard]] PinnedShortcutBindings activeShortcuts(PinnedShortcutMode mode) const;
     [[nodiscard]] shortcuts::ShortcutBindingList shortcuts(const QString& actionId) const;
     bool setShortcuts(const QString& actionId,
                       const shortcuts::ShortcutBindingList& bindings) const;
@@ -541,6 +553,8 @@ class ScreenshotUiSettings final {
   public:
     [[nodiscard]] QString toolbarSize() const;
     bool setToolbarSize(const QString& size) const;
+    [[nodiscard]] QString toolbarTooltipDelay() const;
+    bool setToolbarTooltipDelay(const QString& delay) const;
     [[nodiscard]] SelectionTransitionAnimation selectionTransitionAnimation() const;
     bool setSelectionTransitionAnimation(SelectionTransitionAnimation animation) const;
     [[nodiscard]] QString selectionDisplayUnit() const;
@@ -660,6 +674,8 @@ class RecordingSettings final {
     bool setRecordControlKeys(bool enabled) const;
     [[nodiscard]] bool preserveKeyboardShortcuts() const;
     bool setPreserveKeyboardShortcuts(bool enabled) const;
+    [[nodiscard]] bool mergeConsecutiveText() const;
+    bool setMergeConsecutiveText(bool enabled) const;
     [[nodiscard]] bool mouseHighlightEnabled() const;
     bool setMouseHighlightEnabled(bool enabled) const;
     [[nodiscard]] bool recordMouseClicks() const;
@@ -674,6 +690,8 @@ class RecordingSettings final {
     bool setShowCursor(bool show) const;
     [[nodiscard]] QString encoder() const;
     bool setEncoder(const QString& encoder) const;
+    [[nodiscard]] QString microphoneDeviceId() const;
+    bool setMicrophoneDeviceId(const QString& id) const;
     [[nodiscard]] QString audioQuality() const;
     bool setAudioQuality(const QString& quality) const;
     [[nodiscard]] int videoQuality() const;

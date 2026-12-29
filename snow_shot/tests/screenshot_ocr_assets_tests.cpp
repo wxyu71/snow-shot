@@ -387,7 +387,7 @@ void paragraphAssetsAreIndependent() {
         ScreenshotOcrAssets unavailable(options);
         bool failed = false;
         QObject::connect(&unavailable, &ScreenshotOcrAssets::failed, &unavailable,
-                         [&](const QString&) { failed = true; });
+                         [&] { failed = true; });
         QObject::connect(&unavailable, &ScreenshotOcrAssets::ready, &unavailable, [&](const auto&) {
             require(false, "invalid paragraph weights rejected");
         });
@@ -426,8 +426,7 @@ void validOfflineAssetsAreSelectedWithoutNetwork() {
 #endif
                          ready = result.offline && result.valid();
                      });
-    QObject::connect(&assets, &ScreenshotOcrAssets::failed, &assets,
-                     [&](const QString&) { failed = true; });
+    QObject::connect(&assets, &ScreenshotOcrAssets::failed, &assets, [&] { failed = true; });
     assets.prepare();
     require(waitUntil([&]() { return ready || failed; }, 5'000),
             "offline OCR asset validation should complete");
@@ -510,7 +509,7 @@ void installedAssetsUseLightweightChecks() {
                                  ready = true;
                              });
             QObject::connect(&assets, &ScreenshotOcrAssets::failed, &assets,
-                             [&](const QString&) { failed = true; });
+                             [&] { failed = true; });
             assets.prepare();
             require(waitUntil([&] { return ready || failed; }, 5'000),
                     "installed OCR metadata validation should complete");
@@ -555,7 +554,7 @@ void cachedRuntimeRequiresMatchingHashes() {
     QObject::connect(&assets, &ScreenshotOcrAssets::ready, &assets,
                      [&](const ScreenshotOcrResolvedAssets&) { ready = true; });
     QObject::connect(&assets, &ScreenshotOcrAssets::failed, &assets,
-                     [&](const QString& error) { failure = error; });
+                     [&](const ScreenshotOcrAssetFailure& error) { failure = error.detail; });
     assets.prepare();
     require(waitUntil([&] { return ready || !failure.isEmpty(); }, 5'000),
             "cached runtime integrity validation should complete");
@@ -591,7 +590,7 @@ void downloadedModelsStillRequireMatchingHashes() {
         QObject::connect(&assets, &ScreenshotOcrAssets::ready, &assets,
                          [&](const ScreenshotOcrResolvedAssets&) { ready = true; });
         QObject::connect(&assets, &ScreenshotOcrAssets::failed, &assets,
-                         [&](const QString& error) { failure = error; });
+                         [&](const ScreenshotOcrAssetFailure& error) { failure = error.detail; });
         assets.prepare();
         require(waitUntil([&] { return ready || !failure.isEmpty(); }, 5'000),
                 "downloaded model hash validation should complete");
@@ -666,7 +665,7 @@ void acquiredRuntimeStillRequiresMatchingHashes() {
         QObject::connect(&assets, &ScreenshotOcrAssets::ready, &assets,
                          [&](const ScreenshotOcrResolvedAssets&) { ready = true; });
         QObject::connect(&assets, &ScreenshotOcrAssets::failed, &assets,
-                         [&](const QString& error) { failure = error; });
+                         [&](const ScreenshotOcrAssetFailure& error) { failure = error.detail; });
         assets.prepare();
         require(waitUntil([&] { return ready || !failure.isEmpty(); }, 5'000),
                 "runtime acquisition integrity validation should complete");
@@ -710,8 +709,7 @@ void incompleteOfflineAssetsFallBackToOnlineAcquisition() {
         return false;
     };
     ScreenshotOcrAssets assets(options);
-    QObject::connect(&assets, &ScreenshotOcrAssets::failed, &assets,
-                     [&](const QString&) { finished = true; });
+    QObject::connect(&assets, &ScreenshotOcrAssets::failed, &assets, [&] { finished = true; });
     assets.prepare();
     require(waitUntil([&]() { return finished; }, 5'000),
             "invalid offline OCR assets should attempt online acquisition");
@@ -741,13 +739,23 @@ void everyModelMapsToItsOwnFilesAndCachesAreRetained(const QString& version) {
     ScreenshotOcrAssets assets(options);
     ScreenshotOcrResolvedAssets resolved;
     int readyCount = 0;
+    int failureCount = 0;
     QObject::connect(&assets, &ScreenshotOcrAssets::ready, &assets,
                      [&](const ScreenshotOcrResolvedAssets& result) {
                          resolved = result;
                          ++readyCount;
                      });
+    QObject::connect(&assets, &ScreenshotOcrAssets::failed, &assets, [&] { ++failureCount; });
+    assets.prepare(false);
+    require(waitUntil([&] { return failureCount == 1; }, 5'000) && downloads.isEmpty() &&
+                !QDir(cache.path()).exists(QStringLiteral(".staging")),
+            "checking an uncached model does not download assets or alter the cache");
+    assets.prepare(false, true);
+    require(waitUntil([&] { return readyCount == 1; }, 5'000) &&
+                resolved.modelType == ScreenshotOcrModelType::Small && downloads.isEmpty(),
+            "a cache-only startup check finds the available alternative without downloading");
     assets.prepare();
-    require(waitUntil([&]() { return readyCount == 1; }, 5'000),
+    require(waitUntil([&]() { return readyCount == 2; }, 5'000),
             "the Medium model fixture should be acquired");
     require(resolved.modelType == ScreenshotOcrModelType::Medium &&
                 resolved.modelId == QStringLiteral("ppocrv6-medium-f5063c6") &&
@@ -762,12 +770,16 @@ void everyModelMapsToItsOwnFilesAndCachesAreRetained(const QString& version) {
             "Medium acquisition must download exactly its three role files");
 
     downloads.clear();
+    assets.prepare(false);
+    require(waitUntil([&] { return readyCount == 3; }, 5'000) && downloads.isEmpty(),
+            "checking a cached model makes it usable without downloading again");
+
     assets.setModelType(ScreenshotOcrModelType::ExtraSmall);
     processEventsFor(100);
     require(downloads.isEmpty(),
             "changing the OCR model selection must not start acquisition without demand");
     assets.prepare();
-    require(waitUntil([&]() { return readyCount == 2; }, 5'000),
+    require(waitUntil([&]() { return readyCount == 4; }, 5'000),
             "the Extra Small model fixture should be acquired");
     require(resolved.modelType == ScreenshotOcrModelType::ExtraSmall &&
                 resolved.modelId == QStringLiteral("ppocrv6-tiny-cd609a1") &&
@@ -783,7 +795,7 @@ void everyModelMapsToItsOwnFilesAndCachesAreRetained(const QString& version) {
     downloads.clear();
     assets.setModelType(ScreenshotOcrModelType::Small);
     assets.prepare();
-    require(waitUntil([&]() { return readyCount == 3; }, 5'000),
+    require(waitUntil([&]() { return readyCount == 5; }, 5'000),
             "the bundled Small model should be selected");
     require(resolved.modelType == ScreenshotOcrModelType::Small && resolved.offline &&
                 downloads.isEmpty(),
@@ -853,21 +865,60 @@ void previousWindowsRuntimeSupportsV6WhileNewModelsWaitForTheUpdate() {
     };
     ScreenshotOcrAssets assets(options);
     ScreenshotOcrResolvedAssets resolved;
-    QString error;
+    std::optional<ScreenshotOcrAssetFailure::Cause> error;
     QObject::connect(&assets, &ScreenshotOcrAssets::ready, &assets,
                      [&](const auto& result) { resolved = result; });
     QObject::connect(&assets, &ScreenshotOcrAssets::failed, &assets,
-                     [&](const auto& failure) { error = failure; });
+                     [&](const auto& failure) { error = failure.cause; });
     assets.prepare();
     require(waitUntil([&] { return resolved.valid(); }, 5000) && resolved.offline &&
                 resolved.runtimeVersion == QStringLiteral("1.5.4"),
             "the published Windows worker still serves the bundled Small V6 model");
     assets.setModelType(ScreenshotOcrModelType::RussianV5);
     assets.prepare();
-    require(waitUntil([&] { return !error.isEmpty(); }, 5000) && downloads == 0 &&
-                error == QStringLiteral("ocr_model_requires_new_runtime"),
+    require(waitUntil([&] { return error.has_value(); }, 5000) && downloads == 0 &&
+                error == ScreenshotOcrAssetFailure::Cause::IncompatibleModel,
             "the language model waits for a compatible worker before transferring assets");
 #endif
+}
+
+void invalidDownloadConfigurationRequiresAChange() {
+    QTemporaryDir offline;
+    QTemporaryDir cache;
+    require(offline.isValid() && cache.isValid(), "create isolated configuration fixtures");
+    writeAssetManifest(offline.path(), true);
+    ScreenshotOcrAssets::Options options;
+    options.offlineRoot = offline.path();
+    options.bundledRuntimeRoot = offline.path();
+    options.modelType = ScreenshotOcrModelType::Medium;
+    int downloads = 0;
+    options.downloadOverride = [&](const QString&, const QString& destination, QString* error) {
+        ++downloads;
+        return writeDownloadedModelFixture(destination, error);
+    };
+    using Cause = ScreenshotOcrAssetFailure::Cause;
+    const auto check = [&](Cause expected) {
+        ScreenshotOcrAssets assets(options);
+        std::optional<ScreenshotOcrAssetFailure> failure;
+        bool ready = false;
+        QObject::connect(&assets, &ScreenshotOcrAssets::failed, &assets,
+                         [&](const auto& result) { failure = result; });
+        QObject::connect(&assets, &ScreenshotOcrAssets::ready, &assets, [&] { ready = true; });
+        assets.prepare();
+        require(waitUntil([&] { return failure.has_value() || ready; }, 5000) && failure &&
+                    failure->cause == expected && !failure->retryAutomatically() && downloads == 0,
+                "invalid configuration must wait for input before downloading");
+        if (expected == Cause::InvalidProxy) {
+            assets.setProxyUrl({});
+            assets.prepare();
+            require(waitUntil([&] { return ready; }, 5000) && downloads == 3,
+                    "a corrected proxy permits a new download");
+        }
+    };
+    check(Cause::MissingCacheRoot);
+    options.cacheRoot = cache.path();
+    options.proxyUrl = QStringLiteral("invalid");
+    check(Cause::InvalidProxy);
 }
 
 void selectedModelFailureNeverFallsBackToSmallAndCanRetry() {
@@ -900,13 +951,16 @@ void selectedModelFailureNeverFallsBackToSmallAndCanRetry() {
                          resolved = result;
                          ready = true;
                      });
-    QObject::connect(&assets, &ScreenshotOcrAssets::failed, &assets, [&](const QString&) {
-        ++failureCount;
-        if (failureCount == 1) {
-            allowDownload = true;
-            assets.prepare();
-        }
-    });
+    QObject::connect(&assets, &ScreenshotOcrAssets::failed, &assets,
+                     [&](const ScreenshotOcrAssetFailure& failure) {
+                         require(failure.retryAutomatically(),
+                                 "a failed download permits an automatic retry");
+                         ++failureCount;
+                         if (failureCount == 1) {
+                             allowDownload = true;
+                             assets.prepare();
+                         }
+                     });
     assets.prepare();
     require(waitUntil([&]() { return ready; }, 5'000),
             "a request arriving from the failure callback should retry model acquisition");
@@ -941,8 +995,7 @@ void invalidSchemaTwoManifestsAreRejectedBeforeDownloading() {
             return false;
         };
         ScreenshotOcrAssets assets(options);
-        QObject::connect(&assets, &ScreenshotOcrAssets::failed, &assets,
-                         [&](const QString&) { failed = true; });
+        QObject::connect(&assets, &ScreenshotOcrAssets::failed, &assets, [&] { failed = true; });
         assets.prepare();
         require(waitUntil([&]() { return failed; }, 5'000),
                 "invalid schema-2 manifest should be rejected");
@@ -1247,8 +1300,7 @@ void runtimeArchivesExtractThroughUnicodeCachePaths() {
     bool failed = false;
     QObject::connect(&assets, &ScreenshotOcrAssets::ready, &assets,
                      [&](const ScreenshotOcrResolvedAssets& result) { ready = result.valid(); });
-    QObject::connect(&assets, &ScreenshotOcrAssets::failed, &assets,
-                     [&](const QString&) { failed = true; });
+    QObject::connect(&assets, &ScreenshotOcrAssets::failed, &assets, [&] { failed = true; });
     assets.prepare();
     require(waitUntil([&]() { return ready || failed; }, 5'000),
             "OCR runtime extraction should complete through a unicode cache path");
@@ -1282,16 +1334,21 @@ void storeRuntimeNeverFallsBackToCachedCode() {
             return false;
         };
         ScreenshotOcrAssets assets(options);
-        QString failure;
+        std::optional<ScreenshotOcrAssetFailure::Cause> failure;
         bool ready = false;
         QObject::connect(&assets, &ScreenshotOcrAssets::failed, &assets,
-                         [&](const QString& error) { failure = error; });
+                         [&](const ScreenshotOcrAssetFailure& error) {
+                             require(!error.retryAutomatically(),
+                                     "a damaged packaged runtime cannot recover by downloading");
+                             failure = error.cause;
+                         });
         QObject::connect(&assets, &ScreenshotOcrAssets::ready, &assets,
                          [&](const ScreenshotOcrResolvedAssets&) { ready = true; });
         assets.prepare();
-        require(waitUntil([&] { return ready || !failure.isEmpty(); }, 5000),
+        require(waitUntil([&] { return ready || failure.has_value(); }, 5000),
                 "Store runtime validation should complete");
-        require(!ready && failure == QStringLiteral("store_runtime_invalid") && downloads == 0,
+        require(!ready && failure == ScreenshotOcrAssetFailure::Cause::StoreRuntime &&
+                    downloads == 0,
                 "missing or corrupt packaged code must fail before cache or network fallback");
     }
 #endif
@@ -1320,8 +1377,7 @@ void storeRuntimeCanAcquireModelData() {
     bool failed = false;
     QObject::connect(&assets, &ScreenshotOcrAssets::ready, &assets,
                      [&](const ScreenshotOcrResolvedAssets& value) { result = value; });
-    QObject::connect(&assets, &ScreenshotOcrAssets::failed, &assets,
-                     [&](const QString&) { failed = true; });
+    QObject::connect(&assets, &ScreenshotOcrAssets::failed, &assets, [&] { failed = true; });
     assets.prepare();
     require(waitUntil([&] { return failed || result.valid(); }, 5000) && !failed && downloads == 3,
             "Store acquisition should download only the selected model data");
@@ -1366,8 +1422,7 @@ void macosRuntimeOnlyBundleAcquiresAndReusesDefaultModel() {
                      });
     QObject::connect(&assets, &ScreenshotOcrAssets::statusChanged, &assets,
                      [&](const ScreenshotOcrAssetStatus& status) { phase = status.phase; });
-    QObject::connect(&assets, &ScreenshotOcrAssets::failed, &assets,
-                     [&](const QString&) { failed = true; });
+    QObject::connect(&assets, &ScreenshotOcrAssets::failed, &assets, [&] { failed = true; });
     assets.prepare();
     require(waitUntil([&] { return readyCount == 1 || failed; }, 5'000) && !failed,
             "a valid bundled runtime must acquire missing Small model files");
@@ -1443,9 +1498,11 @@ void macosBundledRuntimeTests() {
         };
         ScreenshotOcrAssets assets(options);
         bool failed = false;
-        QObject::connect(&assets, &ScreenshotOcrAssets::failed, &assets, [&](const QString& error) {
-            failed = error == QStringLiteral("bundled_runtime_invalid");
-        });
+        QObject::connect(&assets, &ScreenshotOcrAssets::failed, &assets,
+                         [&](const ScreenshotOcrAssetFailure& error) {
+                             failed =
+                                 error.cause == ScreenshotOcrAssetFailure::Cause::BundledRuntime;
+                         });
         assets.prepare();
         require(waitUntil([&] { return failed; }, 5'000), "invalid bundled code must fail closed");
         require(downloads == 0, "bundled runtime failure must never download executable code");
@@ -1577,10 +1634,11 @@ int main(int argc, char** argv) {
     incompleteOfflineAssetsFallBackToOnlineAcquisition();
     everyModelMapsToItsOwnFilesAndCachesAreRetained(kCurrentRuntimeVersion);
 #ifdef Q_OS_WIN
-    everyModelMapsToItsOwnFilesAndCachesAreRetained(QStringLiteral("1.5.5"));
-    everyModelMapsToItsOwnFilesAndCachesAreRetained(QStringLiteral("1.5.6"));
+    for (const char* version : snow_shot::ocr::protocol::kWindowsLegacyFullModelRuntimeVersions)
+        everyModelMapsToItsOwnFilesAndCachesAreRetained(QString::fromLatin1(version));
 #endif
     previousWindowsRuntimeSupportsV6WhileNewModelsWaitForTheUpdate();
+    invalidDownloadConfigurationRequiresAChange();
     selectedModelFailureNeverFallsBackToSmallAndCanRetry();
     invalidSchemaTwoManifestsAreRejectedBeforeDownloading();
     modelSelectionDuringAcquisitionIsLastSelectionWins();

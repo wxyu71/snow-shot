@@ -2,6 +2,13 @@
 <!DOCTYPE TS>
 <TS version="2.1" language="en_US" sourcelanguage="en_US">
     <context>
+        <name>ExportFileCache</name>
+        <message>
+            <source>The export directory could not be locked</source>
+            <translation>The export directory could not be locked</translation>
+        </message>
+    </context>
+    <context>
         <name>ImageCompressionWindow</name>
         <message>
             <source>Allow Snow Shot to access Finder in System Settings &gt; Privacy &amp; Security &gt; Automation, then try again</source>
@@ -248,6 +255,17 @@
         </message>
     </context>
     <context>
+        <name>ScreenshotOpenWith</name>
+        <message>
+            <source>Choose an application to open “%1”</source>
+            <translation>Choose an application to open “%1”</translation>
+        </message>
+        <message>
+            <source>The image could not be opened in another app</source>
+            <translation>The image could not be opened in another app</translation>
+        </message>
+    </context>
+    <context>
         <name>ScreenshotPdfExport</name>
         <message>
             <source>The PDF could not be exported</source>
@@ -336,8 +354,8 @@
             <translation>No output file was selected</translation>
         </message>
         <message>
-            <source>No recognition result is available to save.</source>
-            <translation>No recognition result is available to save.</translation>
+            <source>No recognition result is available to save</source>
+            <translation>No recognition result is available to save</translation>
         </message>
         <message>
             <source>Replace</source>

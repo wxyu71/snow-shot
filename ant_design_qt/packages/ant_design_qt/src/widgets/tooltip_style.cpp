@@ -68,6 +68,25 @@ TooltipVisualStyle resolveTooltipVisualStyle(const TooltipStyleInput& input,
   style.metrics.textFont = input.baseFont;
   style.metrics.textFont.setPixelSize(std::max(12, qRound(map.fontSize)));
 
+  if (input.variant != TooltipVariant::Standard) {
+    auto& metrics = style.metrics;
+    const bool hasShortcut = input.variant == TooltipVariant::Shortcut;
+    style.contentAlignment = hasShortcut ? Qt::AlignLeading | Qt::AlignVCenter : Qt::AlignCenter;
+    const int height = qRound(map.fontHeight);
+    metrics.shortcutHeight = qRound(map.fontHeightSM);
+    metrics.shortcutGap = hasShortcut ? qRound(map.sizeXS) : 0;
+    metrics.shortcutRowGap = qRound(map.sizeXXS);
+    metrics.shortcutPadding = qRound(map.sizeSM / 2);
+    metrics.popupMinimumHeight =
+        std::max(metrics.popupMinimumHeight, height + 2 * metrics.shortcutRowGap);
+    metrics.borderRadius = metrics.popupMinimumHeight / 2;
+    const int vertical = (metrics.popupMinimumHeight - height) / 2;
+    const int leading = qRound(map.sizeSM);
+    const int trailing = hasShortcut ? metrics.shortcutPadding : leading;
+    metrics.padding = QMargins(input.rightToLeft ? trailing : leading, vertical,
+                               input.rightToLeft ? leading : trailing, vertical);
+  }
+
   const AdTooltip::ComponentTokens& tokens = input.componentTokens;
   if (tokens.popupMaximumWidth.has_value()) {
     style.metrics.popupMaximumWidth = std::max(1, tokens.popupMaximumWidth.value());

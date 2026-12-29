@@ -2,6 +2,7 @@
 #include "snow_shot/proxyconfiguration.h"
 #include "snow_shot/app/edition.h"
 #include "snow_shot/storage/configurationschema.h"
+#include "snow_shot/storage/settingsadapters.h"
 #include "snow_shot/platform/minizippath.h"
 
 #include <QCoreApplication>
@@ -370,6 +371,7 @@ ConfigurationArchiveReadResult ConfigurationArchive::read(const QString& archive
             result.values.insert(it.key(), normalized.value);
         }
     }
+    result.values.insert(displacedPinShortcuts(result.values));
     if (result.values.isEmpty()) {
         return fail(configArchiveTranslate(
             QT_TRANSLATE_NOOP("snow_shot::storage::ConfigurationArchive",

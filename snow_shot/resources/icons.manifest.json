@@ -535,6 +535,14 @@
     },
     {
       "variant": "outlined",
+      "symbol": "CropEffectSize",
+      "name": "crop-effect-size",
+      "source": "../src/presentation/components/icons/resources/crop-effect-size.svg",
+      "colorModel": "monochrome",
+      "fit": "contain"
+    },
+    {
+      "variant": "outlined",
       "symbol": "CropHorizontal",
       "name": "crop-horizontal",
       "source": "../src/presentation/components/icons/resources/crop-horizontal.svg",
@@ -1058,6 +1066,14 @@
       "symbol": "OpenDocumentFile",
       "name": "open-document-file",
       "source": "../src/presentation/components/icons/resources/open-document-file.svg",
+      "colorModel": "monochrome",
+      "fit": "contain"
+    },
+    {
+      "variant": "outlined",
+      "symbol": "OpenInAnotherApp",
+      "name": "open-in-another-app",
+      "source": "../src/presentation/components/icons/resources/open-in-another-app.svg",
       "colorModel": "monochrome",
       "fit": "contain"
     },

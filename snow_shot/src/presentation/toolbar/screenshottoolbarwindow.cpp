@@ -10,9 +10,7 @@
 #include "snow_shot/storage/applicationstorage.h"
 #include "snow_shot/storage/configurationstore.h"
 #include "snow_shot/storage/settingsadapters.h"
-#ifdef Q_OS_WIN
-#include "../../platform/windows/captureexclusioncomposition.h"
-#endif
+#include "snow_shot/platform/windowcaptureexclusion.h"
 
 #include <QJsonValue>
 #include <QPointer>
@@ -56,6 +54,7 @@ ScreenshotToolPalette::Options screenshotToolbarOptions() {
     options.showSaveButton = true;
     options.showImageEditingAction = true;
     options.showAirDropButton = true;
+    options.showOpenInAnotherAppAction = true;
     options.separatorBeforeShape = true;
     options.actions = ScreenshotToolPalette::PinAction | ScreenshotToolPalette::CancelAction |
                       ScreenshotToolPalette::CopyAction;
@@ -76,9 +75,7 @@ ScreenshotToolbarWindow::ScreenshotToolbarWindow(ScreenshotToolbarCommandSink& c
                                                  QWidget* parent)
     : ScreenshotFloatingToolPaletteWindow(screenshotToolbarOptions(), parent),
       m_commands(commands) {
-#ifdef Q_OS_WIN
-    snow_shot::platform::windows::detail::enableCaptureExclusionCompositionFallback(this);
-#endif
+    snow_shot::platform::prepareWindowForCaptureExclusion(this);
     setToolbarSize(snow_shot::storage::ScreenshotUiSettings().toolbarSize());
     const snow_shot::storage::ScreenshotToolbarSettings toolbarSettings;
     setToolbarLayout(
@@ -208,7 +205,9 @@ void ScreenshotToolbarWindow::initializePalette() {
         toolPalette, &ScreenshotToolPalette::selectionBackgroundBlurPreviewChanged, this,
         [this](std::optional<int> percent) { m_commands.previewSelectionBackgroundBlur(percent); });
     connect(toolPalette, &ScreenshotToolPalette::selectionBackgroundOpacityWheelAdjusted, this,
-            [this](int delta) { m_commands.adjustSelectionBackgroundOpacityFromWheel(delta); });
+            [this](int steps) { m_commands.adjustSelectionBackgroundOpacityFromWheel(steps); });
+    connect(toolPalette, &ScreenshotToolPalette::selectionBackgroundBlurWheelAdjusted, this,
+            [this](int steps) { m_commands.adjustSelectionBackgroundBlurFromWheel(steps); });
     connect(toolPalette, &ScreenshotToolPalette::selectionBackgroundPreviewVisibleChanged, this,
             [this](bool visible) { m_commands.setSelectionBackgroundPreviewVisible(visible); });
     connect(toolPalette, &ScreenshotToolPalette::addScreenshotRegionRequested, this,
@@ -350,6 +349,9 @@ void ScreenshotToolbarWindow::connectActionCommands(ScreenshotToolPalette& toolP
     });
     connect(&toolPalette, &ScreenshotToolPalette::quickSaveRequested, this,
             [this]() { m_commands.invoke(&ScreenshotToolbarCommandSink::quickSaveSelection); });
+    connect(&toolPalette, &ScreenshotToolPalette::openInAnotherAppRequested, this, [this] {
+        m_commands.invoke(&ScreenshotToolbarCommandSink::openSelectionInAnotherApp);
+    });
     connect(&toolPalette, &ScreenshotToolPalette::airDropRequested, this,
             [this]() { m_commands.invoke(&ScreenshotToolbarCommandSink::airDropSelection); });
     connect(&toolPalette, &ScreenshotToolPalette::printRequested, this,
